@@ -1,0 +1,894 @@
+{
+  "about": "첫 실행 온보딩의 질문 목록이다. 뼈대 2판의 필수 칸에서 만들었다. 이 파일은 지식 저장소에 복사하지 않는다. 형식은 template/ko/onboarding/README.md에 있다.",
+  "lang": "ko",
+  "skeleton": "2",
+  "undecided": ["미정", "나중에"],
+  "estimate_mark": "(추정)",
+  "chain": "1",
+  "first": ["company_name", "business_line", "business_kinds", "people_mode", "people.0.name"],
+  "questions": [
+    {
+      "id": "company_name",
+      "field": "company/profile.md > 회사 이름",
+      "ask": "회사 이름은 무엇입니까?",
+      "form": "text",
+      "undecided": { "allowed": false, "reason": "저장소 이름과 모든 문서에 쓰고, 누구나 바로 답할 수 있다" },
+      "targets": [{ "file": "company/profile.md", "item": "회사 이름" }]
+    },
+    {
+      "id": "business_line",
+      "title": "한 줄 소개",
+      "field": "company/profile.md > 하는 일 (두 문장)",
+      "ask": "무엇을 하는 회사입니까? 한 줄로 적어 주십시오(예: 모바일 퍼즐 게임을 만들어 광고로 번다).",
+      "form": "text",
+      "check": "line",
+      "undecided": { "allowed": true },
+      "note": "칸에 바로 적지 않고 하는 일(두 문장)의 초안을 만드는 데 쓴다."
+    },
+    {
+      "id": "business_kinds",
+      "title": "직군",
+      "field": "company/profile.md > 직군",
+      "ask": "회사에서 실제로 일하는 직군을 모두 고르십시오.",
+      "form": "multi",
+      "options": [
+        { "id": "frontend", "label": "프론트엔드", "group": "개발", "tags": ["code"] },
+        { "id": "backend", "label": "백엔드", "group": "개발", "tags": ["code"] },
+        { "id": "mobile", "label": "앱(모바일)", "group": "개발", "tags": ["code"] },
+        { "id": "infra", "label": "인프라·배포", "group": "개발", "tags": ["code"] },
+        { "id": "data", "label": "데이터·AI", "group": "개발", "tags": ["code"] },
+        { "id": "qa", "label": "QA·테스트", "group": "개발", "tags": ["code"] },
+        { "id": "uiux", "label": "UI·UX 디자인", "group": "만들기" },
+        { "id": "graphic", "label": "그래픽·영상", "group": "만들기" },
+        { "id": "space", "label": "인테리어·공간 디자인", "group": "만들기" },
+        { "id": "sales", "label": "영업·고객 지원", "group": "사업" },
+        { "id": "marketing", "label": "마케팅·콘텐츠", "group": "사업" },
+        { "id": "admin", "label": "경영지원(회계·인사·총무)", "group": "사업" },
+        { "id": "pm", "label": "기획·PM", "group": "사업" },
+        { "id": "store", "label": "매장·고객 응대", "group": "가게·서비스" },
+        { "id": "food", "label": "음식점·카페", "group": "가게·서비스" },
+        { "id": "online", "label": "온라인 판매", "group": "가게·서비스" },
+        { "id": "service", "label": "서비스업(미용·수리·청소 등)", "group": "가게·서비스" },
+        { "id": "teach", "label": "교육·강의", "group": "가게·서비스" },
+        { "id": "counsel", "label": "상담·예약", "group": "가게·서비스" },
+        { "id": "custom", "label": "직접 입력", "custom": true }
+      ],
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/profile.md", "item": "직군" }],
+      "note": "두리가 에이전트 역할을 정하는 재료다. 개발 직군(tags: code)이 하나도 없으면 systems.md의 코드 저장소와 배포 행을 묻지 않고 없음 (추정)으로 채운다."
+    },
+    {
+      "id": "business_text",
+      "title": "하는 일 소개",
+      "later": [
+        { "when": { "all": [{ "not": { "is": ["business_line", "undecided"] } }, { "not": { "is": ["business_kinds", "undecided"] } }] },
+          "value": "{business_line}. 직군은 {business_kinds}(이)다.", "answered": true },
+        { "when": { "not": { "is": ["business_line", "undecided"] } }, "value": "{business_line}.", "answered": true },
+        { "value": "{business_kinds} 일을 한다.", "estimate": true }
+      ],
+      "field": "company/profile.md > 하는 일 (두 문장)",
+      "ask": "하는 일을 한두 문장으로 적어 주십시오. 건너뛰면 한 줄 소개와 직군, 고객으로 초안을 만들고 (추정)을 붙입니다.",
+      "form": "text",
+      "when": { "not": { "all": [{ "is": ["business_line", "undecided"] }, { "is": ["business_kinds", "undecided"] }] } },
+      "undecided": { "allowed": true },
+      "skip": {
+        "label": "건너뛰기(한 줄 소개와 직군, 고객으로 초안)",
+        "value": "{business_line}. 직군은 {business_kinds}(이)다. 고객은 {customers}(이)다.",
+        "estimate": true,
+        "note": "고객은 다음 질문에서 받는다. 초안은 모든 답을 받은 뒤 만든다."
+      },
+      "targets": [{ "file": "company/profile.md", "item": "하는 일 (두 문장)" }]
+    },
+    {
+      "id": "business_undecided",
+      "field": "company/profile.md > 하는 일 (두 문장)",
+      "form": "derived",
+      "derive": [{ "when": { "all": [{ "is": ["business_line", "undecided"] }, { "is": ["business_kinds", "undecided"] }] }, "value": "미정", "undecided": true }],
+      "targets": [{ "file": "company/profile.md", "item": "하는 일 (두 문장)" }]
+    },
+    {
+      "id": "customers",
+      "title": "고객",
+      "field": "company/profile.md > 고객",
+      "ask": "고객은 누구입니까?",
+      "form": "choice",
+      "options": [
+        { "id": "both", "label": "일반 사용자와 기업 둘 다" },
+        { "id": "consumer", "label": "일반 사용자" },
+        { "id": "business", "label": "기업" },
+        { "id": "agency", "label": "고객사(대행)" },
+        { "id": "custom", "label": "직접 적기", "custom": true }
+      ],
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/profile.md", "item": "고객" }]
+    },
+    {
+      "id": "doc_language",
+      "title": "문서 언어",
+      "later": { "choose": ["ko"], "estimate": true },
+      "field": "company/profile.md > 문서 언어",
+      "ask": "회사 문서는 어느 언어로 씁니까?",
+      "form": "choice",
+      "options": [
+        { "id": "ko", "label": "한국어" },
+        { "id": "en", "label": "영어" },
+        { "id": "both", "label": "한국어와 영어" }
+      ],
+      "undecided": { "allowed": false, "reason": "기본값(한국어)이 있다" },
+      "targets": [{ "file": "company/profile.md", "item": "문서 언어" }]
+    },
+    {
+      "id": "tone",
+      "title": "문서 말투",
+      "later": { "choose": ["da"], "estimate": true },
+      "field": "company/profile.md > 말투",
+      "ask": "문서의 말투는 어떻게 합니까?",
+      "form": "choice",
+      "options": [
+        { "id": "da", "label": "짧은 '-다' 체 평서문", "value": "문서는 짧은 '-다' 체 평서문" },
+        { "id": "formal", "label": "존댓말(-습니다)", "value": "문서는 존댓말(-습니다)" },
+        { "id": "custom", "label": "직접 적기", "custom": true }
+      ],
+      "undecided": { "allowed": false, "reason": "기본값이 있다" },
+      "targets": [{ "file": "company/profile.md", "item": "말투" }]
+    },
+    {
+      "id": "people_mode",
+      "title": "함께 일하는 사람",
+      "field": "company/people.md",
+      "ask": "회사의 결정과 승인은 누가 합니까?",
+      "form": "choice",
+      "options": [
+        { "id": "solo", "label": "한 사람이 모두 결정한다" },
+        { "id": "multi", "label": "여러 사람이 나눠 결정한다" }
+      ],
+      "undecided": { "allowed": false, "reason": "사람이 없으면 미정 칸을 물을 곳이 없다" },
+      "note": "혼자면 승인자, 관리자, 사고 알릴 사람, 보고 대상을 묻지 않고 그 사람으로 채우고 (추정)을 붙인다."
+    },
+    {
+      "id": "people",
+      "field": "company/people.md > 표",
+      "form": "group",
+      "item": "사람",
+      "repeat": { "solo_when": { "is": ["people_mode", "solo"] }, "more": "사람을 더 넣습니까?" },
+      "fields": [
+        {
+          "id": "name",
+          "title": "이름",
+          "field": "company/people.md > 이름 또는 호칭",
+          "ask": "이 사람의 이름이나 호칭은 무엇입니까? 이름을 적기 어려우면 호칭만 적습니다.",
+          "form": "text",
+          "quick": [{ "label": "대표", "when": { "is": ["people_mode", "solo"] } }],
+          "undecided": { "allowed": false, "reason": "사람이 없으면 미정 칸을 물을 곳이 없다" }
+        },
+        {
+          "id": "duty",
+          "title": "맡은 일",
+          "field": "company/people.md > 담당",
+          "ask": "이 사람의 담당은 무엇입니까?",
+          "form": "text",
+          "undecided": { "allowed": true },
+          "derive": [{ "when": { "is": ["people_mode", "solo"] }, "value": "모든 일", "estimate": true }]
+        },
+        {
+          "id": "contact",
+          "title": "묻는 방식",
+          "later": { "choose": ["terminal"], "estimate": true },
+          "field": "company/people.md > 연락 방법과 묻는 방식",
+          "ask": "에이전트가 이 사람에게 물을 때는 어떻게 합니까?",
+          "form": "choice",
+          "options": [
+            { "id": "terminal", "label": "에이전트 대화에서 선택지로 묻는다", "value": "에이전트가 대화에서 묻는다. 질문은 선택지로 낸다" },
+            { "id": "messenger", "label": "메신저로 묻는다" },
+            { "id": "mail", "label": "메일로 묻는다" },
+            { "id": "custom", "label": "직접 적기", "custom": true }
+          ],
+          "undecided": { "allowed": true }
+        }
+      ],
+      "targets": [{ "file": "company/people.md", "rows": "이름 또는 호칭", "row": "| {name} | {duty} | {contact} |" }]
+    },
+    {
+      "id": "approver",
+      "title": "기본 승인자",
+      "sensitive": "approver",
+      "field": "company/rules/approvals.md > 기본 승인자",
+      "ask": "기본 승인자는 누구입니까? 빈칸을 물을 곳이자 승인을 받을 사람입니다.",
+      "form": "person",
+      "undecided": { "allowed": false, "reason": "미정 칸을 이 사람에게 묻는다. 빈칸이면 물을 곳이 없어진다" },
+      "derive": [{ "when": { "is": ["people_mode", "solo"] }, "value": "{people.0.name}" }],
+      "later": { "value": "{people.0.name}" },
+      "targets": [{ "file": "company/rules/approvals.md", "item": "기본 승인자" }]
+    },
+    {
+      "id": "areas",
+      "title": "따로 승인하는 영역",
+      "sensitive": "approver",
+      "later": { "choose": ["none"] },
+      "field": "company/rules/approvals.md > 영역별 승인자 표의 영역",
+      "ask": "승인자를 따로 두는 영역이 있으면 모두 고르십시오. 없으면 모든 승인을 기본 승인자가 합니다.",
+      "form": "multi",
+      "options": [
+        { "id": "none", "label": "없음(모든 승인을 기본 승인자가 한다)", "value": "없음", "exclusive": true },
+        { "id": "deploy", "label": "배포" },
+        { "id": "outbound", "label": "고객 발송" },
+        { "id": "cost", "label": "비용" },
+        { "id": "privacy", "label": "개인정보" }
+      ],
+      "undecided": { "allowed": false, "reason": "기본값 없음이 있다(모든 승인을 기본 승인자가 한다)" },
+      "derive": [{ "when": { "is": ["people_mode", "solo"] }, "choose": ["none"] }],
+      "targets": [
+        { "file": "company/rules/approvals.md", "rows": "영역", "row": "| {self} |  |  |", "when": { "is": ["areas", "none"] } }
+      ]
+    },
+    {
+      "id": "area_approvers",
+      "title": "영역별 승인자",
+      "sensitive": "approver",
+      "field": "company/rules/approvals.md > 영역별 승인자 표의 승인자",
+      "form": "group",
+      "item": "영역",
+      "repeat": { "each": "areas" },
+      "when": { "not": { "is": ["areas", "none"] } },
+      "fields": [
+        {
+          "id": "approver",
+          "title": "영역 승인자",
+          "sensitive": "approver",
+          "field": "company/rules/approvals.md > 영역별 승인자",
+          "ask": "이 영역({item})의 승인자는 누구입니까?",
+          "form": "person",
+          "first": "approver",
+          "undecided": { "allowed": false, "reason": "영역을 적었으면 그 영역의 승인을 물을 사람이 있어야 한다" }
+        }
+      ],
+      "targets": [{ "file": "company/rules/approvals.md", "rows": "영역", "row": "| {item} | {approver} | <선택: 대신 승인할 사람> |" }]
+    },
+    {
+      "id": "services_mode",
+      "title": "서비스",
+      "field": "company/index.md > 서비스 목록, company/profile.md > 제품과 서비스",
+      "ask": "회사가 계속 책임지는 서비스(제품, 고객사 계정, 긴 프로젝트)가 있습니까?",
+      "form": "choice",
+      "options": [
+        { "id": "none", "label": "없음. 이제 만든다" },
+        { "id": "some", "label": "있다(하나씩 넣는다)" }
+      ],
+      "undecided": { "allowed": true },
+      "targets": [
+        { "file": "company/index.md", "section": "서비스 목록", "value": "없음. 출시한 서비스가 없고, 서비스를 이제 만든다.", "when": { "is": ["services_mode", "none"] } },
+        { "file": "company/index.md", "section": "서비스 목록", "value": "미정", "when": { "is": ["services_mode", "undecided"] } },
+        { "file": "company/index.md", "section": "서비스 목록", "value": "{each services: - {name} — {purpose} — {stage}}", "when": { "is": ["services_mode", "some"] } },
+        { "file": "company/profile.md", "item": "제품과 서비스", "value": "아직 출시한 서비스가 없다. 서비스를 이제 만든다.", "when": { "is": ["services_mode", "none"] } },
+        { "file": "company/profile.md", "item": "제품과 서비스", "value": "미정", "when": { "is": ["services_mode", "undecided"] } },
+        { "file": "company/profile.md", "item": "제품과 서비스", "value": "{each services: {name}}", "when": { "is": ["services_mode", "some"] } }
+      ]
+    },
+    {
+      "id": "services",
+      "field": "services/*/overview.md, services/*/assets.md",
+      "form": "group",
+      "item": "서비스",
+      "when": { "is": ["services_mode", "some"] },
+      "repeat": { "more": "서비스를 더 넣습니까?" },
+      "copy": "services/_template",
+      "dir": "services/{name}",
+      "fields": [
+        {
+          "id": "name",
+          "title": "서비스 이름",
+          "field": "services/*/overview.md > 서비스 이름",
+          "ask": "서비스 이름은 무엇입니까? 폴더 이름이 됩니다.",
+          "form": "text",
+          "check": "folder_name",
+          "undecided": { "allowed": false, "reason": "폴더 이름이 된다" },
+          "targets": [{ "file": "services/{name}/overview.md", "title": true }]
+        },
+        {
+          "id": "purpose",
+          "title": "목적",
+          "field": "services/*/overview.md > 목적",
+          "ask": "이 서비스의 목적을 한 줄로 적어 주십시오.",
+          "form": "text",
+          "undecided": { "allowed": true },
+          "targets": [{ "file": "services/{name}/overview.md", "item": "목적" }]
+        },
+        {
+          "id": "users",
+          "title": "사용자",
+          "field": "services/*/overview.md > 사용자",
+          "ask": "이 서비스의 사용자는 누구입니까?",
+          "form": "choice",
+          "options": [
+            { "id": "same", "label": "회사 고객과 같다", "value": "{customers}" },
+            { "id": "custom", "label": "다르다(직접 적기)", "custom": true }
+          ],
+          "undecided": { "allowed": true },
+          "targets": [{ "file": "services/{name}/overview.md", "item": "사용자" }]
+        },
+        {
+          "id": "stage",
+          "title": "단계",
+          "field": "services/*/overview.md > 단계",
+          "ask": "이 서비스는 어느 단계입니까? 모르면 기획을 고릅니다.",
+          "form": "choice",
+          "options": [
+            { "id": "plan", "label": "기획" },
+            { "id": "dev", "label": "개발" },
+            { "id": "verify", "label": "검증" },
+            { "id": "ops", "label": "운영" },
+            { "id": "ended", "label": "종료" }
+          ],
+          "undecided": { "allowed": false, "reason": "모를 때 고를 보기(기획)가 있다. 진척 보고와 전환 신호가 쓴다" },
+          "targets": [{ "file": "services/{name}/overview.md", "item": "단계" }]
+        },
+        {
+          "id": "owner",
+          "title": "책임자",
+          "field": "services/*/overview.md > 책임자(사람)",
+          "ask": "이 서비스의 책임자는 누구입니까?",
+          "form": "person",
+          "first": "approver",
+          "undecided": { "allowed": false, "reason": "끌어낼 값이 있다" },
+          "derive": [{ "when": { "is": ["people_mode", "solo"] }, "value": "{approver}", "estimate": true }],
+          "targets": [{ "file": "services/{name}/overview.md", "item": "책임자(사람)" }]
+        },
+        {
+          "id": "repo",
+          "title": "저장소",
+          "field": "services/*/assets.md > 저장소 또는 폴더",
+          "ask": "이 서비스의 코드 저장소나 작업 폴더의 경로(또는 원격 주소)를 적어 주십시오. 로컬 git 저장소면 Dendra에 잇습니다(dndr svc add).",
+          "form": "text",
+          "check": "repo",
+          "undecided": { "allowed": true },
+          "targets": [{ "file": "services/{name}/assets.md", "item": "저장소 또는 폴더" }]
+        }
+      ]
+    },
+    {
+      "id": "sys_code_tool",
+      "title": "코드 저장소 도구",
+      "field": "company/systems.md > 코드 저장소 > 도구와 위치",
+      "ask": "코드 저장소는 무엇을 씁니까?",
+      "form": "choice",
+      "options": [
+        { "id": "github", "label": "GitHub" },
+        { "id": "gitlab", "label": "GitLab" },
+        { "id": "both", "label": "GitHub와 GitLab", "value": "GitHub, GitLab" },
+        { "id": "self", "label": "사내 git 서버" },
+        { "id": "custom", "label": "직접 적기", "custom": true },
+        { "id": "none", "label": "없음", "value": "없음" }
+      ],
+      "undecided": { "allowed": true },
+      "derive": [{ "when": { "all": [{ "not": { "is": ["business_kinds", "undecided"] } }, { "not": { "tag": ["business_kinds", "code"] } }] }, "choose": ["none"], "estimate": true }],
+      "targets": [
+        { "file": "company/systems.md", "cell": ["코드 저장소", 1], "when": { "is": ["sys_code_tool", "none", "undecided"] } },
+        { "file": "company/systems.md", "cell": ["코드 저장소", 2], "value": "", "when": { "is": ["sys_code_tool", "none"] } },
+        { "file": "company/systems.md", "cell": ["코드 저장소", 3], "value": "", "when": { "is": ["sys_code_tool", "none"] } }
+      ]
+    },
+    {
+      "id": "sys_code_loc",
+      "title": "코드 저장소 위치",
+      "field": "company/systems.md > 코드 저장소 > 도구와 위치",
+      "ask": "코드 저장소의 위치(조직 주소 등)는 어디입니까?",
+      "form": "text",
+      "when": { "not": { "is": ["sys_code_tool", "none", "undecided"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["코드 저장소", 1], "value": "{sys_code_tool} (위치: {sys_code_loc})" }]
+    },
+    {
+      "id": "sys_code_access",
+      "title": "코드 저장소 에이전트 접근",
+      "sensitive": "permission",
+      "field": "company/systems.md > 코드 저장소 > 에이전트 접근",
+      "ask": "에이전트가 코드 저장소를 직접 씁니까?",
+      "form": "choice",
+      "options": [
+        { "id": "none", "label": "접근 없음(사람만)" },
+        { "id": "read", "label": "읽기" },
+        { "id": "write", "label": "읽고 쓰기" },
+        { "id": "custom", "label": "직접 적기(방법 포함)", "custom": true }
+      ],
+      "when": { "not": { "is": ["sys_code_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["코드 저장소", 2] }]
+    },
+    {
+      "id": "sys_code_admin",
+      "title": "코드 저장소 관리자",
+      "no_estimate": true,
+      "field": "company/systems.md > 코드 저장소 > 관리자",
+      "ask": "코드 저장소의 관리자는 누구입니까?",
+      "form": "person",
+      "first": "approver",
+      "when": { "not": { "is": ["sys_code_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["코드 저장소", 3] }]
+    },
+    {
+      "id": "sys_deploy_tool",
+      "title": "배포 도구",
+      "field": "company/systems.md > 배포 > 도구와 위치",
+      "ask": "배포(운영 반영, 스토어 제출, 납품)는 무엇으로 합니까?",
+      "form": "choice",
+      "options": [
+        { "id": "none", "label": "없음(출시한 것이 없다)", "value": "없음" },
+        { "id": "vercel", "label": "Vercel" },
+        { "id": "aws", "label": "AWS" },
+        { "id": "store", "label": "앱 스토어 제출" },
+        { "id": "custom", "label": "직접 적기", "custom": true }
+      ],
+      "undecided": { "allowed": true },
+      "derive": [{ "when": { "all": [{ "not": { "is": ["business_kinds", "undecided"] } }, { "not": { "tag": ["business_kinds", "code"] } }] }, "choose": ["none"], "estimate": true }],
+      "targets": [
+        { "file": "company/systems.md", "cell": ["배포", 1], "when": { "is": ["sys_deploy_tool", "none", "undecided"] } },
+        { "file": "company/systems.md", "cell": ["배포", 2], "value": "", "when": { "is": ["sys_deploy_tool", "none"] } },
+        { "file": "company/systems.md", "cell": ["배포", 3], "value": "", "when": { "is": ["sys_deploy_tool", "none"] } }
+      ]
+    },
+    {
+      "id": "sys_deploy_loc",
+      "title": "배포 위치",
+      "field": "company/systems.md > 배포 > 도구와 위치",
+      "ask": "배포의 위치(프로젝트, 계정 등)는 어디입니까?",
+      "form": "text",
+      "when": { "not": { "is": ["sys_deploy_tool", "none", "undecided"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["배포", 1], "value": "{sys_deploy_tool} (위치: {sys_deploy_loc})" }]
+    },
+    {
+      "id": "sys_deploy_access",
+      "title": "배포 에이전트 접근",
+      "sensitive": "permission",
+      "field": "company/systems.md > 배포 > 에이전트 접근",
+      "ask": "에이전트가 배포 도구를 직접 씁니까?",
+      "form": "choice",
+      "options": [
+        { "id": "none", "label": "접근 없음(사람만)" },
+        { "id": "read", "label": "읽기" },
+        { "id": "write", "label": "읽고 쓰기" },
+        { "id": "custom", "label": "직접 적기(방법 포함)", "custom": true }
+      ],
+      "when": { "not": { "is": ["sys_deploy_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["배포", 2] }]
+    },
+    {
+      "id": "sys_deploy_admin",
+      "title": "배포 관리자",
+      "no_estimate": true,
+      "field": "company/systems.md > 배포 > 관리자",
+      "ask": "배포의 관리자는 누구입니까?",
+      "form": "person",
+      "first": "approver",
+      "when": { "not": { "is": ["sys_deploy_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["배포", 3] }]
+    },
+    {
+      "id": "sys_task_tool",
+      "title": "일정·작업 관리 도구",
+      "field": "company/systems.md > 일정·작업 관리 > 도구와 위치",
+      "ask": "일정과 작업 관리는 무엇으로 합니까?",
+      "form": "choice",
+      "options": [
+        { "id": "dendra", "label": "Dendra 보드", "value": "Dendra 보드 (위치: 이 저장소의 `board/`)", "tags": ["located"] },
+        { "id": "jira", "label": "Jira" },
+        { "id": "notion", "label": "Notion" },
+        { "id": "trello", "label": "Trello" },
+        { "id": "custom", "label": "직접 적기", "custom": true },
+        { "id": "none", "label": "없음", "value": "없음" }
+      ],
+      "undecided": { "allowed": true },
+      "targets": [
+        { "file": "company/systems.md", "cell": ["일정·작업 관리", 1], "when": { "any": [{ "is": ["sys_task_tool", "none", "undecided"] }, { "tag": ["sys_task_tool", "located"] }] } },
+        { "file": "company/systems.md", "cell": ["일정·작업 관리", 2], "value": "", "when": { "is": ["sys_task_tool", "none"] } },
+        { "file": "company/systems.md", "cell": ["일정·작업 관리", 3], "value": "", "when": { "is": ["sys_task_tool", "none"] } }
+      ]
+    },
+    {
+      "id": "sys_task_loc",
+      "title": "일정·작업 관리 위치",
+      "field": "company/systems.md > 일정·작업 관리 > 도구와 위치",
+      "ask": "작업 관리 도구의 위치(주소, 프로젝트)는 어디입니까?",
+      "form": "text",
+      "when": { "all": [{ "not": { "is": ["sys_task_tool", "none", "undecided"] } }, { "not": { "tag": ["sys_task_tool", "located"] } }] },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["일정·작업 관리", 1], "value": "{sys_task_tool} (위치: {sys_task_loc})" }]
+    },
+    {
+      "id": "sys_task_access",
+      "title": "일정·작업 관리 에이전트 접근",
+      "sensitive": "permission",
+      "field": "company/systems.md > 일정·작업 관리 > 에이전트 접근",
+      "ask": "에이전트가 작업 관리 도구를 직접 씁니까?",
+      "form": "choice",
+      "options": [
+        { "id": "none", "label": "접근 없음(사람만)" },
+        { "id": "read", "label": "읽기" },
+        { "id": "write", "label": "읽고 쓰기" },
+        { "id": "custom", "label": "직접 적기(방법 포함)", "custom": true }
+      ],
+      "when": { "not": { "is": ["sys_task_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["일정·작업 관리", 2] }]
+    },
+    {
+      "id": "sys_task_admin",
+      "title": "일정·작업 관리 관리자",
+      "no_estimate": true,
+      "field": "company/systems.md > 일정·작업 관리 > 관리자",
+      "ask": "작업 관리 도구의 관리자는 누구입니까?",
+      "form": "person",
+      "first": "approver",
+      "when": { "not": { "is": ["sys_task_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["일정·작업 관리", 3] }]
+    },
+    {
+      "id": "sys_mail_tool",
+      "title": "메일·메신저 도구",
+      "field": "company/systems.md > 메일·메신저 > 도구와 위치",
+      "ask": "메일과 메신저는 무엇을 씁니까?",
+      "form": "choice",
+      "options": [
+        { "id": "gmail", "label": "Gmail" },
+        { "id": "gmail_slack", "label": "Gmail과 Slack", "value": "Gmail, Slack" },
+        { "id": "outlook", "label": "Outlook" },
+        { "id": "kakao", "label": "카카오톡" },
+        { "id": "custom", "label": "직접 적기", "custom": true },
+        { "id": "none", "label": "없음", "value": "없음" }
+      ],
+      "undecided": { "allowed": true },
+      "targets": [
+        { "file": "company/systems.md", "cell": ["메일·메신저", 1], "when": { "is": ["sys_mail_tool", "none", "undecided"] } },
+        { "file": "company/systems.md", "cell": ["메일·메신저", 2], "value": "", "when": { "is": ["sys_mail_tool", "none"] } },
+        { "file": "company/systems.md", "cell": ["메일·메신저", 3], "value": "", "when": { "is": ["sys_mail_tool", "none"] } }
+      ]
+    },
+    {
+      "id": "sys_mail_loc",
+      "title": "메일·메신저 위치",
+      "field": "company/systems.md > 메일·메신저 > 도구와 위치",
+      "ask": "메일·메신저의 위치(계정, 작업 공간)는 어디입니까?",
+      "form": "text",
+      "when": { "not": { "is": ["sys_mail_tool", "none", "undecided"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["메일·메신저", 1], "value": "{sys_mail_tool} (위치: {sys_mail_loc})" }]
+    },
+    {
+      "id": "sys_mail_access",
+      "title": "메일·메신저 에이전트 접근",
+      "sensitive": "permission",
+      "field": "company/systems.md > 메일·메신저 > 에이전트 접근",
+      "ask": "에이전트가 메일·메신저를 직접 씁니까?",
+      "form": "choice",
+      "options": [
+        { "id": "none", "label": "접근 없음(사람만)" },
+        { "id": "read", "label": "읽기" },
+        { "id": "write", "label": "읽고 쓰기" },
+        { "id": "custom", "label": "직접 적기(방법 포함)", "custom": true }
+      ],
+      "when": { "not": { "is": ["sys_mail_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["메일·메신저", 2] }]
+    },
+    {
+      "id": "sys_mail_admin",
+      "title": "메일·메신저 관리자",
+      "no_estimate": true,
+      "field": "company/systems.md > 메일·메신저 > 관리자",
+      "ask": "메일·메신저의 관리자는 누구입니까?",
+      "form": "person",
+      "first": "approver",
+      "when": { "not": { "is": ["sys_mail_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["메일·메신저", 3] }]
+    },
+    {
+      "id": "sys_docs_tool",
+      "title": "문서 보관 도구",
+      "field": "company/systems.md > 문서 보관 > 도구와 위치",
+      "ask": "문서는 어디에 보관합니까?",
+      "form": "choice",
+      "options": [
+        { "id": "gdrive", "label": "Google Drive" },
+        { "id": "notion", "label": "Notion" },
+        { "id": "onedrive", "label": "OneDrive" },
+        { "id": "folder", "label": "사내 공유 폴더" },
+        { "id": "custom", "label": "직접 적기", "custom": true },
+        { "id": "none", "label": "없음", "value": "없음" }
+      ],
+      "undecided": { "allowed": true },
+      "targets": [
+        { "file": "company/systems.md", "cell": ["문서 보관", 1], "when": { "is": ["sys_docs_tool", "none", "undecided"] } },
+        { "file": "company/systems.md", "cell": ["문서 보관", 2], "value": "", "when": { "is": ["sys_docs_tool", "none"] } },
+        { "file": "company/systems.md", "cell": ["문서 보관", 3], "value": "", "when": { "is": ["sys_docs_tool", "none"] } }
+      ]
+    },
+    {
+      "id": "sys_docs_loc",
+      "title": "문서 보관 위치",
+      "field": "company/systems.md > 문서 보관 > 도구와 위치",
+      "ask": "문서 보관의 위치(폴더, 작업 공간)는 어디입니까?",
+      "form": "text",
+      "when": { "not": { "is": ["sys_docs_tool", "none", "undecided"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["문서 보관", 1], "value": "{sys_docs_tool} (위치: {sys_docs_loc})" }]
+    },
+    {
+      "id": "sys_docs_access",
+      "title": "문서 보관 에이전트 접근",
+      "sensitive": "permission",
+      "field": "company/systems.md > 문서 보관 > 에이전트 접근",
+      "ask": "에이전트가 문서 보관 도구를 직접 씁니까?",
+      "form": "choice",
+      "options": [
+        { "id": "none", "label": "접근 없음(사람만)" },
+        { "id": "read", "label": "읽기" },
+        { "id": "write", "label": "읽고 쓰기" },
+        { "id": "custom", "label": "직접 적기(방법 포함)", "custom": true }
+      ],
+      "when": { "not": { "is": ["sys_docs_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["문서 보관", 2] }]
+    },
+    {
+      "id": "sys_docs_admin",
+      "title": "문서 보관 관리자",
+      "no_estimate": true,
+      "field": "company/systems.md > 문서 보관 > 관리자",
+      "ask": "문서 보관의 관리자는 누구입니까?",
+      "form": "person",
+      "first": "approver",
+      "when": { "not": { "is": ["sys_docs_tool", "none"] } },
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/systems.md", "cell": ["문서 보관", 3] }]
+    },
+    {
+      "id": "read_folders",
+      "title": "에이전트가 읽어도 되는 폴더",
+      "sensitive": "permission",
+      "later": { "choose": ["knowledge"] },
+      "field": "company/rules/security.md > 에이전트가 읽어도 되는 폴더",
+      "ask": "에이전트가 읽어도 되는 폴더는 어디까지입니까? 여기에 없는 폴더는 읽지 않습니다.",
+      "form": "choice",
+      "options": [
+        { "id": "knowledge", "label": "이 지식 저장소만" },
+        { "id": "with_services", "label": "이 지식 저장소와 서비스 저장소", "when": { "some": ["services", "repo"] } },
+        { "id": "custom", "label": "직접 적기(경로를 ;로 나눈다)", "custom": true }
+      ],
+      "undecided": { "allowed": false, "reason": "기본값(이 지식 저장소만)이 있다" },
+      "targets": [
+        { "file": "company/rules/security.md", "section": "에이전트가 읽어도 되는 폴더", "value": "- 이 지식 저장소", "when": { "is": ["read_folders", "knowledge"] } },
+        { "file": "company/rules/security.md", "section": "에이전트가 읽어도 되는 폴더", "value": "- 이 지식 저장소\n{each services repo: - 서비스 {name}의 코드 저장소}", "when": { "is": ["read_folders", "with_services"] } },
+        { "file": "company/rules/security.md", "section": "에이전트가 읽어도 되는 폴더", "value": "- 이 지식 저장소\n{list read_folders: - `{item}`}", "when": { "is": ["read_folders", "custom"] } }
+      ]
+    },
+    {
+      "id": "secrets",
+      "title": "비밀 보관 위치",
+      "field": "company/rules/security.md > 비밀 보관 위치",
+      "ask": "비밀번호, 키, 토큰은 어디에 보관합니까? 지식 저장소에는 넣지 않습니다.",
+      "form": "choice",
+      "options": [
+        { "id": "os", "label": "운영체제 보안 저장소" },
+        { "id": "manager", "label": "비밀번호 관리자" },
+        { "id": "dotenv", "label": "각 프로젝트의 .env(git에서 뺀다)", "value": "각 프로젝트의 `.env` 파일. `.gitignore`로 저장소에서 뺀다. 지식 저장소에는 넣지 않는다." },
+        { "id": "custom", "label": "직접 적기", "custom": true }
+      ],
+      "undecided": { "allowed": true },
+      "targets": [{ "file": "company/rules/security.md", "section": "비밀 보관 위치" }]
+    },
+    {
+      "id": "incident",
+      "title": "사고 때 알릴 사람",
+      "later": { "value": "{approver}", "estimate": true },
+      "field": "company/rules/security.md > 사고가 났을 때 알릴 사람",
+      "ask": "보안 사고가 나면 누구에게 알립니까?",
+      "form": "person",
+      "first": "approver",
+      "undecided": { "allowed": false, "reason": "혼자면 끌어낼 값, 둘 이상이면 기본 보기(기본 승인자)가 있다" },
+      "derive": [{ "when": { "is": ["people_mode", "solo"] }, "value": "{approver}", "estimate": true }],
+      "targets": [{ "file": "company/rules/security.md", "section": "사고가 났을 때 알릴 사람" }]
+    },
+    {
+      "id": "external_exception",
+      "title": "승인 없이 밖으로 내도 되는 일",
+      "sensitive": "outbound",
+      "later": { "choose": ["none"] },
+      "field": "company/rules/external.md > 예외",
+      "ask": "사람 승인 없이 회사 밖으로 보내도 되는 것이 있습니까?",
+      "form": "choice",
+      "options": [
+        { "id": "none", "label": "없음(모두 초안까지만)", "value": "없음" },
+        { "id": "push", "label": "비공개 저장소의 작업 브랜치 push는 승인 없이", "value": "회사 비공개 저장소의 작업 브랜치에 push하는 것은 승인 없이 해도 된다. 기본 브랜치에 합치기, 공개 저장소에 반영하기, 저장소를 공개로 바꾸기는 여전히 승인이 필요하다(`company/rules/approvals.md`)." },
+        { "id": "custom", "label": "직접 적기(종류와 조건)", "custom": true }
+      ],
+      "undecided": { "allowed": false, "reason": "기본값 없음이 가장 안전하다" },
+      "targets": [{ "file": "company/rules/external.md", "section": "예외" }]
+    },
+    {
+      "id": "delegation",
+      "title": "역할 변경 위임",
+      "sensitive": "permission",
+      "later": { "choose": ["partial"] },
+      "field": "company/rules/approvals.md > 위임 수준 (칸 아님, 기본값 일부 위임)",
+      "ask": "두리가 에이전트 역할을 만들고 없애고 고치는 일을 얼마나 맡깁니까?",
+      "form": "choice",
+      "options": [
+        { "id": "partial", "label": "일부 위임(새 역할과 담당·소개 고치기는 바로 반영, 권한 넓히기·폐지는 승인)", "value": "일부 위임" },
+        { "id": "propose", "label": "제안만(역할 변경마다 승인자가 수락하거나 거절한다)", "value": "제안만" },
+        { "id": "full", "label": "전부 위임(폐지 말고는 바로 반영하고 보고한다. 폐지는 승인을 받는다)", "value": "전부 위임" }
+      ],
+      "undecided": { "allowed": false, "reason": "기본값(일부 위임)이 있다" },
+      "targets": [{ "file": "company/rules/approvals.md", "item": "위임 수준" }]
+    },
+    {
+      "id": "secretary_report_to",
+      "title": "비서의 보고 대상",
+      "later": { "value": "{approver}", "estimate": true },
+      "field": "roles/secretary/role.md > 보고 대상(사람)",
+      "ask": "비서 역할은 누구에게 보고합니까?",
+      "form": "person",
+      "first": "approver",
+      "undecided": { "allowed": false, "reason": "혼자면 끌어낼 값, 둘 이상이면 기본 보기(기본 승인자)가 있다" },
+      "derive": [{ "when": { "is": ["people_mode", "solo"] }, "value": "{approver}", "estimate": true }],
+      "targets": [{ "file": "roles/secretary/role.md", "item": "보고 대상(사람)" }]
+    },
+    {
+      "id": "curator_report_to",
+      "title": "폴폴의 보고 대상",
+      "later": { "value": "{approver}", "estimate": true },
+      "field": "roles/curator/role.md > 보고 대상(사람)",
+      "ask": "폴폴 역할은 누구에게 보고합니까?",
+      "form": "person",
+      "first": "approver",
+      "undecided": { "allowed": false, "reason": "혼자면 끌어낼 값, 둘 이상이면 기본 보기(기본 승인자)가 있다" },
+      "derive": [{ "when": { "is": ["people_mode", "solo"] }, "value": "{approver}", "estimate": true }],
+      "targets": [{ "file": "roles/curator/role.md", "item": "보고 대상(사람)" }]
+    },
+    {
+      "id": "hr_report_to",
+      "title": "두리의 보고 대상",
+      "sensitive": "approver",
+      "later": { "value": "{approver}" },
+      "field": "roles/hr/role.md > 보고 대상(사람)",
+      "ask": "두리 역할은 누구에게 보고합니까? 위임 수준이 제안만이면 이 사람이 역할 변경을 수락합니다.",
+      "form": "person",
+      "first": "approver",
+      "undecided": { "allowed": false, "reason": "혼자면 끌어낼 값, 둘 이상이면 기본 보기(기본 승인자)가 있다. 위임 수준이 제안만이면 이 사람이 역할 변경을 수락한다" },
+      "derive": [{ "when": { "is": ["people_mode", "solo"] }, "value": "{approver}" }],
+      "targets": [{ "file": "roles/hr/role.md", "item": "보고 대상(사람)" }]
+    },
+    {
+      "id": "now_important",
+      "field": "company/index.md > 지금 꼭 알아야 할 것",
+      "form": "derived",
+      "note": "묻지 않는다. 다른 답으로 만들고 (추정)을 붙인다. 첫 세션의 검수 skill이 다듬는다.",
+      "derive": [
+        {
+          "lines": [
+            { "when": { "is": ["services_mode", "none"] }, "text": "출시한 서비스가 없다. 서비스를 이제 만든다." },
+            { "when": { "is": ["services_mode", "undecided"] }, "text": "서비스 목록은 아직 정하지 않았다." },
+            { "when": { "is": ["services_mode", "some"] }, "text": "서비스는 {each services: {name}({stage})}(이)다." },
+            { "when": { "is": ["people_mode", "solo"] }, "text": "모든 결정과 승인은 {approver}이(가) 한다." },
+            { "when": { "is": ["people_mode", "multi"] }, "text": "기본 승인자는 {approver}(이)다. 영역별 승인자는 `company/rules/approvals.md`에 있다." },
+            { "when": { "is": ["external_exception", "none"] }, "text": "회사 밖으로 나가는 것은 초안까지만 만들고 사람이 보낸다(`company/rules/external.md`)." },
+            { "when": { "is": ["external_exception", "push"] }, "text": "회사 밖으로 나가는 것은 초안까지만 만들고 사람이 보낸다. 예외: 회사 비공개 저장소의 작업 브랜치 push는 승인 없이 한다(`company/rules/external.md`)." },
+            { "when": { "is": ["external_exception", "custom"] }, "text": "회사 밖으로 나가는 것은 초안까지만 만들고 사람이 보낸다. 승인 없이 보내도 되는 예외는 `company/rules/external.md`의 예외 절에 있다." },
+            { "text": "비밀번호, 키, 토큰과 `.env`는 읽지도 옮기지도 않는다(`company/rules/security.md`)." }
+          ],
+          "bullet": "- ",
+          "estimate": true
+        }
+      ],
+      "targets": [{ "file": "company/index.md", "section": "지금 꼭 알아야 할 것" }]
+    }
+  ],
+  "steps": [
+    { "id": "about", "title": "회사 소개", "why": "에이전트가 회사를 알수록 답이 맞아집니다.",
+      "on": { "count": ["agent_turns", 1] },
+      "ask": ["business_text", "customers", "doc_language", "tone"] },
+    { "id": "people", "title": "사람과 승인", "why": "누구에게 묻고 누가 허락하는지 정합니다.",
+      "on": { "count": ["cards_done", 1] },
+      "ask": ["people", "approver", "areas", "area_approvers"] },
+    { "id": "services", "title": "서비스", "why": "계속 맡는 일이 있으면 카드를 묶을 수 있습니다.",
+      "on": { "any": [{ "count": ["visit_days", 2] }, { "count": ["cards_done", 2] }] },
+      "ask": ["services_mode", "services"] },
+    { "id": "tools", "title": "쓰는 도구", "why": "에이전트가 어디까지 직접 해도 되는지 정합니다.",
+      "on": { "any": [{ "count": ["cards_done", 2] }, { "count": ["visit_days", 3] }] },
+      "ask": [
+        "sys_code_tool", "sys_code_loc", "sys_code_access", "sys_code_admin",
+        "sys_deploy_tool", "sys_deploy_loc", "sys_deploy_access", "sys_deploy_admin",
+        "sys_task_tool", "sys_task_loc", "sys_task_access", "sys_task_admin",
+        "sys_mail_tool", "sys_mail_loc", "sys_mail_access", "sys_mail_admin",
+        "sys_docs_tool", "sys_docs_loc", "sys_docs_access", "sys_docs_admin"
+      ] },
+    { "id": "safety", "title": "안전", "why": "에이전트가 읽는 곳과 밖으로 보내는 것을 정합니다.",
+      "on": { "any": [{ "count": ["cards_done", 3] }, { "count": ["services", 1] }] },
+      "ask": ["read_folders", "secrets", "external_exception", "incident"] },
+    { "id": "roles", "title": "역할", "why": "두리가 역할을 바꿀 때 어디까지 맡길지 정합니다.",
+      "on": { "any": [{ "count": ["cards_done", 3] }, { "count": ["visit_days", 4] }] },
+      "ask": ["delegation", "secretary_report_to", "curator_report_to", "hr_report_to"] }
+  ],
+  "howto": [
+    { "id": "first_card", "title": "첫 카드 만들기",
+      "body": "맡길 일을 한 장에 적습니다. 끝났다고 볼 조건을 적으면 에이전트가 거기까지 합니다.",
+      "action": "new_card", "done_on": { "count": ["cards", 1] }, "terms": ["card", "done_cond"] },
+    { "id": "work_on_card", "title": "카드 맡기기",
+      "body": "카드를 열고 \"이 카드로 일하기\"를 누르면 에이전트와 대화가 열립니다. 무엇을 원하는지 한 줄이면 됩니다.",
+      "on": { "count": ["cards", 1] }, "action": "work_on_card", "done_on": { "count": ["agent_turns", 1] },
+      "terms": ["agent", "chat"] },
+    { "id": "review", "title": "확인하고 끝내기",
+      "body": "검토로 온 카드는 완료 조건을 하나씩 체크한 뒤 완료로 옮깁니다. 일한 쪽이 아닌 사람이 확인해야 끝납니다.",
+      "on": { "count": ["cards_review", 1] }, "action": "move_card", "done_on": { "count": ["cards_done", 1] },
+      "terms": ["review", "state"] },
+    { "id": "questions", "title": "질문함",
+      "body": "아직 정하지 않은 것은 질문함에 있습니다. 아무 때나 답하거나 고칠 수 있고, 에이전트도 일하다 관련 있으면 묻습니다.",
+      "on": { "count": ["agent_turns", 1] }, "action": "open_questions", "terms": ["undecided", "estimated"] }
+  ],
+  "terms": [
+    { "id": "card", "word": "카드", "say": "맡길 일 하나를 적은 한 장이다." },
+    { "id": "done_cond", "word": "완료 조건", "say": "이 일이 끝났다고 말할 수 있는 확인 문장이다. 모두 체크해야 끝난다." },
+    { "id": "agent", "word": "에이전트", "say": "카드를 받아 일하는 AI 도우미다. 이 PC의 Claude Code나 Codex가 맡는다." },
+    { "id": "chat", "word": "대화", "say": "에이전트와 주고받은 말이다. 카드마다 따로 남아 나중에 이어 갈 수 있다." },
+    { "id": "state", "word": "상태", "say": "카드가 지금 어디쯤인지다. 대기, 진행, 검토, 완료 순서로 간다." },
+    { "id": "review", "word": "검토", "say": "일한 쪽이 아닌 다른 눈이 결과를 확인하는 단계다." },
+    { "id": "blocked", "word": "막힘", "say": "누군가의 답이나 결정을 기다리느라 멈춘 카드다." },
+    { "id": "worktree", "word": "작업 사본", "say": "원본을 건드리지 않고 고치도록 카드마다 따로 만든 복사본이다." },
+    { "id": "knowledge", "word": "지식 저장소", "say": "회사에 대한 메모를 모은 폴더다. 에이전트는 일하기 전에 이것을 읽는다." },
+    { "id": "undecided", "word": "미정", "say": "아직 정하지 않은 칸이다. 그 칸이 필요한 일만 멈추고, 필요할 때 다시 묻는다." },
+    { "id": "estimated", "word": "추정", "say": "Dendra가 다른 답에서 짐작해 채운 값이다. 질문함에서 확인하면 표시가 사라진다." },
+    { "id": "approval", "word": "승인", "say": "되돌리기 어려운 일(밖으로 보내기, 돈 쓰기, 지우기) 전에 사람이 허락하는 것이다." },
+    { "id": "ledger", "word": "작업 대장", "say": "맡긴 일과 결과가 차례로 쌓이는 장부다. 지우거나 고치지 않는다." },
+    { "id": "service", "word": "서비스", "say": "회사가 계속 맡아 관리하는 일의 묶음이다. 제품, 고객사, 긴 프로젝트 같은 것이다." },
+    { "id": "stage", "word": "단계", "say": "서비스나 기능이 어디쯤인지다. 기획, 개발, 검증, 운영, 종료가 있다." },
+    { "id": "role", "word": "역할", "say": "에이전트에게 주는 직무다. 맡는 일과 하지 않는 일을 적은 한 장이다." },
+    { "id": "base_roles", "word": "기본 역할 셋", "say": "일을 받아 적는 비서, 회사 메모를 최신으로 두는 폴폴, 역할 구성을 짜는 두리다." },
+    { "id": "skill", "word": "스킬", "say": "자주 하는 일의 순서를 적어 둔 것이다. 다음에 같은 일을 더 빨리, 같게 한다." },
+    { "id": "rule", "word": "규칙", "say": "해도 되는 일과 안 되는 일이다. 고칠 때는 승인자의 허락이 있어야 한다." },
+    { "id": "question_box", "word": "질문함", "say": "아직 답하지 않은 질문과 답한 질문을 모은 곳이다. 답은 회사 지식 저장소에 적히고 되돌릴 수 있다." }
+  ],
+  "first_cards": [
+    { "kind": "food", "title": "낼 새 알바 오는데 첫날 알려줄 거 한 장으로 정리해 줘", "ask": "영업시간, 주로 시킬 일" },
+    { "kind": "food", "title": "메뉴판에 넣을 메뉴 설명 짧게 써 줘", "ask": "메뉴 이름과 값" },
+    { "kind": "online", "title": "손님이 물건 깨져서 왔대. 답장 문자 하나만 써 줘", "ask": "환불·교환 규정" },
+    { "kind": "online", "title": "새로 올릴 상품 소개 글 써 줘", "ask": "상품 이름, 값, 크기·재료" },
+    { "kind": "service", "title": "낼 예약 손님한테 보낼 안내 문자 써 줘", "ask": "예약 시간, 오시는 길, 준비물" },
+    { "kind": "service", "title": "가격표 한 장 만들어 줘", "ask": "하는 서비스와 값" },
+    { "kind": "frontend", "title": "설정 화면에 다크 모드 스위치 넣어 줘. 새로고침해도 남아 있으면 끝", "ask": "어느 화면, 지금 어떻게 생겼는지" },
+    { "kind": "frontend", "title": "저장 버튼이 안 눌린다는 사용자 제보 확인해서 고쳐 줘", "ask": "제보 내용, 쓰는 브라우저나 기기" },
+    { "kind": "backend", "title": "결제가 실패하면 다시 시도하게 해 줘. 세 번까지 하고 기록이 남으면 끝", "ask": "지금 결제가 어떻게 되는지" },
+    { "kind": "backend", "title": "로그인이 가끔 풀린다는 제보가 왔어. 원인 찾아 줘", "ask": "언제부터, 어떤 계정에서" },
+    { "kind": "mobile", "title": "이번 업데이트 릴리스 노트 써 줘", "ask": "바뀐 점" },
+    { "kind": "mobile", "title": "별점 1개 리뷰에 적힌 버그, 재현해 보고 고쳐 줘", "ask": "리뷰 내용, 쓰는 기기" },
+    { "kind": "infra", "title": "main에 합치면 자동으로 배포되게 해 줘. 실패하면 알림이 오면 끝", "ask": "호스팅, 지금 배포하는 방법" },
+    { "kind": "infra", "title": "배포 전에 볼 점검표 한 장 만들어 줘", "ask": "쓰는 서버, 되돌리는 방법" },
+    { "kind": "data", "title": "지난주 가입 수와 결제 수를 뽑는 스크립트 만들어 줘", "ask": "데이터가 있는 곳" },
+    { "kind": "data", "title": "매주 볼 숫자 다섯 개만 골라 줘", "ask": "제품이 하는 일, 지금 궁금한 것" },
+    { "kind": "qa", "title": "이 사용자 제보를 재현 순서가 있는 버그 글로 정리해 줘", "ask": "어떤 화면에서 뭘 했더니" },
+    { "kind": "qa", "title": "출시 전에 꼭 눌러 볼 것 열 개만 뽑아 줘", "ask": "제품이 하는 일" },
+    { "kind": "uiux", "title": "가입 화면에서 자꾸 나간대. 문구 고칠 안 좀", "ask": "지금 화면에 있는 글" },
+    { "kind": "uiux", "title": "디자인 맡길 때 보낼 요청 메일 써 줘", "ask": "뭐가 필요한지, 마감, 예산" },
+    { "kind": "graphic", "title": "인스타에 올릴 행사 문구 써 줘", "ask": "행사 내용, 기간" },
+    { "kind": "graphic", "title": "30초 홍보 영상 장면 순서 잡아 줘", "ask": "보여 줄 것" },
+    { "kind": "pm", "title": "가격을 어떻게 정할지 안 두 개와 장단점 정리해 줘", "ask": "제품, 지금 가격, 사용자 수" },
+    { "kind": "pm", "title": "이번 주 할 일이 뒤죽박죽이야. 급한 것부터 정리해 줘", "ask": "해야 할 일들" },
+    { "kind": "marketing", "title": "랜딩 페이지 첫 화면 문구 세 가지 써 줘", "ask": "제품이 하는 일, 누가 쓰는지" },
+    { "kind": "marketing", "title": "단골한테 보낼 이번 달 소식 문자 써 줘", "ask": "새 소식, 혜택" },
+    { "kind": "sales", "title": "가격 묻는 메일 왔어. 답장 써 줘", "ask": "값, 납기" },
+    { "kind": "sales", "title": "견적 보내고 답 없는 손님한테 한 번 더 연락할 글 써 줘", "ask": "뭘 견적 냈는지" },
+    { "kind": "admin", "title": "직원들한테 보낼 휴무 안내 써 줘", "ask": "쉬는 날, 급할 때 연락처" },
+    { "kind": "admin", "title": "밀린 입금 좀 달라고 정중하게 써 줘", "ask": "금액, 원래 날짜" },
+    { "kind": "space", "title": "공사 시작 전에 옆집에 붙일 안내문 써 줘", "ask": "공사 날짜와 시간, 연락처" },
+    { "kind": "space", "title": "첫 상담 때 고객한테 물을 것 뽑아 줘", "ask": "하는 공사 종류" },
+    { "kind": "teach", "title": "낼 선생님이 아파서 휴강이야. 학부모 문자 써 줘", "ask": "반과 시간, 보강 날" },
+    { "kind": "teach", "title": "환불해 달라는 학부모한테 답장 써 줘", "ask": "환불 규정, 다닌 횟수" },
+    { "kind": "store", "title": "매장에 붙일 영업시간 바뀜 안내 써 줘", "ask": "새 영업시간, 언제부터" },
+    { "kind": "store", "title": "불만 손님한테 보낼 사과 문자 써 줘", "ask": "무슨 일이었는지, 해 드릴 것" },
+    { "kind": "counsel", "title": "예약 시간 바꿔 달라는 분께 답장 써 줘", "ask": "가능한 시간" },
+    { "kind": "counsel", "title": "전화 상담 받을 때 적을 칸 만들어 줘", "ask": "주로 묻는 것" }
+  ]
+}

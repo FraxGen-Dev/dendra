@@ -1,0 +1,19 @@
+target/
+*.db
+*.db-shm
+*.db-wal
+.env
+.DS_Store
+Thumbs.db
+
+# Release bundles (scripts/package.ps1)
+dist/
+
+# Local test account files (tokens, passwords). Never commit.
+*_account.txt
+
+# Local secret files. Never commit.
+*_k.txt
+
+# Python cache
+__pycache__/

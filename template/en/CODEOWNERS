@@ -1,0 +1,10 @@
+# Approvers by path (server-side blocking is optional). GitHub and GitLab read the same file.
+# With protection on, changes to the paths below merge into the company repository only after a listed approver approves (may not work on some plans).
+# An approver is a hosting account name (@name) or a team (@company/team). They need write access to the repository.
+# Do not edit this directly. Change it with `dndr hosting protect --owner @name` (the change also goes through sharing for approval).
+# Keep at least two approvers. You cannot approve your own change.
+# /roles/ @approver
+# /company/rules/ @approver
+# /company/session/ @approver
+# /.claude-plugin/ @approver
+# /CODEOWNERS @approver

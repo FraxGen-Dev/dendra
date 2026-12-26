@@ -1,0 +1,52 @@
+@font-face { font-family: Pretendard; font-weight: 400; font-display: swap; src: local("Pretendard Regular"), url(/fonts/1.3.9/Pretendard-Regular.woff2) format("woff2"); }
+@font-face { font-family: Pretendard; font-weight: 600; font-display: swap; src: local("Pretendard SemiBold"), url(/fonts/1.3.9/Pretendard-SemiBold.woff2) format("woff2"); }
+@font-face { font-family: Pretendard; font-weight: 700; font-display: swap; src: local("Pretendard Bold"), url(/fonts/1.3.9/Pretendard-Bold.woff2) format("woff2"); }
+:root {
+  color-scheme: light dark;
+  --pane: #fdfdfe; --raised: #fff; --label: #1c1c1e; --label2: #636366; --label3: #6b6b70;
+  --o: rgba(247,164,93,.3); --g: rgba(124,203,174,.28); --v: rgba(185,162,240,.3);
+  --frame: #2f3340; --stand: #c9cbd4; --bar: rgba(255,255,255,.62); --glass: rgba(255,255,255,.5); --name: #2b2d36;
+  --w1: #ffe3c6; --w2: #dff1e8; --w3: #ded3f8;
+  --done: #2f7a4a; --done-bg: rgba(47,122,74,.09); --line: rgba(0,0,0,.08); --limb: #a4541b;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --pane: #1c1c1e; --raised: #2a2a2e; --label: #f2f2f7; --label2: #a1a1a8; --label3: #8e8e93;
+  --o: rgba(247,164,93,.13); --g: rgba(124,203,174,.11); --v: rgba(185,162,240,.14);
+  --frame: #50535f; --stand: #3c3e47; --bar: rgba(20,20,24,.45); --glass: rgba(255,255,255,.13); --name: #f2f2f7;
+  --w1: #5a4331; --w2: #2c4a40; --w3: #443a63;
+  --done: #8fd1a2; --done-bg: rgba(143,209,162,.12); --line: rgba(255,255,255,.1); --limb: #d98b4e;
+} }
+* { box-sizing: border-box; margin: 0; }
+body {
+  min-height: 100vh; display: grid; place-items: center; padding: 32px 24px; color: var(--label);
+  font: 400 15.5px/1.6 -apple-system, BlinkMacSystemFont, Pretendard, "Segoe UI", "Malgun Gothic", "맑은 고딕", sans-serif;
+  background: radial-gradient(620px 420px at 12% 0, var(--o), transparent 72%), radial-gradient(640px 420px at 55% -8%, var(--g), transparent 72%), radial-gradient(620px 460px at 100% 6%, var(--v), transparent 72%), var(--pane);
+  background-attachment: fixed;
+}
+main { text-wrap: balance; width: 100%; max-width: 480px; text-align: center; word-break: keep-all; overflow-wrap: anywhere; }
+.scene { position: relative; width: 300px; max-width: 100%; margin: 0 auto 30px; }
+.desk { display: block; width: 100%; }
+.frame { fill: var(--frame); } .stand { fill: var(--stand); } .bar { fill: var(--bar); } .ghost, .dot { fill: var(--glass); }
+.w1 { stop-color: var(--w1); } .w2 { stop-color: var(--w2); } .w3 { stop-color: var(--w3); }
+.pick { fill: var(--glass); animation: glow 2.6s ease-in-out infinite; }
+.desk text { fill: var(--name); font-size: 12px; font-weight: 600; }
+.cursor { fill: #fff; stroke: #1c1c1e; stroke-width: 1.6; stroke-linejoin: round; animation: tap 2.6s ease-in-out infinite; }
+.pip { position: absolute; right: -14px; bottom: -4px; width: 66px; }
+.pip svg { display: block; width: 66px; overflow: visible; }
+.f1 { stop-color: #ffd3a3; } .f2 { stop-color: #ef9148; }
+.limb { fill: none; stroke: var(--limb); stroke-width: 2.2; stroke-linecap: round; } .tip { fill: #ef9148; } .tie { fill: #a4541b; }
+.eyes { transform-box: fill-box; transform-origin: center; animation: blink 4.6s infinite; }
+.say {
+  position: absolute; right: 0; bottom: 100%; margin-bottom: 6px; padding: 5px 11px; white-space: nowrap; font-size: 12.5px; font-weight: 600; line-height: 1.45;
+  background: var(--raised); border-radius: 13px 13px 4px 13px; box-shadow: 0 0 0 .5px var(--line), 0 6px 16px rgba(0,0,0,.1);
+}
+h1 { font-size: 26px; font-weight: 700; line-height: 1.35; letter-spacing: -.03em; }
+.how { margin-top: 8px; color: var(--label2); }
+.keep { display: inline-flex; align-items: flex-start; gap: 8px; margin-top: 24px; padding: 9px 16px 9px 13px; border-radius: 18px; background: var(--done-bg); color: var(--done); font-size: 14px; font-weight: 600; line-height: 1.5; text-align: left; }
+.keep svg { flex: none; width: 16px; height: 16px; margin-top: 2.5px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.why { margin-top: 22px; color: var(--label3); font-size: 12.5px; }
+@keyframes glow { 0%, 45%, 100% { opacity: .55; } 60% { opacity: 1; } }
+@keyframes tap { 0%, 100% { transform: translate(9px, 9px); } 45%, 75% { transform: none; } 55% { transform: translate(-1px, -2px); } }
+@keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(.1); } }
+@media (max-width: 420px) { h1 { font-size: 22px; } .scene { width: 280px; } .pip { right: -10px; } }
+@media (prefers-reduced-motion: reduce) { .pick, .cursor, .eyes { animation: none; } }

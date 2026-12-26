@@ -1,0 +1,2749 @@
+{
+  "about": "Question list for first-run onboarding, made from the required fields of skeleton version 2. This file is not copied into the knowledge repo. The format is in template/en/onboarding/README.md.",
+  "lang": "en",
+  "skeleton": "2",
+  "undecided": [
+    "TBD",
+    "later"
+  ],
+  "estimate_mark": "(estimated)",
+  "chain": "1",
+  "first": [
+    "company_name",
+    "business_line",
+    "business_kinds",
+    "people_mode",
+    "people.0.name"
+  ],
+  "questions": [
+    {
+      "id": "company_name",
+      "field": "company/profile.md > Company name",
+      "ask": "What is the company's name?",
+      "form": "text",
+      "undecided": {
+        "allowed": false,
+        "reason": "It is used in the repo name and every document, and anyone can answer it right away"
+      },
+      "targets": [
+        {
+          "file": "company/profile.md",
+          "item": "Company name"
+        }
+      ]
+    },
+    {
+      "id": "business_line",
+      "title": "One-line description",
+      "field": "company/profile.md > What we do (two sentences)",
+      "ask": "What does the company do? Write one line (example: we make mobile puzzle games and earn from ads).",
+      "form": "text",
+      "check": "line",
+      "undecided": {
+        "allowed": true
+      },
+      "note": "Not written into a field directly; used to draft What we do (two sentences)."
+    },
+    {
+      "id": "business_kinds",
+      "title": "Lines of work",
+      "field": "company/profile.md > Lines of work",
+      "ask": "Pick every line of work people actually do at the company.",
+      "form": "multi",
+      "options": [
+        {
+          "id": "frontend",
+          "label": "Frontend",
+          "group": "Development",
+          "tags": [
+            "code"
+          ]
+        },
+        {
+          "id": "backend",
+          "label": "Backend",
+          "group": "Development",
+          "tags": [
+            "code"
+          ]
+        },
+        {
+          "id": "mobile",
+          "label": "Apps (mobile)",
+          "group": "Development",
+          "tags": [
+            "code"
+          ]
+        },
+        {
+          "id": "infra",
+          "label": "Infrastructure and deploy",
+          "group": "Development",
+          "tags": [
+            "code"
+          ]
+        },
+        {
+          "id": "data",
+          "label": "Data and AI",
+          "group": "Development",
+          "tags": [
+            "code"
+          ]
+        },
+        {
+          "id": "qa",
+          "label": "QA and testing",
+          "group": "Development",
+          "tags": [
+            "code"
+          ]
+        },
+        {
+          "id": "uiux",
+          "label": "UI and UX design",
+          "group": "Making"
+        },
+        {
+          "id": "graphic",
+          "label": "Graphics and video",
+          "group": "Making"
+        },
+        {
+          "id": "space",
+          "label": "Interior and space design",
+          "group": "Making"
+        },
+        {
+          "id": "sales",
+          "label": "Sales and customer support",
+          "group": "Business"
+        },
+        {
+          "id": "marketing",
+          "label": "Marketing and content",
+          "group": "Business"
+        },
+        {
+          "id": "admin",
+          "label": "Management support (accounting, HR, admin)",
+          "group": "Business"
+        },
+        {
+          "id": "pm",
+          "label": "Planning and PM",
+          "group": "Business"
+        },
+        {
+          "id": "store",
+          "label": "Store and customer service",
+          "group": "Shops and services"
+        },
+        {
+          "id": "food",
+          "label": "Restaurant or café",
+          "group": "Shops and services"
+        },
+        {
+          "id": "online",
+          "label": "Online selling",
+          "group": "Shops and services"
+        },
+        {
+          "id": "service",
+          "label": "Personal services (salon, repair, cleaning)",
+          "group": "Shops and services"
+        },
+        {
+          "id": "teach",
+          "label": "Teaching and classes",
+          "group": "Shops and services"
+        },
+        {
+          "id": "counsel",
+          "label": "Consulting and bookings",
+          "group": "Shops and services"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own",
+          "custom": true
+        }
+      ],
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/profile.md",
+          "item": "Lines of work"
+        }
+      ],
+      "note": "Material for Tuft to set agent roles. If no development line of work (tags: code) is picked, the Code repo and Deploy rows of systems.md are not asked and are filled with none (estimated)."
+    },
+    {
+      "id": "business_text",
+      "title": "What we do",
+      "later": [
+        {
+          "when": {
+            "all": [
+              {
+                "not": {
+                  "is": [
+                    "business_line",
+                    "undecided"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "is": [
+                    "business_kinds",
+                    "undecided"
+                  ]
+                }
+              }
+            ]
+          },
+          "value": "{business_line}. Lines of work: {business_kinds}.",
+          "answered": true
+        },
+        {
+          "when": {
+            "not": {
+              "is": [
+                "business_line",
+                "undecided"
+              ]
+            }
+          },
+          "value": "{business_line}.",
+          "answered": true
+        },
+        {
+          "value": "Works in {business_kinds}.",
+          "estimate": true
+        }
+      ],
+      "field": "company/profile.md > What we do (two sentences)",
+      "ask": "Write what the company does in one or two sentences. If you skip, a draft is made from the one-line description, lines of work, and customers, marked (estimated).",
+      "form": "text",
+      "when": {
+        "not": {
+          "all": [
+            {
+              "is": [
+                "business_line",
+                "undecided"
+              ]
+            },
+            {
+              "is": [
+                "business_kinds",
+                "undecided"
+              ]
+            }
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "skip": {
+        "label": "Skip (draft from the one-line description, lines of work, and customers)",
+        "value": "{business_line}. Lines of work: {business_kinds}. Customers: {customers}.",
+        "estimate": true,
+        "note": "Customers come from the next question. The draft is made after all answers are in."
+      },
+      "targets": [
+        {
+          "file": "company/profile.md",
+          "item": "What we do (two sentences)"
+        }
+      ]
+    },
+    {
+      "id": "business_undecided",
+      "field": "company/profile.md > What we do (two sentences)",
+      "form": "derived",
+      "derive": [
+        {
+          "when": {
+            "all": [
+              {
+                "is": [
+                  "business_line",
+                  "undecided"
+                ]
+              },
+              {
+                "is": [
+                  "business_kinds",
+                  "undecided"
+                ]
+              }
+            ]
+          },
+          "value": "TBD",
+          "undecided": true
+        }
+      ],
+      "targets": [
+        {
+          "file": "company/profile.md",
+          "item": "What we do (two sentences)"
+        }
+      ]
+    },
+    {
+      "id": "customers",
+      "title": "Customers",
+      "field": "company/profile.md > Customers",
+      "ask": "Who are the customers?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "both",
+          "label": "Both consumers and businesses"
+        },
+        {
+          "id": "consumer",
+          "label": "Consumers"
+        },
+        {
+          "id": "business",
+          "label": "Businesses"
+        },
+        {
+          "id": "agency",
+          "label": "Clients (agency work)"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own",
+          "custom": true
+        }
+      ],
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/profile.md",
+          "item": "Customers"
+        }
+      ]
+    },
+    {
+      "id": "doc_language",
+      "title": "Document language",
+      "later": {
+        "choose": [
+          "en"
+        ],
+        "estimate": true
+      },
+      "field": "company/profile.md > Document language",
+      "ask": "Which language are company documents written in?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "en",
+          "label": "English"
+        },
+        {
+          "id": "ko",
+          "label": "Korean"
+        },
+        {
+          "id": "both",
+          "label": "Korean and English"
+        }
+      ],
+      "undecided": {
+        "allowed": false,
+        "reason": "There is a default (English)"
+      },
+      "targets": [
+        {
+          "file": "company/profile.md",
+          "item": "Document language"
+        }
+      ]
+    },
+    {
+      "id": "tone",
+      "title": "Document tone",
+      "later": {
+        "choose": [
+          "da"
+        ],
+        "estimate": true
+      },
+      "field": "company/profile.md > Tone",
+      "ask": "What tone do documents use?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "da",
+          "label": "Plain and short",
+          "value": "Documents are plain and short"
+        },
+        {
+          "id": "formal",
+          "label": "Polite and formal",
+          "value": "Documents are polite and formal"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own",
+          "custom": true
+        }
+      ],
+      "undecided": {
+        "allowed": false,
+        "reason": "There is a default"
+      },
+      "targets": [
+        {
+          "file": "company/profile.md",
+          "item": "Tone"
+        }
+      ]
+    },
+    {
+      "id": "people_mode",
+      "title": "People you work with",
+      "field": "company/people.md",
+      "ask": "Who makes the company's decisions and approvals?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "solo",
+          "label": "One person decides everything"
+        },
+        {
+          "id": "multi",
+          "label": "Several people share decisions"
+        }
+      ],
+      "undecided": {
+        "allowed": false,
+        "reason": "Without people, there is no one to ask about TBD fields"
+      },
+      "note": "If one person, the approver, admins, who to tell about incidents, and reports-to are not asked; they are filled with that person and marked (estimated)."
+    },
+    {
+      "id": "people",
+      "field": "company/people.md > table",
+      "form": "group",
+      "item": "person",
+      "repeat": {
+        "solo_when": {
+          "is": [
+            "people_mode",
+            "solo"
+          ]
+        },
+        "more": "Add another person?"
+      },
+      "fields": [
+        {
+          "id": "name",
+          "title": "Name",
+          "field": "company/people.md > Name or title",
+          "ask": "What is this person's name or title? If a name is hard to write, write only the title.",
+          "form": "text",
+          "quick": [
+            {
+              "label": "CEO",
+              "when": {
+                "is": [
+                  "people_mode",
+                  "solo"
+                ]
+              }
+            }
+          ],
+          "undecided": {
+            "allowed": false,
+            "reason": "Without people, there is no one to ask about TBD fields"
+          }
+        },
+        {
+          "id": "duty",
+          "title": "Responsible for",
+          "field": "company/people.md > Responsible for",
+          "ask": "What is this person responsible for?",
+          "form": "text",
+          "undecided": {
+            "allowed": true
+          },
+          "derive": [
+            {
+              "when": {
+                "is": [
+                  "people_mode",
+                  "solo"
+                ]
+              },
+              "value": "everything",
+              "estimate": true
+            }
+          ]
+        },
+        {
+          "id": "contact",
+          "title": "How to ask",
+          "later": {
+            "choose": [
+              "terminal"
+            ],
+            "estimate": true
+          },
+          "field": "company/people.md > How to reach and how to ask",
+          "ask": "How should an agent ask this person?",
+          "form": "choice",
+          "options": [
+            {
+              "id": "terminal",
+              "label": "Ask with choices in the agent conversation",
+              "value": "The agent asks in the conversation. Questions come with choices"
+            },
+            {
+              "id": "messenger",
+              "label": "Ask by messenger"
+            },
+            {
+              "id": "mail",
+              "label": "Ask by mail"
+            },
+            {
+              "id": "custom",
+              "label": "Write my own",
+              "custom": true
+            }
+          ],
+          "undecided": {
+            "allowed": true
+          }
+        }
+      ],
+      "targets": [
+        {
+          "file": "company/people.md",
+          "rows": "Name or title",
+          "row": "| {name} | {duty} | {contact} |"
+        }
+      ]
+    },
+    {
+      "id": "approver",
+      "title": "Default approver",
+      "sensitive": "approver",
+      "field": "company/rules/approvals.md > Default approver",
+      "ask": "Who is the default approver? This person is asked about blanks and gives approvals.",
+      "form": "person",
+      "undecided": {
+        "allowed": false,
+        "reason": "TBD fields are asked of this person. If blank, there is no one to ask"
+      },
+      "derive": [
+        {
+          "when": {
+            "is": [
+              "people_mode",
+              "solo"
+            ]
+          },
+          "value": "{people.0.name}"
+        }
+      ],
+      "later": {
+        "value": "{people.0.name}"
+      },
+      "targets": [
+        {
+          "file": "company/rules/approvals.md",
+          "item": "Default approver"
+        }
+      ]
+    },
+    {
+      "id": "areas",
+      "title": "Areas with their own approver",
+      "sensitive": "approver",
+      "later": {
+        "choose": [
+          "none"
+        ]
+      },
+      "field": "company/rules/approvals.md > Area column of the area approvers table",
+      "ask": "Pick every area that has its own approver. If none, the default approver handles all approvals.",
+      "form": "multi",
+      "options": [
+        {
+          "id": "none",
+          "label": "None (the default approver handles all approvals)",
+          "value": "none",
+          "exclusive": true
+        },
+        {
+          "id": "deploy",
+          "label": "Deploy"
+        },
+        {
+          "id": "outbound",
+          "label": "Sending to customers"
+        },
+        {
+          "id": "cost",
+          "label": "Costs"
+        },
+        {
+          "id": "privacy",
+          "label": "Personal data"
+        }
+      ],
+      "undecided": {
+        "allowed": false,
+        "reason": "There is a default of none (the default approver handles all approvals)"
+      },
+      "derive": [
+        {
+          "when": {
+            "is": [
+              "people_mode",
+              "solo"
+            ]
+          },
+          "choose": [
+            "none"
+          ]
+        }
+      ],
+      "targets": [
+        {
+          "file": "company/rules/approvals.md",
+          "rows": "Area",
+          "row": "| {self} |  |  |",
+          "when": {
+            "is": [
+              "areas",
+              "none"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "area_approvers",
+      "title": "Area approvers",
+      "sensitive": "approver",
+      "field": "company/rules/approvals.md > Approver column of the area approvers table",
+      "form": "group",
+      "item": "Area",
+      "repeat": {
+        "each": "areas"
+      },
+      "when": {
+        "not": {
+          "is": [
+            "areas",
+            "none"
+          ]
+        }
+      },
+      "fields": [
+        {
+          "id": "approver",
+          "title": "Area approver",
+          "sensitive": "approver",
+          "field": "company/rules/approvals.md > Area approvers",
+          "ask": "Who approves this area ({item})?",
+          "form": "person",
+          "first": "approver",
+          "undecided": {
+            "allowed": false,
+            "reason": "If an area is listed, someone must approve for it"
+          }
+        }
+      ],
+      "targets": [
+        {
+          "file": "company/rules/approvals.md",
+          "rows": "Area",
+          "row": "| {item} | {approver} | <optional: who approves instead> |"
+        }
+      ]
+    },
+    {
+      "id": "services_mode",
+      "title": "Services",
+      "field": "company/index.md > Service list, company/profile.md > Products and services",
+      "ask": "Does the company have services it keeps looking after (products, client accounts, long projects)?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "none",
+          "label": "None. Starting now"
+        },
+        {
+          "id": "some",
+          "label": "Yes (add them one by one)"
+        }
+      ],
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/index.md",
+          "section": "Service list",
+          "value": "none. No service has launched yet; services are being made now.",
+          "when": {
+            "is": [
+              "services_mode",
+              "none"
+            ]
+          }
+        },
+        {
+          "file": "company/index.md",
+          "section": "Service list",
+          "value": "TBD",
+          "when": {
+            "is": [
+              "services_mode",
+              "undecided"
+            ]
+          }
+        },
+        {
+          "file": "company/index.md",
+          "section": "Service list",
+          "value": "{each services: - {name} — {purpose} — {stage}}",
+          "when": {
+            "is": [
+              "services_mode",
+              "some"
+            ]
+          }
+        },
+        {
+          "file": "company/profile.md",
+          "item": "Products and services",
+          "value": "No service has launched yet. Services are being made now.",
+          "when": {
+            "is": [
+              "services_mode",
+              "none"
+            ]
+          }
+        },
+        {
+          "file": "company/profile.md",
+          "item": "Products and services",
+          "value": "TBD",
+          "when": {
+            "is": [
+              "services_mode",
+              "undecided"
+            ]
+          }
+        },
+        {
+          "file": "company/profile.md",
+          "item": "Products and services",
+          "value": "{each services: {name}}",
+          "when": {
+            "is": [
+              "services_mode",
+              "some"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "services",
+      "field": "services/*/overview.md, services/*/assets.md",
+      "form": "group",
+      "item": "Services",
+      "when": {
+        "is": [
+          "services_mode",
+          "some"
+        ]
+      },
+      "repeat": {
+        "more": "Add another service?"
+      },
+      "copy": "services/_template",
+      "dir": "services/{name}",
+      "fields": [
+        {
+          "id": "name",
+          "title": "Service name",
+          "field": "services/*/overview.md > service name",
+          "ask": "What is the service's name? It becomes the folder name.",
+          "form": "text",
+          "check": "folder_name",
+          "undecided": {
+            "allowed": false,
+            "reason": "It becomes the folder name"
+          },
+          "targets": [
+            {
+              "file": "services/{name}/overview.md",
+              "title": true
+            }
+          ]
+        },
+        {
+          "id": "purpose",
+          "title": "Purpose",
+          "field": "services/*/overview.md > Purpose",
+          "ask": "Write the purpose of this service in one line.",
+          "form": "text",
+          "undecided": {
+            "allowed": true
+          },
+          "targets": [
+            {
+              "file": "services/{name}/overview.md",
+              "item": "Purpose"
+            }
+          ]
+        },
+        {
+          "id": "users",
+          "title": "Users",
+          "field": "services/*/overview.md > Users",
+          "ask": "Who are the users of this service?",
+          "form": "choice",
+          "options": [
+            {
+              "id": "same",
+              "label": "Same as the company's customers",
+              "value": "{customers}"
+            },
+            {
+              "id": "custom",
+              "label": "Different (write my own)",
+              "custom": true
+            }
+          ],
+          "undecided": {
+            "allowed": true
+          },
+          "targets": [
+            {
+              "file": "services/{name}/overview.md",
+              "item": "Users"
+            }
+          ]
+        },
+        {
+          "id": "stage",
+          "title": "Stage",
+          "field": "services/*/overview.md > Stage",
+          "ask": "What stage is this service in? If unsure, pick planning.",
+          "form": "choice",
+          "options": [
+            {
+              "id": "plan",
+              "label": "planning"
+            },
+            {
+              "id": "dev",
+              "label": "development"
+            },
+            {
+              "id": "verify",
+              "label": "verification"
+            },
+            {
+              "id": "ops",
+              "label": "operation"
+            },
+            {
+              "id": "ended",
+              "label": "ended"
+            }
+          ],
+          "undecided": {
+            "allowed": false,
+            "reason": "There is an option for when unsure (planning). Progress reports and move signals use it"
+          },
+          "targets": [
+            {
+              "file": "services/{name}/overview.md",
+              "item": "Stage"
+            }
+          ]
+        },
+        {
+          "id": "owner",
+          "title": "Owner",
+          "field": "services/*/overview.md > Owner (person)",
+          "ask": "Who owns this service?",
+          "form": "person",
+          "first": "approver",
+          "undecided": {
+            "allowed": false,
+            "reason": "There is a value to fill in from other answers"
+          },
+          "derive": [
+            {
+              "when": {
+                "is": [
+                  "people_mode",
+                  "solo"
+                ]
+              },
+              "value": "{approver}",
+              "estimate": true
+            }
+          ],
+          "targets": [
+            {
+              "file": "services/{name}/overview.md",
+              "item": "Owner (person)"
+            }
+          ]
+        },
+        {
+          "id": "repo",
+          "title": "Repo",
+          "field": "services/*/assets.md > Repo or folder",
+          "ask": "Write the path (or remote address) of this service's code repo or work folder. A local git repo is connected to Dendra (dndr svc add).",
+          "form": "text",
+          "check": "repo",
+          "undecided": {
+            "allowed": true
+          },
+          "targets": [
+            {
+              "file": "services/{name}/assets.md",
+              "item": "Repo or folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_code_tool",
+      "title": "Code repo tool",
+      "field": "company/systems.md > Code repo > Tool and location",
+      "ask": "What do you use for code repos?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "github",
+          "label": "GitHub"
+        },
+        {
+          "id": "gitlab",
+          "label": "GitLab"
+        },
+        {
+          "id": "both",
+          "label": "GitHub and GitLab",
+          "value": "GitHub, GitLab"
+        },
+        {
+          "id": "self",
+          "label": "In-house git server"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own",
+          "custom": true
+        },
+        {
+          "id": "none",
+          "label": "none",
+          "value": "none"
+        }
+      ],
+      "undecided": {
+        "allowed": true
+      },
+      "derive": [
+        {
+          "when": {
+            "all": [
+              {
+                "not": {
+                  "is": [
+                    "business_kinds",
+                    "undecided"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "tag": [
+                    "business_kinds",
+                    "code"
+                  ]
+                }
+              }
+            ]
+          },
+          "choose": [
+            "none"
+          ],
+          "estimate": true
+        }
+      ],
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Code repo",
+            1
+          ],
+          "when": {
+            "is": [
+              "sys_code_tool",
+              "none",
+              "undecided"
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Code repo",
+            2
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_code_tool",
+              "none"
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Code repo",
+            3
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_code_tool",
+              "none"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sys_code_loc",
+      "title": "Code repo location",
+      "field": "company/systems.md > Code repo > Tool and location",
+      "ask": "Where are the code repos (organization address, etc.)?",
+      "form": "text",
+      "when": {
+        "not": {
+          "is": [
+            "sys_code_tool",
+            "none",
+            "undecided"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Code repo",
+            1
+          ],
+          "value": "{sys_code_tool} (location: {sys_code_loc})"
+        }
+      ]
+    },
+    {
+      "id": "sys_code_access",
+      "title": "Code repo agent access",
+      "sensitive": "permission",
+      "field": "company/systems.md > Code repo > Agent access",
+      "ask": "Do agents use the code repos directly?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "none",
+          "label": "no access (people only)"
+        },
+        {
+          "id": "read",
+          "label": "read"
+        },
+        {
+          "id": "write",
+          "label": "read and write"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own (include how)",
+          "custom": true
+        }
+      ],
+      "when": {
+        "not": {
+          "is": [
+            "sys_code_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Code repo",
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_code_admin",
+      "title": "Code repo admin",
+      "no_estimate": true,
+      "field": "company/systems.md > Code repo > Admin",
+      "ask": "Who is the admin of the code repos?",
+      "form": "person",
+      "first": "approver",
+      "when": {
+        "not": {
+          "is": [
+            "sys_code_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Code repo",
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_deploy_tool",
+      "title": "Deploy tool",
+      "field": "company/systems.md > Deploy > Tool and location",
+      "ask": "What do you use to deploy (release to production, store submission, delivery)?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "none",
+          "label": "None (nothing released)",
+          "value": "none"
+        },
+        {
+          "id": "vercel",
+          "label": "Vercel"
+        },
+        {
+          "id": "aws",
+          "label": "AWS"
+        },
+        {
+          "id": "store",
+          "label": "App store submission"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own",
+          "custom": true
+        }
+      ],
+      "undecided": {
+        "allowed": true
+      },
+      "derive": [
+        {
+          "when": {
+            "all": [
+              {
+                "not": {
+                  "is": [
+                    "business_kinds",
+                    "undecided"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "tag": [
+                    "business_kinds",
+                    "code"
+                  ]
+                }
+              }
+            ]
+          },
+          "choose": [
+            "none"
+          ],
+          "estimate": true
+        }
+      ],
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Deploy",
+            1
+          ],
+          "when": {
+            "is": [
+              "sys_deploy_tool",
+              "none",
+              "undecided"
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Deploy",
+            2
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_deploy_tool",
+              "none"
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Deploy",
+            3
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_deploy_tool",
+              "none"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sys_deploy_loc",
+      "title": "Deploy location",
+      "field": "company/systems.md > Deploy > Tool and location",
+      "ask": "Where is deploy done (project, account, etc.)?",
+      "form": "text",
+      "when": {
+        "not": {
+          "is": [
+            "sys_deploy_tool",
+            "none",
+            "undecided"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Deploy",
+            1
+          ],
+          "value": "{sys_deploy_tool} (location: {sys_deploy_loc})"
+        }
+      ]
+    },
+    {
+      "id": "sys_deploy_access",
+      "title": "Deploy agent access",
+      "sensitive": "permission",
+      "field": "company/systems.md > Deploy > Agent access",
+      "ask": "Do agents use the deploy tool directly?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "none",
+          "label": "no access (people only)"
+        },
+        {
+          "id": "read",
+          "label": "read"
+        },
+        {
+          "id": "write",
+          "label": "read and write"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own (include how)",
+          "custom": true
+        }
+      ],
+      "when": {
+        "not": {
+          "is": [
+            "sys_deploy_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Deploy",
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_deploy_admin",
+      "title": "Deploy admin",
+      "no_estimate": true,
+      "field": "company/systems.md > Deploy > Admin",
+      "ask": "Who is the admin of deploys?",
+      "form": "person",
+      "first": "approver",
+      "when": {
+        "not": {
+          "is": [
+            "sys_deploy_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Deploy",
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_task_tool",
+      "title": "Schedules and task tracking tool",
+      "field": "company/systems.md > Schedules and task tracking > Tool and location",
+      "ask": "What do you use for schedules and task tracking?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "dendra",
+          "label": "Dendra board",
+          "value": "Dendra board (location: `board/` in this repo)",
+          "tags": [
+            "located"
+          ]
+        },
+        {
+          "id": "jira",
+          "label": "Jira"
+        },
+        {
+          "id": "notion",
+          "label": "Notion"
+        },
+        {
+          "id": "trello",
+          "label": "Trello"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own",
+          "custom": true
+        },
+        {
+          "id": "none",
+          "label": "none",
+          "value": "none"
+        }
+      ],
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Schedules and task tracking",
+            1
+          ],
+          "when": {
+            "any": [
+              {
+                "is": [
+                  "sys_task_tool",
+                  "none",
+                  "undecided"
+                ]
+              },
+              {
+                "tag": [
+                  "sys_task_tool",
+                  "located"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Schedules and task tracking",
+            2
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_task_tool",
+              "none"
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Schedules and task tracking",
+            3
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_task_tool",
+              "none"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sys_task_loc",
+      "title": "Schedules and task tracking location",
+      "field": "company/systems.md > Schedules and task tracking > Tool and location",
+      "ask": "Where is the task tracking tool (address, project)?",
+      "form": "text",
+      "when": {
+        "all": [
+          {
+            "not": {
+              "is": [
+                "sys_task_tool",
+                "none",
+                "undecided"
+              ]
+            }
+          },
+          {
+            "not": {
+              "tag": [
+                "sys_task_tool",
+                "located"
+              ]
+            }
+          }
+        ]
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Schedules and task tracking",
+            1
+          ],
+          "value": "{sys_task_tool} (location: {sys_task_loc})"
+        }
+      ]
+    },
+    {
+      "id": "sys_task_access",
+      "title": "Schedules and task tracking agent access",
+      "sensitive": "permission",
+      "field": "company/systems.md > Schedules and task tracking > Agent access",
+      "ask": "Do agents use the task tracking tool directly?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "none",
+          "label": "no access (people only)"
+        },
+        {
+          "id": "read",
+          "label": "read"
+        },
+        {
+          "id": "write",
+          "label": "read and write"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own (include how)",
+          "custom": true
+        }
+      ],
+      "when": {
+        "not": {
+          "is": [
+            "sys_task_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Schedules and task tracking",
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_task_admin",
+      "title": "Schedules and task tracking admin",
+      "no_estimate": true,
+      "field": "company/systems.md > Schedules and task tracking > Admin",
+      "ask": "Who is the admin of the task tracking tool?",
+      "form": "person",
+      "first": "approver",
+      "when": {
+        "not": {
+          "is": [
+            "sys_task_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Schedules and task tracking",
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_mail_tool",
+      "title": "Mail and messenger tool",
+      "field": "company/systems.md > Mail and messenger > Tool and location",
+      "ask": "What do you use for mail and messaging?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "gmail",
+          "label": "Gmail"
+        },
+        {
+          "id": "gmail_slack",
+          "label": "Gmail and Slack",
+          "value": "Gmail, Slack"
+        },
+        {
+          "id": "outlook",
+          "label": "Outlook"
+        },
+        {
+          "id": "kakao",
+          "label": "KakaoTalk"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own",
+          "custom": true
+        },
+        {
+          "id": "none",
+          "label": "none",
+          "value": "none"
+        }
+      ],
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Mail and messenger",
+            1
+          ],
+          "when": {
+            "is": [
+              "sys_mail_tool",
+              "none",
+              "undecided"
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Mail and messenger",
+            2
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_mail_tool",
+              "none"
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Mail and messenger",
+            3
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_mail_tool",
+              "none"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sys_mail_loc",
+      "title": "Mail and messenger location",
+      "field": "company/systems.md > Mail and messenger > Tool and location",
+      "ask": "Where are mail and messenger (accounts, workspaces)?",
+      "form": "text",
+      "when": {
+        "not": {
+          "is": [
+            "sys_mail_tool",
+            "none",
+            "undecided"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Mail and messenger",
+            1
+          ],
+          "value": "{sys_mail_tool} (location: {sys_mail_loc})"
+        }
+      ]
+    },
+    {
+      "id": "sys_mail_access",
+      "title": "Mail and messenger agent access",
+      "sensitive": "permission",
+      "field": "company/systems.md > Mail and messenger > Agent access",
+      "ask": "Do agents use mail and messenger directly?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "none",
+          "label": "no access (people only)"
+        },
+        {
+          "id": "read",
+          "label": "read"
+        },
+        {
+          "id": "write",
+          "label": "read and write"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own (include how)",
+          "custom": true
+        }
+      ],
+      "when": {
+        "not": {
+          "is": [
+            "sys_mail_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Mail and messenger",
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_mail_admin",
+      "title": "Mail and messenger admin",
+      "no_estimate": true,
+      "field": "company/systems.md > Mail and messenger > Admin",
+      "ask": "Who is the admin of mail and messenger?",
+      "form": "person",
+      "first": "approver",
+      "when": {
+        "not": {
+          "is": [
+            "sys_mail_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Mail and messenger",
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_docs_tool",
+      "title": "Document storage tool",
+      "field": "company/systems.md > Document storage > Tool and location",
+      "ask": "Where are documents kept?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "gdrive",
+          "label": "Google Drive"
+        },
+        {
+          "id": "notion",
+          "label": "Notion"
+        },
+        {
+          "id": "onedrive",
+          "label": "OneDrive"
+        },
+        {
+          "id": "folder",
+          "label": "In-house shared folder"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own",
+          "custom": true
+        },
+        {
+          "id": "none",
+          "label": "none",
+          "value": "none"
+        }
+      ],
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Document storage",
+            1
+          ],
+          "when": {
+            "is": [
+              "sys_docs_tool",
+              "none",
+              "undecided"
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Document storage",
+            2
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_docs_tool",
+              "none"
+            ]
+          }
+        },
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Document storage",
+            3
+          ],
+          "value": "",
+          "when": {
+            "is": [
+              "sys_docs_tool",
+              "none"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sys_docs_loc",
+      "title": "Document storage location",
+      "field": "company/systems.md > Document storage > Tool and location",
+      "ask": "Where is document storage (folder, workspace)?",
+      "form": "text",
+      "when": {
+        "not": {
+          "is": [
+            "sys_docs_tool",
+            "none",
+            "undecided"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Document storage",
+            1
+          ],
+          "value": "{sys_docs_tool} (location: {sys_docs_loc})"
+        }
+      ]
+    },
+    {
+      "id": "sys_docs_access",
+      "title": "Document storage agent access",
+      "sensitive": "permission",
+      "field": "company/systems.md > Document storage > Agent access",
+      "ask": "Do agents use the document storage tool directly?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "none",
+          "label": "no access (people only)"
+        },
+        {
+          "id": "read",
+          "label": "read"
+        },
+        {
+          "id": "write",
+          "label": "read and write"
+        },
+        {
+          "id": "custom",
+          "label": "Write my own (include how)",
+          "custom": true
+        }
+      ],
+      "when": {
+        "not": {
+          "is": [
+            "sys_docs_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Document storage",
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_docs_admin",
+      "title": "Document storage admin",
+      "no_estimate": true,
+      "field": "company/systems.md > Document storage > Admin",
+      "ask": "Who is the admin of document storage?",
+      "form": "person",
+      "first": "approver",
+      "when": {
+        "not": {
+          "is": [
+            "sys_docs_tool",
+            "none"
+          ]
+        }
+      },
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/systems.md",
+          "cell": [
+            "Document storage",
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "id": "read_folders",
+      "title": "Folders agents may read",
+      "sensitive": "permission",
+      "later": {
+        "choose": [
+          "knowledge"
+        ]
+      },
+      "field": "company/rules/security.md > Folders agents may read",
+      "ask": "Which folders may agents read? Folders not listed are not read.",
+      "form": "choice",
+      "options": [
+        {
+          "id": "knowledge",
+          "label": "Only this knowledge repo"
+        },
+        {
+          "id": "with_services",
+          "label": "This knowledge repo and the service repos",
+          "when": {
+            "some": [
+              "services",
+              "repo"
+            ]
+          }
+        },
+        {
+          "id": "custom",
+          "label": "Write my own (separate paths with ;)",
+          "custom": true
+        }
+      ],
+      "undecided": {
+        "allowed": false,
+        "reason": "There is a default (only this knowledge repo)"
+      },
+      "targets": [
+        {
+          "file": "company/rules/security.md",
+          "section": "Folders agents may read",
+          "value": "- This knowledge repo",
+          "when": {
+            "is": [
+              "read_folders",
+              "knowledge"
+            ]
+          }
+        },
+        {
+          "file": "company/rules/security.md",
+          "section": "Folders agents may read",
+          "value": "- This knowledge repo\n{each services repo: - The code repo of the {name} service}",
+          "when": {
+            "is": [
+              "read_folders",
+              "with_services"
+            ]
+          }
+        },
+        {
+          "file": "company/rules/security.md",
+          "section": "Folders agents may read",
+          "value": "- This knowledge repo\n{list read_folders: - `{item}`}",
+          "when": {
+            "is": [
+              "read_folders",
+              "custom"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "secrets",
+      "title": "Where secrets are kept",
+      "field": "company/rules/security.md > Where secrets are kept",
+      "ask": "Where are passwords, keys, and tokens kept? They never go in the knowledge repo.",
+      "form": "choice",
+      "options": [
+        {
+          "id": "os",
+          "label": "The OS secure store"
+        },
+        {
+          "id": "manager",
+          "label": "A password manager"
+        },
+        {
+          "id": "dotenv",
+          "label": "Each project's .env (kept out of git)",
+          "value": "Each project's `.env` file, kept out of the repo with `.gitignore`. Never in the knowledge repo."
+        },
+        {
+          "id": "custom",
+          "label": "Write my own",
+          "custom": true
+        }
+      ],
+      "undecided": {
+        "allowed": true
+      },
+      "targets": [
+        {
+          "file": "company/rules/security.md",
+          "section": "Where secrets are kept"
+        }
+      ]
+    },
+    {
+      "id": "incident",
+      "title": "Who to tell about incidents",
+      "later": {
+        "value": "{approver}",
+        "estimate": true
+      },
+      "field": "company/rules/security.md > Who to tell when an incident happens",
+      "ask": "Who is told when a security incident happens?",
+      "form": "person",
+      "first": "approver",
+      "undecided": {
+        "allowed": false,
+        "reason": "If one person, the value comes from other answers; if more, there is a default (the default approver)"
+      },
+      "derive": [
+        {
+          "when": {
+            "is": [
+              "people_mode",
+              "solo"
+            ]
+          },
+          "value": "{approver}",
+          "estimate": true
+        }
+      ],
+      "targets": [
+        {
+          "file": "company/rules/security.md",
+          "section": "Who to tell when an incident happens"
+        }
+      ]
+    },
+    {
+      "id": "external_exception",
+      "title": "What may leave without approval",
+      "sensitive": "outbound",
+      "later": {
+        "choose": [
+          "none"
+        ]
+      },
+      "field": "company/rules/external.md > Exceptions",
+      "ask": "Is there anything that may leave the company without a person's approval?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "none",
+          "label": "None (drafts only)",
+          "value": "none"
+        },
+        {
+          "id": "push",
+          "label": "Pushing work branches to private repos without approval",
+          "value": "Pushing to work branches of the company's private repos may be done without approval. Merging into the default branch, publishing to public repos, and making a repo public still need approval (`company/rules/approvals.md`)."
+        },
+        {
+          "id": "custom",
+          "label": "Write my own (kinds and conditions)",
+          "custom": true
+        }
+      ],
+      "undecided": {
+        "allowed": false,
+        "reason": "The default of none is safest"
+      },
+      "targets": [
+        {
+          "file": "company/rules/external.md",
+          "section": "Exceptions"
+        }
+      ]
+    },
+    {
+      "id": "delegation",
+      "title": "Delegating role changes",
+      "sensitive": "permission",
+      "later": {
+        "choose": [
+          "partial"
+        ]
+      },
+      "field": "company/rules/approvals.md > Delegation level (not a blank, default partial)",
+      "ask": "How much may Tuft create, remove, and change agent roles on its own?",
+      "form": "choice",
+      "options": [
+        {
+          "id": "partial",
+          "label": "Partial (new roles and duty or introduction changes take effect right away; wider permissions and removal need approval)",
+          "value": "partial"
+        },
+        {
+          "id": "propose",
+          "label": "Propose only (the approver accepts or rejects each role change)",
+          "value": "propose only"
+        },
+        {
+          "id": "full",
+          "label": "Full (everything except removal takes effect right away and is reported; removal needs approval)",
+          "value": "full"
+        }
+      ],
+      "undecided": {
+        "allowed": false,
+        "reason": "There is a default (partial)"
+      },
+      "targets": [
+        {
+          "file": "company/rules/approvals.md",
+          "item": "Delegation level"
+        }
+      ]
+    },
+    {
+      "id": "secretary_report_to",
+      "title": "Secretary reports to",
+      "later": {
+        "value": "{approver}",
+        "estimate": true
+      },
+      "field": "roles/secretary/role.md > Reports to (person)",
+      "ask": "Who does the Secretary role report to?",
+      "form": "person",
+      "first": "approver",
+      "undecided": {
+        "allowed": false,
+        "reason": "If one person, the value comes from other answers; if more, there is a default (the default approver)"
+      },
+      "derive": [
+        {
+          "when": {
+            "is": [
+              "people_mode",
+              "solo"
+            ]
+          },
+          "value": "{approver}",
+          "estimate": true
+        }
+      ],
+      "targets": [
+        {
+          "file": "roles/secretary/role.md",
+          "item": "Reports to (person)"
+        }
+      ]
+    },
+    {
+      "id": "curator_report_to",
+      "title": "Dusty reports to",
+      "later": {
+        "value": "{approver}",
+        "estimate": true
+      },
+      "field": "roles/curator/role.md > Reports to (person)",
+      "ask": "Who does Dusty report to?",
+      "form": "person",
+      "first": "approver",
+      "undecided": {
+        "allowed": false,
+        "reason": "If one person, the value comes from other answers; if more, there is a default (the default approver)"
+      },
+      "derive": [
+        {
+          "when": {
+            "is": [
+              "people_mode",
+              "solo"
+            ]
+          },
+          "value": "{approver}",
+          "estimate": true
+        }
+      ],
+      "targets": [
+        {
+          "file": "roles/curator/role.md",
+          "item": "Reports to (person)"
+        }
+      ]
+    },
+    {
+      "id": "hr_report_to",
+      "title": "Tuft reports to",
+      "sensitive": "approver",
+      "later": {
+        "value": "{approver}"
+      },
+      "field": "roles/hr/role.md > Reports to (person)",
+      "ask": "Who does Tuft report to? If the delegation level is propose only, this person accepts role changes.",
+      "form": "person",
+      "first": "approver",
+      "undecided": {
+        "allowed": false,
+        "reason": "If one person, the value comes from other answers; if more, there is a default (the default approver). If the delegation level is propose only, this person accepts role changes"
+      },
+      "derive": [
+        {
+          "when": {
+            "is": [
+              "people_mode",
+              "solo"
+            ]
+          },
+          "value": "{approver}"
+        }
+      ],
+      "targets": [
+        {
+          "file": "roles/hr/role.md",
+          "item": "Reports to (person)"
+        }
+      ]
+    },
+    {
+      "id": "now_important",
+      "field": "company/index.md > Must know right now",
+      "form": "derived",
+      "note": "Not asked. Made from other answers and marked (estimated). The review skill of the first session polishes it.",
+      "derive": [
+        {
+          "lines": [
+            {
+              "when": {
+                "is": [
+                  "services_mode",
+                  "none"
+                ]
+              },
+              "text": "No service has launched yet. Services are being made now."
+            },
+            {
+              "when": {
+                "is": [
+                  "services_mode",
+                  "undecided"
+                ]
+              },
+              "text": "The service list is not decided yet."
+            },
+            {
+              "when": {
+                "is": [
+                  "services_mode",
+                  "some"
+                ]
+              },
+              "text": "Services: {each services: {name} ({stage})}."
+            },
+            {
+              "when": {
+                "is": [
+                  "people_mode",
+                  "solo"
+                ]
+              },
+              "text": "{approver} makes all decisions and approvals."
+            },
+            {
+              "when": {
+                "is": [
+                  "people_mode",
+                  "multi"
+                ]
+              },
+              "text": "The default approver is {approver}. Area approvers are in `company/rules/approvals.md`."
+            },
+            {
+              "when": {
+                "is": [
+                  "external_exception",
+                  "none"
+                ]
+              },
+              "text": "For anything that leaves the company, agents only make drafts and a person sends them (`company/rules/external.md`)."
+            },
+            {
+              "when": {
+                "is": [
+                  "external_exception",
+                  "push"
+                ]
+              },
+              "text": "For anything that leaves the company, agents only make drafts and a person sends them. Exception: pushing work branches to the company's private repos needs no approval (`company/rules/external.md`)."
+            },
+            {
+              "when": {
+                "is": [
+                  "external_exception",
+                  "custom"
+                ]
+              },
+              "text": "For anything that leaves the company, agents only make drafts and a person sends them. Exceptions that may be sent without approval are in the Exceptions section of `company/rules/external.md`."
+            },
+            {
+              "text": "Passwords, keys, tokens, and `.env` are never read or moved (`company/rules/security.md`)."
+            }
+          ],
+          "bullet": "- ",
+          "estimate": true
+        }
+      ],
+      "targets": [
+        {
+          "file": "company/index.md",
+          "section": "Must know right now"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "about",
+      "title": "About the company",
+      "why": "The more agents know the company, the better their answers.",
+      "on": {
+        "count": [
+          "agent_turns",
+          1
+        ]
+      },
+      "ask": [
+        "business_text",
+        "customers",
+        "doc_language",
+        "tone"
+      ]
+    },
+    {
+      "id": "people",
+      "title": "People and approvals",
+      "why": "Sets whom to ask and who approves.",
+      "on": {
+        "count": [
+          "cards_done",
+          1
+        ]
+      },
+      "ask": [
+        "people",
+        "approver",
+        "areas",
+        "area_approvers"
+      ]
+    },
+    {
+      "id": "services",
+      "title": "Services",
+      "why": "If there is ongoing work, cards can be grouped under it.",
+      "on": {
+        "any": [
+          {
+            "count": [
+              "visit_days",
+              2
+            ]
+          },
+          {
+            "count": [
+              "cards_done",
+              2
+            ]
+          }
+        ]
+      },
+      "ask": [
+        "services_mode",
+        "services"
+      ]
+    },
+    {
+      "id": "tools",
+      "title": "Tools we use",
+      "why": "Sets how much agents may do directly.",
+      "on": {
+        "any": [
+          {
+            "count": [
+              "cards_done",
+              2
+            ]
+          },
+          {
+            "count": [
+              "visit_days",
+              3
+            ]
+          }
+        ]
+      },
+      "ask": [
+        "sys_code_tool",
+        "sys_code_loc",
+        "sys_code_access",
+        "sys_code_admin",
+        "sys_deploy_tool",
+        "sys_deploy_loc",
+        "sys_deploy_access",
+        "sys_deploy_admin",
+        "sys_task_tool",
+        "sys_task_loc",
+        "sys_task_access",
+        "sys_task_admin",
+        "sys_mail_tool",
+        "sys_mail_loc",
+        "sys_mail_access",
+        "sys_mail_admin",
+        "sys_docs_tool",
+        "sys_docs_loc",
+        "sys_docs_access",
+        "sys_docs_admin"
+      ]
+    },
+    {
+      "id": "safety",
+      "title": "Safety",
+      "why": "Sets where agents read and what they send outside.",
+      "on": {
+        "any": [
+          {
+            "count": [
+              "cards_done",
+              3
+            ]
+          },
+          {
+            "count": [
+              "services",
+              1
+            ]
+          }
+        ]
+      },
+      "ask": [
+        "read_folders",
+        "secrets",
+        "external_exception",
+        "incident"
+      ]
+    },
+    {
+      "id": "roles",
+      "title": "Roles",
+      "why": "Sets how much Tuft may change roles on its own.",
+      "on": {
+        "any": [
+          {
+            "count": [
+              "cards_done",
+              3
+            ]
+          },
+          {
+            "count": [
+              "visit_days",
+              4
+            ]
+          }
+        ]
+      },
+      "ask": [
+        "delegation",
+        "secretary_report_to",
+        "curator_report_to",
+        "hr_report_to"
+      ]
+    }
+  ],
+  "howto": [
+    {
+      "id": "first_card",
+      "title": "Make your first card",
+      "body": "Write the work on one card. Write the conditions for calling it done, and the agent works until they are met.",
+      "action": "new_card",
+      "done_on": {
+        "count": [
+          "cards",
+          1
+        ]
+      },
+      "terms": [
+        "card",
+        "done_cond"
+      ]
+    },
+    {
+      "id": "work_on_card",
+      "title": "Hand off a card",
+      "body": "Open a card and press \"Work on this card\" to open a chat with the agent. One line about what you want is enough.",
+      "on": {
+        "count": [
+          "cards",
+          1
+        ]
+      },
+      "action": "work_on_card",
+      "done_on": {
+        "count": [
+          "agent_turns",
+          1
+        ]
+      },
+      "terms": [
+        "agent",
+        "chat"
+      ]
+    },
+    {
+      "id": "review",
+      "title": "Check and finish",
+      "body": "For a card in review, check each done-when condition, then move it to done. Someone other than the worker must check it.",
+      "on": {
+        "count": [
+          "cards_review",
+          1
+        ]
+      },
+      "action": "move_card",
+      "done_on": {
+        "count": [
+          "cards_done",
+          1
+        ]
+      },
+      "terms": [
+        "review",
+        "state"
+      ]
+    },
+    {
+      "id": "questions",
+      "title": "Question box",
+      "body": "Things not decided yet are in the question box. You can answer or change them any time, and agents ask when it matters for their work.",
+      "on": {
+        "count": [
+          "agent_turns",
+          1
+        ]
+      },
+      "action": "open_questions",
+      "terms": [
+        "undecided",
+        "estimated"
+      ]
+    }
+  ],
+  "terms": [
+    {
+      "id": "card",
+      "word": "Card",
+      "say": "One sheet describing one piece of work to hand off."
+    },
+    {
+      "id": "done_cond",
+      "word": "Done when",
+      "say": "Checkable sentences that say the work is done. All must be checked to finish."
+    },
+    {
+      "id": "agent",
+      "word": "Agent",
+      "say": "An AI helper that takes cards and does the work. Claude Code or Codex on this PC."
+    },
+    {
+      "id": "chat",
+      "word": "Chat",
+      "say": "The messages exchanged with an agent. Kept per card so you can continue later."
+    },
+    {
+      "id": "state",
+      "word": "Status",
+      "say": "Where a card is now. It goes waiting, doing, review, done."
+    },
+    {
+      "id": "review",
+      "word": "Review",
+      "say": "The step where someone other than the worker checks the result."
+    },
+    {
+      "id": "blocked",
+      "word": "Blocked",
+      "say": "A card stopped while waiting for someone's answer or decision."
+    },
+    {
+      "id": "worktree",
+      "word": "Work copy",
+      "say": "A copy made for each card so changes do not touch the original."
+    },
+    {
+      "id": "knowledge",
+      "word": "Knowledge repo",
+      "say": "A folder of notes about the company. Agents read it before working."
+    },
+    {
+      "id": "undecided",
+      "word": "TBD",
+      "say": "A field not decided yet. Only work that needs it stops, and it is asked again when needed."
+    },
+    {
+      "id": "estimated",
+      "word": "Estimated",
+      "say": "A value Dendra guessed from other answers. The mark goes away once confirmed in the question box."
+    },
+    {
+      "id": "approval",
+      "word": "Approval",
+      "say": "A person's permission before something hard to undo (sending outside, spending money, deleting)."
+    },
+    {
+      "id": "ledger",
+      "word": "Work ledger",
+      "say": "A log where handed-off work and results pile up in order. Never deleted or edited."
+    },
+    {
+      "id": "service",
+      "word": "Service",
+      "say": "A body of work the company keeps looking after, such as a product, a client, or a long project."
+    },
+    {
+      "id": "stage",
+      "word": "Stage",
+      "say": "Where a service or feature is: planning, development, verification, operation, ended."
+    },
+    {
+      "id": "role",
+      "word": "Role",
+      "say": "A job given to agents. One sheet listing what it does and does not do."
+    },
+    {
+      "id": "base_roles",
+      "word": "The three default roles",
+      "say": "The Secretary, who takes and writes down requests; Dusty, who keeps company notes up to date; and Tuft, who plans the roles."
+    },
+    {
+      "id": "skill",
+      "word": "Skill",
+      "say": "Written steps for frequent work, so the same work goes faster and the same way next time."
+    },
+    {
+      "id": "rule",
+      "word": "Rule",
+      "say": "What may and may not be done. Changing a rule needs the approver's permission."
+    },
+    {
+      "id": "question_box",
+      "word": "Question box",
+      "say": "Where unanswered and answered questions are kept. Answers are written to the company knowledge repo and can be undone."
+    }
+  ],
+  "first_cards": [
+    { "kind": "food", "title": "new part-timer starts tmrw, give me a one page first day guide", "ask": "opening hours, what they'll do" },
+    { "kind": "food", "title": "write short descriptions for our menu board", "ask": "menu items and prices" },
+    { "kind": "online", "title": "customer says it arrived broken, write me a reply", "ask": "your refund or exchange rule" },
+    { "kind": "online", "title": "write the listing text for a new product", "ask": "name, price, size and materials" },
+    { "kind": "service", "title": "text to send tomorrow's booked customers", "ask": "time, how to find us, what to bring" },
+    { "kind": "service", "title": "make me a one page price list", "ask": "services and prices" },
+    { "kind": "frontend", "title": "add a dark mode switch to settings. done when it survives a reload", "ask": "which screen, how it looks now" },
+    { "kind": "frontend", "title": "a user says the save button does nothing, check and fix it", "ask": "the report, their browser or device" },
+    { "kind": "backend", "title": "retry a failed payment. done when it tries three times and leaves a log", "ask": "how payments work now" },
+    { "kind": "backend", "title": "users say they get logged out now and then, find out why", "ask": "since when, which accounts" },
+    { "kind": "mobile", "title": "write the release notes for this update", "ask": "what changed" },
+    { "kind": "mobile", "title": "reproduce and fix the bug from our one star review", "ask": "what the review says, the device" },
+    { "kind": "infra", "title": "deploy automatically when we merge to main. done when a failure notifies me", "ask": "hosting, how you deploy now" },
+    { "kind": "infra", "title": "one page checklist before we deploy", "ask": "servers, how you roll back" },
+    { "kind": "data", "title": "write a script that counts last week's signups and payments", "ask": "where the data is" },
+    { "kind": "data", "title": "pick five numbers I should check every week", "ask": "what the product does, what worries you" },
+    { "kind": "qa", "title": "turn this user report into a bug with steps to reproduce", "ask": "which screen, what they did" },
+    { "kind": "qa", "title": "ten things to click through before we release", "ask": "what the product does" },
+    { "kind": "uiux", "title": "people drop off at sign up, suggest better wording", "ask": "the current text on screen" },
+    { "kind": "uiux", "title": "email asking a designer for the work", "ask": "what you need, deadline, budget" },
+    { "kind": "graphic", "title": "write the caption for our event post", "ask": "what's on and when" },
+    { "kind": "graphic", "title": "plan the scenes for a 30 second promo video", "ask": "what to show" },
+    { "kind": "pm", "title": "give me two pricing options with the trade-offs", "ask": "the product, price now, number of users" },
+    { "kind": "pm", "title": "my week is a mess, sort it by what's urgent", "ask": "the things you have to do" },
+    { "kind": "marketing", "title": "write three versions of the landing page headline", "ask": "what the product does, who uses it" },
+    { "kind": "marketing", "title": "text our regulars this month's news", "ask": "what's new, any offer" },
+    { "kind": "sales", "title": "someone emailed asking our price, write the reply", "ask": "price and lead time" },
+    { "kind": "sales", "title": "follow up with a customer who went quiet after the quote", "ask": "what you quoted" },
+    { "kind": "admin", "title": "write a note to staff about the holiday closure", "ask": "which days, who to call" },
+    { "kind": "admin", "title": "politely ask a client to pay an overdue invoice", "ask": "amount and due date" },
+    { "kind": "space", "title": "notice for the neighbours before we start work", "ask": "dates, hours, a phone number" },
+    { "kind": "space", "title": "questions to ask a client at the first visit", "ask": "the kind of work you do" },
+    { "kind": "teach", "title": "teacher is sick, text parents that tomorrow's class is off", "ask": "class, time, make-up day" },
+    { "kind": "teach", "title": "a parent wants a refund, write the reply", "ask": "your refund rule, lessons attended" },
+    { "kind": "store", "title": "sign for the door: our hours are changing", "ask": "new hours, from when" },
+    { "kind": "store", "title": "apology text for an unhappy customer", "ask": "what happened, what you can offer" },
+    { "kind": "counsel", "title": "client wants to move their appointment, write back", "ask": "times you can offer" },
+    { "kind": "counsel", "title": "make a short form for taking phone enquiries", "ask": "what people usually ask" }
+  ]
+}

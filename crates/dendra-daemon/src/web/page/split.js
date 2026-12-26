@@ -1,0 +1,238 @@
+'use strict';
+
+const Split = (() => {
+  const views = new Map();
+  let busy = null;
+  const mine = new Set();
+  let marks = { quiet: [], looks: [], running: [], labels: [] };
+
+  async function refresh() {
+    try { marks = (await api('/api/split/marks')).marks; } catch (e) {  }
+  }
+  const hidden = node => marks.quiet.includes(node);
+  const label = id => marks.labels.find(x => x[0] === id)?.[1] || null;
+  const lookNode = () => (marks.looks.length ? marks.looks[marks.looks.length - 1] : null);
+  const quiet = node => hidden(node) || mine.has(node) || marks.running.includes(node) || (busy != null && !cardByNode.has(node));
+
+  const STATE = { wait: t('대기'), run: t('하는 중'), done: t('끝남'), paused: t('멈춤') };
+
+  function waiting(c) {
+    const v = views.get(c.number);
+    return v && ['ready', 'running', 'paused'].includes(v.status) && v.stages.some(s => s.state !== 'done') ? v.status : null;
+  }
+
+  function stale(c, node) {
+    return (views.get(c.number)?.stale || []).includes(node);
+  }
+
+  async function load(number) {
+    try {
+      const v = (await api('/api/split?n=' + number)).view;
+      const before = views.get(number);
+      views.set(number, v);
+      if (!before || before.status !== v.status) renderFinish();
+      if (!before && currentCard === number && v.stages.some(x => x.node != null)) { drawChatPick(); redrawCard(number); }
+      return v;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function nameOf(node) {
+    for (const v of views.values()) {
+      const s = v.stages.find(x => x.node === node);
+      if (s) return t('{n}차례 {name}', { n: v.stages.indexOf(s) + 1, name: s.name });
+    }
+    return null;
+  }
+
+  const stageOf = node => {
+    for (const v of views.values()) {
+      const s = v.stages.find(x => x.node === node);
+      if (s) return s;
+    }
+    return null;
+  };
+  const roleOf = node => stageOf(node)?.role || null;
+
+  function chats(c, works, current) {
+    return works.some(n => stageOf(n)) ? works.filter(n => n !== c.node_id || n === current) : works;
+  }
+
+  function askable(c, v) {
+    return v.on && v.can_ask && v.status === 'none' && !CLOSED.has(c.state) && workNode(c) == null;
+  }
+
+  function section(c) {
+    const box = el('section', { class: 'split', 'aria-label': t('차례') });
+    const draw = v => { if (v) paint(box, c, v); };
+    draw(views.get(c.number));
+    load(c.number).then(draw);
+    return box;
+  }
+
+  function paint(box, c, v) {
+    const open = !CLOSED.has(c.state);
+    const parts = [];
+    if (busy === c.number && v.status === 'none') {
+      parts.push(el('h2', { class: 'gh' }, t('차례')), el('p', { class: 'muted', role: 'status' }, t('두리가 일을 나누는 중입니다.')));
+    } else if (askable(c, v)) {
+      const go = el('button', { type: 'button' }, t('두리에게 나누게 하기'));
+      go.disabled = busy != null || sendingNode != null;
+      go.addEventListener('click', () => run(c, true));
+      parts.push(el('div', { class: 'actions' }, go));
+    } else if (v.status === 'solo' && workNode(c) == null) {
+      parts.push(el('p', { class: 'muted' }, v.solo ? t('두리: 한 사람이 할 일입니다. {name}에게 맡깁니다.', { name: v.solo }) : t('두리: 한 사람이 할 일입니다.')));
+    } else if (v.stages.length) {
+      const head = el('h2', { class: 'gh' }, t('차례'), v.cost_usd ? el('span', { class: 'n' }, t('비용 ${cost}', { cost: v.cost_usd.toFixed(2) })) : null);
+      parts.push(head, el('ol', { class: 'grp split-list' }, ...v.stages.map((s, i) => row(box, c, v, s, i))));
+      if (v.why) parts.push(el('p', { class: v.status === 'paused' ? 'aask' : 'muted', dir: 'auto' }, v.why));
+      const acts = [];
+      if (open && (v.status === 'ready' || v.status === 'paused') && busy == null) {
+        const go = el('button', { type: 'button', class: 'primary' }, v.status === 'ready' ? t('시작') : t('이어서'));
+        go.disabled = sendingNode != null;
+        go.addEventListener('click', () => run(c, false));
+        acts.push(go);
+      }
+      if (v.status === 'running') {
+        const halt = el('button', { type: 'button' }, t('멈춤'));
+        halt.addEventListener('click', async () => {
+          halt.disabled = true;
+          try { await post('/api/split/stop', { number: c.number }); } catch (e) { toast(e.message, true); }
+        });
+        acts.push(halt);
+      }
+      if (acts.length) parts.push(el('div', { class: 'actions' }, ...acts));
+    }
+    if (v.plan_node != null) {
+      const why = el('button', { type: 'button', class: 'link' }, t('두리와 나눈 대화 보기'));
+      why.addEventListener('click', () => { openChat(v.plan_node); showCard(c.number); });
+      parts.push(why);
+    }
+    box.replaceChildren(...parts);
+  }
+
+  function row(box, c, v, s, i) {
+    const back = s.returns ? ' · ' + t('돌려보냄 {n}번', { n: s.returns }) : '';
+    const kind = s.check ? t('보는 사람') : t('만들기');
+    const cls = { run: 'st-work', done: 'st-done', paused: 'st-bad' }[s.state] || 'st-wait';
+    const title = el('span', { class: 'split-who' }, el('b', { dir: 'auto' }, (i + 1) + '. ' + s.name), el('span', { class: 'muted' }, kind + back), badge(STATE[s.state] || s.state, cls));
+    const what = el('span', { class: 'split-what', dir: 'auto' }, s.what);
+    let body;
+    if (s.node != null) {
+      body = el('button', { type: 'button', class: 'split-open', title: t('대화 보기') }, title, what);
+      body.addEventListener('click', () => { openChat(s.node); showCard(c.number); });
+    } else {
+      body = el('div', { class: 'split-open' }, title, what);
+    }
+    const li = el('li', {}, body);
+    if (v.status === 'ready' && !CLOSED.has(c.state) && busy == null) {
+      const pick = el('select', { 'aria-label': t('{n}번째 차례의 역할', { n: i + 1 }) },
+        ...v.roles.map(([dir, name]) => el('option', { value: dir }, name)));
+      pick.value = s.role;
+      const edit = async change => {
+        try {
+          views.set(c.number, (await post('/api/split/edit', { number: c.number, index: i, ...change })).view);
+        } catch (e) {
+          toast(e.message, true);
+        }
+        paint(box, c, views.get(c.number));
+      };
+      pick.addEventListener('change', () => edit({ role: pick.value }));
+      const drop = el('button', { type: 'button', class: 'link' }, t('빼기'));
+      drop.addEventListener('click', () => edit({ remove: true }));
+      li.append(el('div', { class: 'split-edit' }, pick, drop));
+    }
+    return li;
+  }
+
+  const redraw = number => { if (currentCard === number) return showCard(number); };
+
+  async function run(c, plan) {
+    if (busy != null || sendingNode != null) return views.get(c.number);
+    busy = c.number;
+    let node = null, live = null, failed = null;
+    const over = () => {
+      if (node == null) return;
+      live.remove();
+      Work.end(node);
+      running.delete(node);
+      inflight = null;
+      sendingNode = null;
+    };
+    await redraw(c.number);
+    try {
+      const r = await check(await fetch('/api/split/run', {
+        method: 'POST', credentials: 'same-origin', headers: headers(true),
+        body: JSON.stringify({ number: c.number, plan }),
+      }));
+      await readEvents(r.body, (name, data) => {
+        if (name === 'stage') {
+          over();
+          node = data.node_id;
+          sendingNode = node;
+          mine.add(node);
+          running.add(node);
+          live = logItem('note live', t('일하는 중'));
+          inflight = { node, live, items: [], text: '' };
+          loadTree();
+          loadCards().then(async () => {
+            if (currentCard !== c.number) return;
+            await showCard(c.number);
+            await openChat(node);
+          });
+        } else if (name === 'end') {
+          if (data.type === 'split') {
+            views.set(c.number, data.view);
+            if (data.view.plan_node != null) mine.add(data.view.plan_node);
+          }
+          else failed = data.message || t('보내지 못했습니다.');
+        } else if (node != null && data.node_id === node) {
+          if (name === 'assistant') {
+            if (data.text) addLog(node, agentItem(node, data.text));
+            if (data.steps && data.steps.length) Work.steps(node, data.steps, live);
+            addLog(node, live);
+          } else if (name === 'tool_done') {
+            Work.toolDone(data);
+          } else if (name === 'permission') {
+            Work.permission(node, data, live);
+          }
+        }
+      });
+    } catch (e) {
+      if (!(e instanceof Reopen)) failed = e.message;
+    }
+    busy = null;
+    marks.running = [];
+    if (node != null && views.get(c.number)?.status === 'done') mine.delete(node);
+    over();
+    renderAll();
+    loadTree();
+    await loadCards();
+    await redraw(c.number);
+    if (node != null && chatNode === node) await loadHistory(node);
+    if (plan && views.get(c.number)?.status === 'ready' && currentCard === c.number && matchMedia('(max-width: 900px)').matches) {
+      if ($('cols').classList.contains('right-closed')) $('toggle-right').click();
+      document.querySelector('.split')?.scrollIntoView({ block: 'start' });
+    }
+    if (failed) toast(t('보내지 못했습니다: {why}', { why: failed }), true);
+    const v = views.get(c.number);
+    if (!plan && v && v.status === 'done') toast(t('끝났습니다. 마지막 차례의 대화에서 결과를 보고 끝내기 단추를 누르십시오.'), 'note');
+    return v;
+  }
+
+  async function takes(number) {
+    const c = cards.find(x => x.number === number);
+    const v = c && await load(number);
+    if (!c || !v || v.quick || !askable(c, v)) return false;
+    await showCard(number);
+    const made = await run(c, true);
+    if (!made || made.status === 'solo') {
+      await loadCards();
+      return false;
+    }
+    return made.status !== 'none';
+  }
+
+  return { section, waiting, stale, takes, nameOf, roleOf, chats, refresh, hidden, label, lookNode, quiet };
+})();

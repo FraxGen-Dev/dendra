@@ -1,0 +1,249 @@
+#[rustfmt::skip]
+pub(super) const LINES: [u64; 158] = [
+    0x0190b7732d6c3698, 0x022fe57cf029ed72, 0x02c6cd1dcbf55e95, 0x0322743316d866ba,
+    0x03e90b7557c1f8d0, 0x053d5022f3f91f2c, 0x06dd904fcd108176, 0x07b9a5681e832c8c,
+    0x098ef7f8c945ba60, 0x09f479ee86d43c5a, 0x0b31d16799cd7c19, 0x0b822fadb9ab3867,
+    0x100bd481e617ec36, 0x10f8bdba67b55e83, 0x13f39916c4fb1e35, 0x15a7626b7dbcc4b5,
+    0x187a334ea950cbc1, 0x18f2d5fa0749778a, 0x1906348fde1171ed, 0x1dd0084a0cdbea0e,
+    0x1eb5164b21db241d, 0x20431c9ca0b7e1ae, 0x225e92605e5089d7, 0x271bca90f82ac2c9,
+    0x2904df93c6c3429f, 0x29398700a05b2d1d, 0x2a0ff94a10babd36, 0x2b64f9e053c2d18c,
+    0x2c7e7f129efb97a1, 0x2e10170b28146fdc, 0x3469ed70364a60fb, 0x3999f063fc7e0565,
+    0x3b2b55141a3bcdce, 0x3c72af43e53a03ef, 0x3e22642c802da7c3, 0x42e3b8030fd2f5d0,
+    0x438ec4a8528e852a, 0x43e352a1ccbc4c75, 0x44aef6aa2debd66c, 0x48893db6acea246d,
+    0x497eb70f68b1053b, 0x4a9811859b72077a, 0x4ae7a24b7892171c, 0x4c20193e909e073e,
+    0x4d983aed588d2e02, 0x4f15691cfe285655, 0x5059a2fe5a1cea22, 0x506e53dfc19ab4e0,
+    0x5078cc71fe76ddf5, 0x50c27a5d2788c205, 0x52e5dbd6e97c4055, 0x53623547db776102,
+    0x5374b09b85baf9a9, 0x5452c8b528eb87f3, 0x59079e149121535d, 0x5976639a778c7e7c,
+    0x5c851ebfc35ae215, 0x5c9cc5ae64201776, 0x5cfbc02c6af4e34a, 0x626bfc3a5cff65db,
+    0x6bd6e2c696d7950d, 0x720799da27b07c86, 0x75b346c4b0bd654d, 0x793146e7b622e6bc,
+    0x7beb031540a8b1d2, 0x81e4db4457957e34, 0x82674c1033a6601d, 0x865248accd86bdd6,
+    0x8666c000aef6d846, 0x880b636ea251e95a, 0x89478247bff5197e, 0x8b253b757e334e33,
+    0x8def699f95cfe4bb, 0x8eed501f539e9569, 0x8f1bcab7a7f9d6dd, 0x8f62407550f9c70e,
+    0x90575c25061d7dcd, 0x956e75373f7c53cb, 0x962869290befe586, 0x9b8708a1bc3fb431,
+    0x9c7bd204dcdf6b59, 0x9ca9480061081e34, 0x9cb03d625ee7464f, 0x9f3f2a7c10a70648,
+    0x9f43ab3743356430, 0x9fcef1d832e3f553, 0xa0f5e548470e0ad8, 0xa1e9eadb711ae757,
+    0xa2a091635769af1f, 0xa30bd0ab708f105f, 0xa5b6bfe15f8d07a4, 0xa669a7e1bcf08646,
+    0xa76c20660a832b1f, 0xa9b2c5abcc285296, 0xab77a3e3ae8ef4ae, 0xaed28dd343ee7cc4,
+    0xaf5cb400ce71efab, 0xb301ed290a2e1f87, 0xb3b67b90d91a1e50, 0xb3e23e851e879208,
+    0xb652c4f047d93bb2, 0xb7ed9b7920bff9d4, 0xb84ec99d223ed507, 0xb9d8d674344e77df,
+    0xbaad1042e8fe6215, 0xbab8922399f8303f, 0xbdbb1fd1f90f3c32, 0xbf0fa1ca584ea87c,
+    0xc0790cd5e52d70d1, 0xc184e883fc102329, 0xc2e9e58906a74840, 0xc3d40966d739ecb2,
+    0xc50200079fa07350, 0xc540c229a2440330, 0xc5c0c9f196d21c76, 0xc614ecf4c9b2047c,
+    0xc8acf3778d0e4664, 0xc9f2482a7bc27f75, 0xca80854feaabe02d, 0xca85b587694063bf,
+    0xcb339d2bad586941, 0xcc69c9dafeac2945, 0xce2242496245307f, 0xcff1dad64afc253b,
+    0xd0da5b17532801e3, 0xd27a8038618c52c4, 0xd3c8c3cc244af26e, 0xd42d835eb635cb12,
+    0xd5039b86d552adff, 0xd590f830da8d7966, 0xd60d1b0762b76c4f, 0xd6abaa278be83395,
+    0xd8159c8a190e2e80, 0xd93acb7ad7cf85c7, 0xdab067af7ebd0b64, 0xdcd860ece40530b3,
+    0xdd8fcd3a6ca04352, 0xde2f6f3a1a2edfe2, 0xe04dac75f0d4e40f, 0xe0c84876641aa589,
+    0xe3c2a830b5956173, 0xe3f1225b4cdbe76d, 0xe6125667c1ab0c05, 0xe6f8ae81c736e73c,
+    0xe9e1a4d21c0c7fbc, 0xebbbb749e3ebc479, 0xec8c08d99cffcf02, 0xef47745d8bf21484,
+    0xf0d5dbabe2808e09, 0xf0efc789b853e1da, 0xf2232d731d64268f, 0xf321e986322fed3c,
+    0xf37e240e6bce2edd, 0xf46cafc5c123a7c5, 0xf5367a42305832f7, 0xf63d2a1b0bb07d4d,
+    0xf7d3e9619b4c6a34, 0xfa31111069a9d294,
+];
+
+#[rustfmt::skip]
+pub(super) const OLD_FILES: [(&str, bool, &[u64]); 12] = [
+    ("board/flow.md", false, &[
+        0x18155f6e7bbbc0e1, 0x297a4c7ba6a772aa, 0x7c500356e1ed4699, 0x92bc4f38d73c5326,
+        0xb0d02b81954b53f0, 0xd0497e58f6a7199a,
+    ]),
+    ("board/handoff.md", false, &[
+        0xa53381d099b8aede,
+    ]),
+    ("company/rules/no-ask.md", false, &[
+        0x10559c644882725f, 0x3d8adcc2a3a74e42, 0xa86694dc8a9ce0b4, 0xb5ee84d73af83125,
+    ]),
+    ("company/rules/unattended.md", false, &[
+        0x987678fe070cd6a1, 0xa4f4626bb87c1b75, 0xb75e2bea5de0de8d,
+    ]),
+    ("company/session/README.md", false, &[
+        0x0e4e900b9147ae36, 0x55626ee5ed7320f2,
+    ]),
+    ("services/README.md", false, &[
+        0x0544a3709e732fc5, 0x0a63e7a0ca861ffb, 0xb2e5e85c0831048f, 0xb6ccbc2c3fb9ce2c,
+    ]),
+    ("board/flow.md", true, &[
+        0x6a667da688601bea, 0x7df46ab1c3117ef7, 0x951a2aa3212874cf, 0x9cdd5a1a41cef8b5,
+        0xd2a616fd0eb33f88, 0xd8fd90391ce1118f,
+    ]),
+    ("board/handoff.md", true, &[
+        0xdacb590fe67ce38d,
+    ]),
+    ("company/rules/no-ask.md", true, &[
+        0x3ad8f79e9f532581, 0x9237abfc5299a40d, 0x98494642d1cfa4a4, 0xcf413247975ce27a,
+    ]),
+    ("company/rules/unattended.md", true, &[
+        0x03e225f2245c5e27, 0x2e03769973bc4490, 0x81fb1db448889b19,
+    ]),
+    ("company/session/README.md", true, &[
+        0x25d1c185e32f29a5, 0xb9f9f22d7c21364c,
+    ]),
+    ("services/README.md", true, &[
+        0x1fdf83ebfb4a6dea, 0x2e03afc643155869, 0x6433fa3ea2ab1a55, 0x932fdcc30b225f7c,
+    ]),
+];
+
+#[rustfmt::skip]
+pub(super) const TEXTS: [u64; 283] = [
+    0x00175c0b65b98af9, 0x00fa7d4775ba7e4f, 0x0190b7732d6c3698, 0x01aac43e90a60c46,
+    0x022fe57cf029ed72, 0x0297439cce049fc5, 0x0322743316d866ba, 0x053d5022f3f91f2c,
+    0x05578bbc463c4910, 0x066c291c4abf2cc0, 0x06dd904fcd108176, 0x0790bae5be5ffd24,
+    0x07a4a8bfa1dc279a, 0x0988d21e78e62f94, 0x098ef7f8c945ba60, 0x09f479ee86d43c5a,
+    0x0ac0f8cb58927374, 0x0b27042882c4e81e, 0x0b822fadb9ab3867, 0x0d48d97e5e9a46c8,
+    0x0ec81f8fb166c3c6, 0x100bd481e617ec36, 0x10f8bdba67b55e83, 0x1187ddb664589966,
+    0x11ce55d3e6462cec, 0x1247d0ec4ca173da, 0x13c42aace0c7dd73, 0x146edeab09448509,
+    0x16c32e20eb937ed8, 0x1709a453699ce5fc, 0x173e681554f83fda, 0x1792cf8968503193,
+    0x187a334ea950cbc1, 0x1906348fde1171ed, 0x1a54aaf7128582c3, 0x1afe85f09fac4b88,
+    0x1bd1aac18bd13f14, 0x1c256d4543641b58, 0x1ca0878b1f34f45f, 0x1ccaabc94535e461,
+    0x1d3a39e58995fb89, 0x1dd0084a0cdbea0e, 0x1e0396a7e093fd99, 0x1ea2ab153b321e33,
+    0x1eb5164b21db241d, 0x1f83ca1b05d0e5e3, 0x1f8e677d224f144a, 0x1fd86cfd5d3e47a6,
+    0x20431c9ca0b7e1ae, 0x224fdf150a074f6d, 0x225e92605e5089d7, 0x2501a28bb045e0c6,
+    0x254f9aa2625fd5d1, 0x282a4d608e131d98, 0x28acb4dcb7eb8841, 0x29398700a05b2d1d,
+    0x2b64f9e053c2d18c, 0x2b76fe1a2e0d53d3, 0x2c7e7f129efb97a1, 0x2e599a6756b15614,
+    0x30d604601223f378, 0x311ce3d0ae466132, 0x31d775c3b29d4ed7, 0x32f49f613d5ae79a,
+    0x33279d2185fc968c, 0x3469ed70364a60fb, 0x351444939e67b110, 0x3902f681a538f3e5,
+    0x3999f063fc7e0565, 0x39e49344f8dba260, 0x3de74d9db8a0efa3, 0x3e22642c802da7c3,
+    0x3f6ef2fa8a94753e, 0x417d2ec4473952f3, 0x42e3b8030fd2f5d0, 0x438ec4a8528e852a,
+    0x43a3fc4634d2f799, 0x43e352a1ccbc4c75, 0x448398a883942a7f, 0x461baf8dc87af366,
+    0x46868b932afb04b5, 0x474c1267072c155b, 0x48893db6acea246d, 0x4a9811859b72077a,
+    0x4ae7a24b7892171c, 0x4bf791c90da35b43, 0x4c20193e909e073e, 0x4cbb5b697287271d,
+    0x4d983aed588d2e02, 0x4f15691cfe285655, 0x5078cc71fe76ddf5, 0x52e5dbd6e97c4055,
+    0x5418e158c7ec2f07, 0x54460439843660c6, 0x5452c8b528eb87f3, 0x55f8395e8f7a9297,
+    0x56a04a4d755436f0, 0x5976639a778c7e7c, 0x5a3e6308deb2e07b, 0x5acad7736a0bce79,
+    0x5c851ebfc35ae215, 0x5c9cc5ae64201776, 0x5cfbc02c6af4e34a, 0x5e76e9b72b74531e,
+    0x5e867e09aaa0e534, 0x5ea8c5c9beff0b6b, 0x606ebafde295e316, 0x60ec98e11d4a080a,
+    0x626bfc3a5cff65db, 0x6449f2b053c738b1, 0x65a6667232bd8bcd, 0x668d7e8cc3084a74,
+    0x66b8ad8b89890201, 0x66e29082aaddad8a, 0x67b32c0044e968b8, 0x6899597d9bb34e4a,
+    0x6984ec6092c1173e, 0x6fede819f8952253, 0x720799da27b07c86, 0x75370f9a78266aca,
+    0x75487f84f461585f, 0x75c36e0f9ba525b3, 0x75ebcf4d18af29b1, 0x7837d46f61e91e9a,
+    0x7c27cee92ec65fab, 0x7c2ca49ee1610a97, 0x7cf18f3c2008f8e7, 0x7d05fbe740cb434f,
+    0x7e35a356a3781b46, 0x82674c1033a6601d, 0x865248accd86bdd6, 0x8666c000aef6d846,
+    0x867c283be6a88848, 0x87389c588fcdf4f2, 0x880b636ea251e95a, 0x88e1c846992c75f9,
+    0x8cdd508b88af4848, 0x8cfb233205fd49b6, 0x8d2faf5a58c68807, 0x8def699f95cfe4bb,
+    0x8e80e71b801a29ea, 0x8eed501f539e9569, 0x8f1bcab7a7f9d6dd, 0x8f62407550f9c70e,
+    0x90575c25061d7dcd, 0x92b6e7d02f131682, 0x956e75373f7c53cb, 0x962869290befe586,
+    0x97f1a8660971644b, 0x9852838bb1a96549, 0x98cb28402e5bfddd, 0x9933b5460202db79,
+    0x9b8708a1bc3fb431, 0x9c7bd204dcdf6b59, 0x9ca9480061081e34, 0x9cb03d625ee7464f,
+    0x9cf87c849fc5183b, 0x9d4224b575128a8b, 0x9d846f89fdcd73aa, 0x9df7b9234736a030,
+    0x9e7b852fa7987d2a, 0x9f0142222bc43399, 0x9f3f2a7c10a70648, 0x9f43ab3743356430,
+    0x9fcef1d832e3f553, 0xa00da7c6117bee68, 0xa0f5e548470e0ad8, 0xa1e9eadb711ae757,
+    0xa2a091635769af1f, 0xa30bd0ab708f105f, 0xa4d498e6e6fcecd7, 0xa5b6bfe15f8d07a4,
+    0xa669a7e1bcf08646, 0xa76c20660a832b1f, 0xa8efe93eb1c97f13, 0xa9b2c5abcc285296,
+    0xaa26d8bb6a035198, 0xaa5e45caad33f33f, 0xade1c23e9958e8bc, 0xaed28dd343ee7cc4,
+    0xaf5cb400ce71efab, 0xb301ed290a2e1f87, 0xb3b67b90d91a1e50, 0xb3e23e851e879208,
+    0xb563526d930ba460, 0xb5a69f9af62eb81c, 0xb652c4f047d93bb2, 0xb777e1ddfdb111a1,
+    0xb7ed9b7920bff9d4, 0xb90f4f410e8a7df1, 0xb9d8d674344e77df, 0xba85a5742c26603b,
+    0xbaad1042e8fe6215, 0xbab8922399f8303f, 0xbb1d26d6d4aba997, 0xbb8e4e208a355038,
+    0xbbe1a9d48cd5b48b, 0xbc16ed7da645540e, 0xbdac77f4ae85830b, 0xbf0fa1ca584ea87c,
+    0xbf8da12ddd7e2be5, 0xc0671f955eee5a24, 0xc0790cd5e52d70d1, 0xc184e883fc102329,
+    0xc2531447eae824bf, 0xc27dc998602cdc61, 0xc2ab551d516d1c10, 0xc2e9e58906a74840,
+    0xc34e4cfde8c0a2b0, 0xc3d40966d739ecb2, 0xc50200079fa07350, 0xc540c229a2440330,
+    0xc5c0c9f196d21c76, 0xc8acf3778d0e4664, 0xc91372e79bbfa476, 0xc993404d1d3d51a3,
+    0xca85b587694063bf, 0xcc69c9dafeac2945, 0xce2242496245307f, 0xce36550c30df7b3f,
+    0xce697f71c97bd01f, 0xcea2c778638c5122, 0xced703a9b9e99bd1, 0xcf32a59201e6cec6,
+    0xd0da5b17532801e3, 0xd22106aaecf2358c, 0xd27a8038618c52c4, 0xd3c8c3cc244af26e,
+    0xd419c6556c4fb57d, 0xd4733d3e0114b025, 0xd5039b86d552adff, 0xd55cea294f036c05,
+    0xd5a275b6d2908d6c, 0xd6abaa278be83395, 0xd8159c8a190e2e80, 0xd92b241ed9eba279,
+    0xd93acb7ad7cf85c7, 0xd9a7df070f066c61, 0xdb8d43529df9c666, 0xdc6849171dbbc609,
+    0xdcd860ece40530b3, 0xdd8fcd3a6ca04352, 0xde2f6f3a1a2edfe2, 0xdff4551e4e06c3fa,
+    0xe003f1791aa01597, 0xe04dac75f0d4e40f, 0xe0c84876641aa589, 0xe119df8115d5874c,
+    0xe21c98dfcfff0492, 0xe22e5b16844c77fa, 0xe3550497d75a1c00, 0xe37de653a4fb5104,
+    0xe3a9bc443071a45d, 0xe3c2a830b5956173, 0xe4571c7e11193496, 0xe6f8ae81c736e73c,
+    0xe76ad387c3fb739b, 0xe7fa8124b7d9c8a8, 0xeab8fc3a30013d62, 0xebbbb749e3ebc479,
+    0xec8c08d99cffcf02, 0xecf6f270899cf065, 0xee81c137633de89f, 0xeee8d219096ac717,
+    0xef47745d8bf21484, 0xf0b969ca16f9d188, 0xf0d5dbabe2808e09, 0xf0f2b5ffd64540ff,
+    0xf26b8beeb26acf86, 0xf26e7e910d1cfa1f, 0xf37e240e6bce2edd, 0xf4f54a38d7967928,
+    0xf63d2a1b0bb07d4d, 0xf75f2aa1b34e7eda, 0xf76a44e888a31858, 0xf78d7119c6ed56d4,
+    0xf7d3e9619b4c6a34, 0xf9b62987a1e2201d, 0xf9d86cbeccb55dca, 0xfa31111069a9d294,
+    0xfa33660efd928d8a, 0xfda9c9fab1cdb92c, 0xfeaecc5e8c119f33,
+];
+
+#[rustfmt::skip]
+pub(super) const ITEMS: [(&str, &[&[u64]]); 5] = [
+    ("board/handoff.md", &[
+        &[
+            0x0f0d3e95f6498782, 0x1187ddb664589966, 0x1ca0878b1f34f45f, 0x3f6c2727e5de2e8d,
+            0x52e5dbd6e97c4055, 0x53296397122aba77, 0x5c851ebfc35ae215, 0xa1a3d5113ba845da,
+            0xb563526d930ba460, 0xba85a5742c26603b, 0xd92b241ed9eba279,
+        ],
+        &[
+            0x0f0d3e95f6498782, 0x1187ddb664589966, 0x1ca0878b1f34f45f, 0x3f6c2727e5de2e8d,
+            0x53296397122aba77, 0x5c851ebfc35ae215, 0xa1a3d5113ba845da, 0xb3e23e851e879208,
+            0xb563526d930ba460, 0xba85a5742c26603b, 0xd92b241ed9eba279,
+        ],
+        &[
+            0x1e0396a7e093fd99, 0x311ce3d0ae466132, 0x351444939e67b110, 0x57689926a22c44a8,
+            0x6fdfbf6f9d9f723c, 0x90575c25061d7dcd, 0x9fcef1d832e3f553, 0xa00da7c6117bee68,
+            0xbda9ddc85c473448, 0xc202b3bd0c4a81fa, 0xfa33660efd928d8a,
+        ],
+        &[
+            0x1e0396a7e093fd99, 0x311ce3d0ae466132, 0x351444939e67b110, 0x57689926a22c44a8,
+            0x6fdfbf6f9d9f723c, 0x9fcef1d832e3f553, 0xa00da7c6117bee68, 0xbda9ddc85c473448,
+            0xc202b3bd0c4a81fa, 0xe04dac75f0d4e40f, 0xfa33660efd928d8a,
+        ],
+    ]),
+    ("company/rules/unattended.md", &[
+        &[
+            0x31d775c3b29d4ed7, 0x75487f84f461585f, 0x798635b5f7f3502b, 0xbed147fcc35cb9ce,
+            0xebb8122067c1b202, 0xf9b62987a1e2201d, 0xfb7724d633cbc72d,
+        ],
+        &[
+            0x39ac4a1781aa94d3, 0x463034a700ff6a52, 0x798635b5f7f3502b, 0xae7847142a37a53e,
+            0xbed147fcc35cb9ce, 0xfb7724d633cbc72d,
+        ],
+        &[
+            0x558bbcbd322b3b29, 0x7637793b5a76368e, 0x7e1ec909a230da08, 0xb1aee744ef37ebb7,
+            0xd247f4404c87f17e, 0xe4e13ea43a0650ff,
+        ],
+        &[
+            0x798635b5f7f3502b, 0xbed147fcc35cb9ce, 0xfb7724d633cbc72d,
+        ],
+    ]),
+    ("company/session/README.md", &[
+        &[
+            0x022fe57cf029ed72, 0x5cfbc02c6af4e34a, 0x7d998a797e1c536b, 0x9ca9480061081e34,
+            0xbdbc7f7a1c6b6a6c, 0xeee36f4c2026d790,
+        ],
+        &[
+            0x022fe57cf029ed72, 0x5cfbc02c6af4e34a, 0x7d998a797e1c536b, 0xbdbc7f7a1c6b6a6c,
+            0xebbbb749e3ebc479, 0xeee36f4c2026d790,
+        ],
+        &[
+            0x022fe57cf029ed72, 0x5cfbc02c6af4e34a, 0xbdbc7f7a1c6b6a6c, 0xc1cac15439dec949,
+            0xebbbb749e3ebc479, 0xeee36f4c2026d790,
+        ],
+        &[
+            0x2c7e7f129efb97a1, 0x42e3b8030fd2f5d0, 0xbdbc7f7a1c6b6a6c, 0xca85b587694063bf,
+            0xe0aca721ed16876c, 0xeee36f4c2026d790,
+        ],
+        &[
+            0x2c7e7f129efb97a1, 0x42e3b8030fd2f5d0, 0xbdbc7f7a1c6b6a6c, 0xca85b587694063bf,
+            0xe1ad6bc274aef092, 0xeee36f4c2026d790,
+        ],
+        &[
+            0x42e3b8030fd2f5d0, 0xbdbc7f7a1c6b6a6c, 0xca85b587694063bf, 0xdd8fcd3a6ca04352,
+            0xe0aca721ed16876c, 0xeee36f4c2026d790,
+        ],
+        &[
+            0x42e3b8030fd2f5d0, 0xbdbc7f7a1c6b6a6c, 0xca85b587694063bf, 0xe1ad6bc274aef092,
+            0xeee36f4c2026d790,
+        ],
+    ]),
+    ("company/rules/budget.md", &[
+        &[
+            0x3246193771ab7a2a, 0x94e83fa5f83f7c7c,
+        ],
+        &[
+            0xc639bc757898f886, 0xec006d85f3825ca4,
+        ],
+    ]),
+    ("company/rules/agents.md", &[
+        &[
+            0x1e075bccd9fdbc71, 0xc84981ceb42809c7,
+        ],
+        &[
+            0x8fc250c7371fb374, 0xdab39efceda86ce3,
+        ],
+    ]),
+];

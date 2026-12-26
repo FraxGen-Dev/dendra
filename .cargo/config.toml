@@ -1,0 +1,6 @@
+[env]
+DENDRA_LANG = { value = "ko", force = false }
+DENDRA_AGENT = { value = "claude", force = false }
+GIT_CONFIG_COUNT = { value = "1", force = false }
+GIT_CONFIG_KEY_0 = { value = "maintenance.auto", force = false }
+GIT_CONFIG_VALUE_0 = { value = "false", force = false }

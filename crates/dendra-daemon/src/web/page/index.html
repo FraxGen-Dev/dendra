@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="dndr-key" content="">
+<title>Dendra</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='17' fill='%2317464C'/%3E%3Cg fill='none' stroke='%23F3EFE6' stroke-width='5.4' stroke-linecap='round'%3E%3Cpath d='M32 56V36'/%3E%3Cpath d='M32 45Q32 34 18 30'/%3E%3Cpath d='M32 45Q32 33 45 25'/%3E%3Cpath d='M31.5 40Q33 26 29 18' stroke-width='4.6'/%3E%3C/g%3E%3Ccircle cx='16' cy='28' r='7.4' fill='%237CCBAE'/%3E%3Ccircle cx='28' cy='14' r='5.8' fill='%23B9A2F0'/%3E%3Ccircle cx='47' cy='22' r='10' fill='%23F7A45D'/%3E%3Ccircle cx='44' cy='22' r='1.8' fill='%2326222B'/%3E%3Ccircle cx='50.6' cy='22' r='1.8' fill='%2326222B'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/app.css">
+<script src="/lang.js" defer></script>
+<script src="/app.js" defer></script>
+<script src="/bots.js" defer></script>
+<script src="/approvals.js" defer></script>
+<script src="/work.js" defer></script>
+<script src="/setup.js" defer></script>
+<script src="/schedule.js" defer></script>
+<script src="/followup.js" defer></script>
+<script src="/questions.js" defer></script>
+<script src="/curator.js" defer></script>
+<script src="/orgmap.js" defer></script>
+<script src="/team.js" defer></script>
+<script src="/split.js" defer></script>
+<script src="/limits.js" defer></script>
+<script src="/agents.js" defer></script>
+<script src="/hosting.js" defer></script>
+<script src="/board.js" defer></script>
+</head>
+<body>
+<svg class="sprite" width="0" height="0" aria-hidden="true">
+<symbol id="logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="17" fill="#17464C"/><g fill="none" stroke="#F3EFE6" stroke-width="5.4" stroke-linecap="round"><path d="M32 56V36"/><path d="M32 45Q32 34 18 30"/><path d="M32 45Q32 33 45 25"/><path d="M31.5 40Q33 26 29 18" stroke-width="4.6"/></g><circle cx="16" cy="28" r="7.4" fill="#7CCBAE"/><circle cx="28" cy="14" r="5.8" fill="#B9A2F0"/><circle cx="47" cy="22" r="10" fill="#F7A45D"/><circle cx="44" cy="22" r="1.8" fill="#26222B"/><circle cx="50.6" cy="22" r="1.8" fill="#26222B"/></symbol>
+<symbol id="i-chev" viewBox="0 0 20 20"><path d="M8 5.5l4.5 4.5L8 14.5"/></symbol>
+<symbol id="i-menu" viewBox="0 0 20 20"><path d="M3.5 6h13M3.5 10h13M3.5 14h13"/></symbol>
+<symbol id="i-chat" viewBox="0 0 20 20"><path d="M3.5 6A2.5 2.5 0 0 1 6 3.5h8A2.5 2.5 0 0 1 16.5 6v5a2.5 2.5 0 0 1-2.5 2.5H9.5L6 16.5v-3A2.5 2.5 0 0 1 3.5 11z"/></symbol>
+<symbol id="i-board" viewBox="0 0 20 20"><rect x="3" y="3.5" width="4" height="13" rx="1.5"/><rect x="8" y="3.5" width="4" height="9" rx="1.5"/><rect x="13" y="3.5" width="4" height="11" rx="1.5"/></symbol>
+<symbol id="i-book" viewBox="0 0 20 20"><path d="M10 5.5C8.5 4.2 6.5 3.8 3.5 4v11.5c3-.2 5 .2 6.5 1.5 1.5-1.3 3.5-1.7 6.5-1.5V4c-3-.2-5 .2-6.5 1.5zM10 5.5V17"/></symbol>
+<symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></symbol>
+<symbol id="i-check" viewBox="0 0 20 20"><path d="M5 10.5l3.2 3L15 6.5"/></symbol>
+<symbol id="i-checklist" viewBox="0 0 20 20"><path d="M3.5 5.5l1.25 1.25L7 4.5M3.5 10.5l1.25 1.25L7 9.5M3.5 15.5l1.25 1.25L7 14.5M10 5.5h6.5M10 10.5h6.5M10 15.5h6.5"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.7-4M15.5 3.75V7h-3.25"/></symbol>
+<symbol id="i-up" viewBox="0 0 20 20"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9"/></symbol>
+<symbol id="i-stop" viewBox="0 0 20 20"><rect x="6" y="6" width="8" height="8" rx="1.75"/></symbol>
+<symbol id="i-alert" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6.5v4M10 13.5v.01"/></symbol>
+<symbol id="i-info" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 9.25v4.25M10 6.5v.01"/></symbol>
+<symbol id="i-panel" viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2.5"/><path d="M12.5 4v12"/></symbol>
+<symbol id="i-x" viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8"/></symbol>
+<symbol id="i-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6.5V10l2.5 1.75"/></symbol>
+<symbol id="i-play" viewBox="0 0 20 20"><path d="M7 5.25v9.5L14.5 10z"/></symbol>
+<symbol id="i-eye" viewBox="0 0 20 20"><path d="M2.5 10S5.25 5 10 5s7.5 5 7.5 5-2.75 5-7.5 5-7.5-5-7.5-5z"/><circle cx="10" cy="10" r="2.25"/></symbol>
+<symbol id="i-done" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M7 10.25l2 2 4-4.25"/></symbol>
+<symbol id="i-block" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M5.25 14.75l9.5-9.5"/></symbol>
+<symbol id="i-status" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5a3.5 3.5 0 0 1 0 7z"/></symbol>
+<symbol id="i-box" viewBox="0 0 20 20"><path d="M3.5 6.5L10 3l6.5 3.5v7L10 17l-6.5-3.5zM3.5 6.5L10 10l6.5-3.5M10 10v7"/></symbol>
+<symbol id="i-tag" viewBox="0 0 20 20"><path d="M3.5 4.75v4.5l7 7 5.75-5.75-7-7h-4.5c-.7 0-1.25.55-1.25 1.25z"/><circle cx="7" cy="7.25" r=".9"/></symbol>
+<symbol id="i-person" viewBox="0 0 20 20"><circle cx="10" cy="7" r="3"/><path d="M4.5 16.5c.8-2.8 3-4.5 5.5-4.5s4.7 1.7 5.5 4.5"/></symbol>
+<symbol id="i-team" viewBox="0 0 20 20"><circle cx="7.5" cy="7.5" r="2.5"/><path d="M3 16c.6-2.3 2.4-3.75 4.5-3.75S11.4 13.7 12 16"/><path d="M12.5 5.25a2.5 2.5 0 0 1 0 4.75M14.25 12.5c1.25.5 2.2 1.75 2.75 3.5"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 20 20"><path d="M3.5 6h6M13.5 6h3M3.5 14h2M9.5 14h7"/><circle cx="11.5" cy="6" r="2"/><circle cx="7.5" cy="14" r="2"/></symbol>
+<symbol id="i-lock" viewBox="0 0 20 20"><rect x="5" y="9" width="10" height="7.5" rx="2"/><path d="M7.25 9V7a2.75 2.75 0 0 1 5.5 0v2"/></symbol>
+<symbol id="i-ask" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M7.75 8a2.25 2.25 0 1 1 3.4 1.95c-.7.4-1.15.9-1.15 1.7v.35M10 14.25v.01"/></symbol>
+<symbol id="i-agent" viewBox="0 0 20 20"><rect x="4" y="6.5" width="12" height="9" rx="3"/><path d="M10 6.5V4M8 10.75v.5M12 10.75v.5"/></symbol>
+</svg>
+<header class="top">
+  <div class="brand"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg><span class="wm" translate="no">Dendra</span></div>
+  <div class="loc"><button id="toggle-left" type="button" class="ghost ico" aria-controls="left" aria-expanded="false" aria-label="{{카드 목록 펴기}}" title="{{카드 목록 펴기}}"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button><div class="ttl"><h1 id="page-title">{{대화}}</h1><p id="page-meta" class="meta"></p></div></div>
+  <div class="end">
+    <span id="limits" class="limits" hidden></span>
+    <span id="repo" class="repo">{{지식 저장소를 읽는 중}}</span>
+    <button id="book-open" type="button" class="ghost ico" aria-controls="notebook" aria-label="{{회사 수첩}}" title="{{회사 수첩}}" hidden><svg class="i" aria-hidden="true"><use href="#i-book"/></svg></button>
+    <button id="company-edit" type="button" class="ghost co-edit" aria-controls="company-form" hidden>{{고치기}}</button>
+    <form id="company-form" class="co-form" hidden>
+      <label for="company-name" class="sr">{{회사 이름}}</label>
+      <input id="company-name" type="text" maxlength="100" autocomplete="organization">
+      <button type="submit" class="primary">{{저장}}</button>
+      <button id="company-cancel" type="button">{{그만두기}}</button>
+    </form>
+    <span id="conn" class="badge st-rest dot" role="status" title="{{Dendra 확인 중}}">{{Dendra 확인 중}}</span>
+    <button id="setup-open" type="button" class="ghost ico" aria-controls="setup" aria-label="{{준비 점검}}" title="{{준비 점검}}"><svg class="i" aria-hidden="true"><use href="#i-checklist"/></svg></button>
+    <button id="reload" type="button" class="ghost ico" aria-label="{{새로 고침}}" title="{{새로 고침}}"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+    <button id="toggle-right" type="button" class="ghost ico" aria-controls="right" aria-expanded="true" aria-label="{{오른쪽 칸 접기}}" title="{{오른쪽 칸 접기}}"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button>
+  </div>
+</header>
+<div id="reopen" class="reopen" role="alert" hidden>
+  <svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>
+  <p><strong>{{이 창의 연결이 끝났습니다.}}</strong>
+  <span>{{Dendra를 다시 켰거나, 창을 아주 많이 열어 이 창이 가장 오래된 창으로 밀려났습니다.}} {{바탕 화면이나 시작 메뉴의 Dendra 아이콘을 다시 누르면 새 창이 열립니다.}} {{하던 카드와 대화는 그대로 있고, 시킨 일도 끝까지 합니다.}} {{이 창은 닫아도 됩니다.}}</span></p>
+</div>
+<div id="badbrowser" class="reopen" role="alert" hidden>
+  <svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>
+  <p><strong>{{이 브라우저에서는 볼 수만 있습니다.}}</strong>
+  <span>{{Dendra가 이 브라우저를 확인하지 못해, 카드를 바꾸거나 일을 시키는 것을 받지 않습니다.}} {{Chrome이나 Edge 같은 다른 브라우저를 기본 브라우저로 정하고 Dendra 아이콘을 다시 누르십시오.}} {{하던 카드와 대화는 그대로 있습니다.}}</span></p>
+</div>
+<main id="onboard" class="onb" aria-label="{{처음 설정}}" hidden>
+  <section id="onb-main" class="onb-main" aria-live="polite"><p class="muted">{{읽는 중}}</p></section>
+  <aside id="onb-side" class="onb-side"></aside>
+</main>
+<section id="setup" class="panel setup" aria-labelledby="h-setup" hidden>
+  <div class="head-row">
+    <h2 id="h-setup">{{준비 점검}}</h2>
+    <span>
+      <button id="setup-again" type="button" class="ghost ico" aria-label="{{다시 확인}}" title="{{다시 확인}}"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+      <button id="setup-close" type="button" class="ghost ico" aria-label="{{닫기}}" title="{{닫기}}"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </span>
+  </div>
+  <p class="muted">{{누를 때만 공식 방법으로 설치하거나 로그인합니다. 로그인 정보는 읽지 않습니다.}}</p>
+  <ul id="setup-list" class="setup-list"><li class="muted">{{확인하는 중}}</li></ul>
+  <section id="agents-setup" class="hosting bsset" aria-labelledby="h-agents" hidden></section>
+  <section id="hosting" class="hosting" aria-labelledby="h-hosting" hidden></section>
+  <section id="bsync-setup" class="hosting bsset" aria-labelledby="h-bsync" hidden></section>
+</section>
+<main id="cols" class="cols">
+  <nav id="left" class="left" aria-label="{{대화와 카드}}">
+    <div class="navscroll">
+    <button id="appr-nav" type="button" class="navrow" aria-controls="approvals" hidden><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span class="title">{{승인 기다림}}</span><span id="appr-n" class="attn-n"></span></button>
+    <button id="book-nav" type="button" class="navrow" aria-controls="notebook" hidden><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span class="title">{{회사 수첩}}</span><span id="book-n" class="qn"></span></button>
+    <button id="team-nav" type="button" class="navrow" aria-controls="team" hidden><svg class="i" aria-hidden="true"><use href="#i-team"/></svg><span class="title">{{우리 팀}}</span></button>
+    <button id="q-nav" type="button" class="navrow qnav" aria-controls="questions" hidden><svg class="i" aria-hidden="true"><use href="#i-ask"/></svg><span class="title">{{몽글의 보고}}</span><span id="q-p" class="attn-n" hidden></span><span id="q-n" class="qn" hidden></span></button>
+    <button id="ready-nav" type="button" class="navrow" aria-controls="ready-box" hidden><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span class="title">{{시작 기다림}}</span><span id="ready-n" class="attn-n"></span></button>
+    <button id="hr-nav" type="button" class="navrow" aria-controls="hr-box" hidden><svg class="i" aria-hidden="true"><use href="#i-team"/></svg><span class="title">{{팀 꾸리기}}</span></button>
+    <button id="curator-nav" type="button" class="navrow" aria-controls="curator-box" hidden><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span class="title">{{폴폴 · 지식 정리}}</span><span id="curator-n" class="attn-n"></span></button>
+    <section id="tree-sec" aria-labelledby="h-tree" hidden>
+      <h2 id="h-tree" class="sec"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>{{대화}}</h2>
+      <div id="tree" class="tree"><p class="muted">{{읽는 중}}</p></div>
+    </section>
+    <section aria-labelledby="h-cards">
+      <div class="head-row sec">
+        <h2 id="h-cards"><svg class="i" aria-hidden="true"><use href="#i-board"/></svg>{{카드}}<span id="attn-n" class="attn-n" hidden></span></h2>
+        <button id="new-card" type="button" class="ghost ico" aria-label="{{새 카드}}" title="{{새 카드}}"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      </div>
+      <div id="bsync" class="bsync" aria-live="polite" hidden></div>
+      <input id="card-find" type="text" class="find" role="searchbox" aria-label="{{카드 찾기}}" placeholder="{{제목, 번호, 담당}}" autocomplete="off" hidden>
+      <div id="cards" class="cards"><p class="muted">{{읽는 중}}</p></div>
+    </section>
+    <section aria-labelledby="h-activity">
+      <h2 id="h-activity" class="sec"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>{{활동}}</h2>
+      <ol id="activity" class="activity"><li class="muted">{{읽는 중}}</li></ol>
+    </section>
+    <section id="sched-sec" aria-labelledby="h-schedules" hidden>
+      <h2 id="h-schedules" class="sec"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>{{예약}}</h2>
+      <ol id="schedules" class="activity"></ol>
+    </section>
+    </div>
+    <button id="me-row" type="button" class="me" aria-controls="personal" title="{{개인 설정}}"><span id="me-ava" class="ava" aria-hidden="true"></span><span id="me-name" class="title">{{나}}</span><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+  </nav>
+  <section id="mid" class="mid" aria-label="{{카드와 대화}}">
+    <div id="midscroll" class="midscroll">
+    <div class="midcol">
+    <form id="new-form" class="panel" hidden>
+      <h2>{{새 카드}}</h2>
+      <label for="nc-title">{{할 일(제목)}} <span class="muted">{{(첫 줄이 제목입니다. 표나 긴 글을 붙여 넣으면 모두 에이전트에게 보냅니다)}}</span></label>
+      <textarea id="nc-title" rows="2" required placeholder="{{예: 비밀번호 재설정 메일이 안 오는 문제 고치기}}" title="{{Enter로 만들고 시키고 Shift+Enter로 줄을 바꿉니다}}"></textarea>
+      <div id="nc-ask-box" class="ncask" hidden>
+        <label for="nc-ask"><span id="nc-ask-what"></span> <span class="muted">{{(아는 것만 적습니다. 비워도 됩니다)}}</span></label>
+        <input id="nc-ask" type="text" maxlength="500">
+      </div>
+      <label for="nc-cond">{{완료 조건}} <span class="muted">{{(한 줄에 하나. 비워 두면 에이전트가 첫 답에서 제안합니다)}}</span></label>
+      <textarea id="nc-cond" rows="3" placeholder="{{예: 새 계정으로 해 보면 메일이 1분 안에 온다}}"></textarea>
+      <label for="nc-role">{{맡을 역할}} <span class="muted">{{(역할마다 할 수 있는 일이 다릅니다)}}</span></label>
+      <select id="nc-role"></select>
+      <p class="muted" id="nc-taker" aria-live="polite" hidden></p>
+      <label for="nc-svc">{{서비스}} <span class="muted">{{(없으면 비워 둠)}}</span></label>
+      <div class="svcrow">
+        <input id="nc-svc" type="text" maxlength="100" list="nc-svc-list">
+        <button type="button" id="nc-svc-add" class="link" aria-controls="nc-svc-new" aria-expanded="false">{{서비스 등록}}</button>
+      </div>
+      <datalist id="nc-svc-list"></datalist>
+      <p id="nc-svc-hint" class="muted" aria-live="polite" hidden></p>
+      <div id="nc-svc-new" class="svcnew" hidden>
+        <p class="muted">{{코드 저장소(이 PC의 git 폴더)가 있는 서비스를 등록하면, 그 서비스의 카드는 저장소의 작업 사본에서 일합니다.}}</p>
+        <label for="nc-svc-name">{{등록할 서비스 이름}}</label>
+        <input id="nc-svc-name" type="text" maxlength="100">
+        <label for="nc-svc-repo">{{코드 저장소 폴더}}</label>
+        <input id="nc-svc-repo" type="text" maxlength="400" placeholder="{{예: C:\work\shop-app}}">
+        <div class="actions"><button type="button" id="nc-svc-save">{{등록}}</button></div>
+        <p id="nc-svc-msg" class="msg" aria-live="polite"></p>
+      </div>
+      <div class="actions">
+        <button type="submit" class="primary" id="nc-go" title="{{카드를 만들고, 쓴 할 일을 에이전트에게 바로 보냅니다}}">{{만들고 시키기}}</button>
+        <button type="submit" id="nc-only" title="{{카드만 만들고 일은 시키지 않습니다}}">{{만들기만}}</button>
+        <button type="button" id="nc-cancel">{{닫기}}</button>
+      </div>
+      <p id="nc-msg" class="msg" aria-live="polite"></p>
+    </form>
+    <div id="empty" class="empty"></div>
+    <section id="chat" class="chat" aria-label="{{대화}}" hidden>
+      <div id="chat-pick" class="chat-pick" hidden></div>
+      <ol id="log" class="log" aria-live="polite"></ol>
+    </section>
+    <section id="personal" class="pset" aria-label="{{개인 설정}}" hidden></section>
+    <section id="questions" class="qbox" aria-label="{{몽글의 보고}}" hidden></section>
+    <section id="team" class="qbox team" aria-label="{{우리 팀}}" hidden></section>
+    <section id="notebook" class="qbox book" aria-label="{{회사 수첩}}" hidden></section>
+    </div>
+    </div>
+    <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+    <div id="composer" class="composer" hidden>
+        <div class="field">
+          <label for="chat-input" class="sr">{{보낼 메시지}}</label>
+          <textarea id="chat-input" rows="2" placeholder="{{무엇을 부탁할까요?}}" title="{{Enter로 보내고 Shift+Enter로 줄을 바꿉니다}}"></textarea>
+          <div class="actions">
+            <button id="stop" type="button" class="ghost ico" aria-label="{{멈추기}}" title="{{멈추기}}" hidden><svg class="i f" aria-hidden="true"><use href="#i-stop"/></svg></button>
+            <button id="send" type="button" class="primary ico" aria-label="{{보내기}}" title="{{보내기(Enter). 창을 닫아도 시킨 일은 끝까지 합니다.}}"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+          </div>
+        </div>
+        <p id="agent-line" class="agent-line" hidden></p>
+        <p id="busy-note" class="busy-note" hidden>{{창을 닫아도 일은 끝까지 합니다. 다시 열면 결과가 보입니다.}}</p>
+    </div>
+  </section>
+  <aside id="right" class="right" aria-label="{{카드 살펴보기}}">
+    <div id="card" class="insp"></div>
+    <section id="chain" class="chain" aria-label="{{이어지는 질문}}" hidden></section>
+    <section id="approvals" class="appr" aria-labelledby="h-appr" hidden></section>
+    <section id="qconfirm" class="appr" aria-labelledby="h-qconfirm" hidden></section>
+    <section id="ready-box" class="appr" aria-labelledby="h-ready" hidden></section>
+    <section id="curator-box" class="appr" aria-labelledby="h-curator" hidden></section>
+    <section id="hr-box" class="appr" aria-labelledby="h-hr" hidden></section>
+  </aside>
+</main>
+</body>
+</html>

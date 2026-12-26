@@ -1,0 +1,4 @@
+# Read instead of the user's global git config in the web onboarding tests (GIT_CONFIG_GLOBAL).
+[user]
+	name = 시험 사용자
+	email = test@example.invalid

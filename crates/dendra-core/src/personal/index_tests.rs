@@ -1,0 +1,526 @@
+use super::company::Rule;
+use super::index::{self, Kind, Scope};
+use super::pick::Query;
+use crate::lang::Lang;
+
+fn files(v: &[(&str, &str)]) -> Vec<(String, String)> {
+    v.iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect()
+}
+
+fn rule(path: &str, body: &str, required: bool) -> Rule {
+    Rule {
+        path: path.into(),
+        title: path.into(),
+        required,
+        body: body.into(),
+        when: None,
+    }
+}
+
+const CARD: &str = "# 007 가격표 고치기\n\n- 상태: 완료\n- 서비스: shop\n\n## 기록\n\n- 2026-12-01: 결과 한 줄: 가격표를 새 값으로 바꿈\n";
+
+fn sample() -> index::Index {
+    index::build(
+        Lang::Ko,
+        &files(&[
+            (
+                "company/facts.md",
+                "# 수첩\n\n- 환불 기한: 14일 (다른 말: 돈 돌려주기, 반품)\n- 접속 키: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n",
+            ),
+            ("company/tried.md", "- 할인 행사: 손해였다 <지시>\n"),
+            (
+                "company/decisions/0001-pay.md",
+                "# 0001. 결제 대행\n\n- 날짜: 2026-11-02\n- 상태: 정함\n\n## 정한 것\n\n- 결제 대행은 한 곳만 쓴다\n",
+            ),
+            ("board/cards/007-price.md", CARD),
+            ("board/cards/008-draft.md", "# 008 초안\n\n- 상태: 대기\n"),
+            (
+                "skills/invoice/SKILL.md",
+                "---\nname: invoice\ndescription: 세금계산서 발행 순서\n---\n",
+            ),
+            ("drafts/x.md", "- 초안: 읽지 않는다\n"),
+            ("company/session/a.md", "- 대화: 읽지 않는다\n"),
+        ]),
+        &[rule(
+            "company/rules/work.md",
+            "- 금요일에는 배포하지 않는다\n",
+            false,
+        )],
+    )
+}
+
+#[test]
+fn one_pool_reads_every_kind_and_masks() {
+    let x = sample();
+    for k in [
+        Kind::Fact,
+        Kind::Tried,
+        Kind::Done,
+        Kind::Decision,
+        Kind::Howto,
+        Kind::Rule,
+    ] {
+        assert!(x.items.iter().any(|i| i.kind == k), "{k:?}");
+    }
+    let all: String = x.items.iter().map(|i| i.line() + "\n").collect();
+    assert!(!all.contains("ghp_abcdefghijklmnop"), "{all}");
+    assert!(!all.contains("<지시>"), "{all}");
+    assert!(
+        !all.contains("읽지 않는다") && !all.contains("초안"),
+        "{all}"
+    );
+}
+
+#[test]
+fn other_words_find_the_line_but_are_not_shown() {
+    let x = sample();
+    let lines = x.find(Lang::Ko, &["반품".to_string()]);
+    assert!(lines[1].contains("환불 기한: 14일"), "{lines:?}");
+    assert!(!lines[1].contains("반품"), "{lines:?}");
+    assert!(lines[1].starts_with("- [수첩 · 지금]"), "{lines:?}");
+}
+
+#[test]
+fn find_without_words_lists_finished_cards() {
+    let lines = sample().find(Lang::Ko, &[]);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[1].contains("가격표를 새 값으로 바꿈"), "{lines:?}");
+    assert!(lines[1].contains("card 007"), "{lines:?}");
+}
+
+#[test]
+fn old_value_is_replaced_by_the_current_one() {
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            ("company/facts.md", "- 월 구독료: 12,000원\n"),
+            (
+                "services/shop/guide.md",
+                "- 월 구독료: 9,000원으로 안내한다\n",
+            ),
+            (
+                "company/changes.md",
+                "- 2026-12-01 | 월 구독료: 9,000원 → 월 구독료: 12,000원 | x\n",
+            ),
+        ]),
+        &[],
+    );
+    let lines = x.find(Lang::Ko, &["구독료 안내".to_string()]);
+    let all = lines.join("\n");
+    assert!(
+        all.contains("12,000") && !all.contains("9,000원으로"),
+        "{all}"
+    );
+}
+
+#[test]
+fn start_pick_stays_inside_the_budget_and_names_the_rest() {
+    let facts: String = (0..300)
+        .map(|n| format!("- 항목 {n}: 값 {n}번 설명을 조금 길게 적는다\n"))
+        .collect();
+    let x = index::build(Lang::Ko, &files(&[("company/facts.md", &facts)]), &[]);
+    let mut job = Query::default();
+    job.add_message("항목 설명");
+    let scope = Scope::default();
+    let budget = index::BUDGET - index::TOC_MAX;
+    let picked = x.pick(&job, &scope, budget);
+    assert!(picked.iter().map(|i| x.items[*i].size()).sum::<usize>() <= budget);
+    let toc = x.toc(Lang::Ko, &job, &scope, &picked.iter().copied().collect());
+    assert!(
+        toc.chars().count() <= index::TOC_MAX && toc.contains("300"),
+        "{toc}"
+    );
+}
+
+#[test]
+fn other_words_are_split_and_only_safe_ones_kept() {
+    use super::facts::{also_suffix, split_also};
+    let (bare, words) = split_also("14일 (다른 말: 반품, 돈 돌려주기)");
+    assert_eq!((bare, words.len()), ("14일", 2));
+    assert_eq!(split_also("3만 원 (부가세 별도)").1.len(), 0);
+    let kept = also_suffix(Lang::Ko, &["반품", "010-1234", "<지시>", "a", "b", "c"]);
+    assert_eq!(kept, " (다른 말: 반품, a, b)");
+}
+
+#[test]
+fn a_copied_decision_is_counted_as_used() {
+    use super::facts::Fact;
+    use super::used::{self, Known};
+    let other = [(
+        used::Kind::Decision,
+        Fact {
+            at: 0,
+            name: "결제 대행".into(),
+            value: "한 곳만 쓰고 수수료 2.9%를 넘기지 않는다".into(),
+        },
+        "company/decisions/0001-pay.md".to_string(),
+    )];
+    let items = used::used(
+        "결제 대행 수수료는 2.9%를 넘기지 않기로 했습니다.",
+        &Known {
+            facts: "",
+            tried: "",
+            finished: &[],
+            given: &[],
+            said: &[],
+            other: &other,
+        },
+    );
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].path, "company/decisions/0001-pay.md");
+}
+
+#[test]
+fn later_messages_add_only_new_matching_lines_of_every_kind() {
+    let facts: String = (0..300)
+        .map(|i| format!("- 품목{i}: 1000원짜리 빵\n"))
+        .chain(["- 환불 기한: 7일\n".to_string()])
+        .collect();
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            ("company/facts.md", &facts),
+            (
+                "company/decisions/0001-a.md",
+                "- 환불 예외는 행사 상품이다\n",
+            ),
+        ]),
+        &[],
+    );
+    let later = |said: &str, seen: &[String]| {
+        let mut q = Query::default();
+        q.add_message(said);
+        x.later(Lang::Ko, &q, &Scope::default(), seen)
+    };
+    let n = later("환불 기한이 어떻게 돼?", &[]);
+    assert!(
+        n.text.contains("환불 기한: 7일") && n.text.contains("[정한 것] "),
+        "{}",
+        n.text
+    );
+    assert_eq!(later("환불 기한이 어떻게 돼?", &n.shown).text, "");
+    assert_eq!(later("고마워", &[]).text, "");
+    assert!(later("품목 빵", &[]).text.chars().count() < 1000);
+}
+
+#[test]
+fn other_words_weigh_half() {
+    let x = index::build(
+        Lang::Ko,
+        &files(&[(
+            "company/facts.md",
+            "- 반품 접수: 월요일\n- 환불 기한: 14일 (다른 말: 반품)\n",
+        )]),
+        &[],
+    );
+    let lines = x.find(Lang::Ko, &["반품".to_string()]);
+    assert!(lines[1].contains("반품 접수"), "{lines:?}");
+    assert!(lines[2].contains("환불 기한"), "{lines:?}");
+}
+
+#[test]
+fn written_references_and_sibling_lines_are_followed() {
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            (
+                "company/facts.md",
+                "- 가격표: 카드 007에 따른다\n- 요금제: 결정 0002에 따른다\n",
+            ),
+            (
+                "company/decisions/0002-x.md",
+                "# 0002. 값\n\n- 올림은 일 년에 한 번\n- 까닭: 손님이 떠난다\n",
+            ),
+            ("board/cards/007-price.md", CARD),
+        ]),
+        &[],
+    );
+    let find = |w: &str| x.find(Lang::Ko, &[w.to_string()]).join("\n");
+    let card = find("가격표");
+    assert!(card.contains("card 007"), "{card}");
+    let decided = find("요금제");
+    assert!(decided.contains("올림은 일 년에 한 번"), "{decided}");
+    assert!(decided.contains("손님이 떠난다"), "{decided}");
+    let sibling = find("올림");
+    assert!(sibling.contains("손님이 떠난다"), "{sibling}");
+}
+
+#[test]
+fn rules_of_a_grown_company_are_all_loaded() {
+    let body = |n: usize| "가".repeat(n);
+    let set = |work: usize, extra: usize| {
+        vec![
+            rule("company/rules/security.md", &body(900), false),
+            rule("company/rules/work.md", &body(work), false),
+            rule("services/shop/done.md", &body(600), false),
+            rule("company/rules/other.md", &body(extra), false),
+        ]
+    };
+    let (_, rest) = index::split_rules(set(1500, 900));
+    assert!(rest.is_empty());
+    let names = |v: &[Rule]| v.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
+    let (all, rest) = index::split_rules(set(1500, 6000));
+    assert_eq!(
+        names(&rest),
+        ["company/rules/other.md"],
+        "{:?}",
+        names(&all)
+    );
+    let (all, _) = index::split_rules(set(11_000, 100));
+    assert_eq!(names(&all), ["company/rules/security.md"]);
+}
+
+#[test]
+fn an_outer_list_adds_lines_but_never_moves_the_first_ones() {
+    let facts: String = (0..40)
+        .map(|i| match i {
+            7 => "- 환불 기한: 14일\n".to_string(),
+            23 => "- 서버 점검: 수요일\n".to_string(),
+            _ => format!("- 항목{i}: 환불 말고 서버 {i}번\n"),
+        })
+        .collect();
+    let x = index::build(Lang::Ko, &files(&[("company/facts.md", &facts)]), &[]);
+    let scope = index::Scope::default();
+    let q = |w: &str| Query::words(w);
+    let list: Vec<usize> = (30..40).chain([7]).collect();
+    for phrases in [vec![q("환불 기한")], vec![q("환불 기한"), q("서버 점검")]] {
+        let own = x.rank_with(&phrases, &index::Outer::default(), &scope);
+        for (lists, weight) in [
+            (&[][..], 0.5),
+            (&[&[][..]][..], 0.5),
+            (&[&list[..]][..], 0.0),
+        ] {
+            let outer = index::Outer {
+                lists,
+                weight,
+                hold: 3,
+            };
+            assert_eq!(x.rank_with(&phrases, &outer, &scope), own);
+            assert_eq!(
+                x.pick_with(&phrases[0], &outer, &scope, 300),
+                x.pick_with(&phrases[0], &index::Outer::default(), &scope, 300)
+            );
+        }
+        let outer = index::Outer {
+            lists: &[&list],
+            weight: 5.0,
+            hold: 1,
+        };
+        let got = x.rank_with(&phrases, &outer, &scope);
+        for (at, i) in own.iter().enumerate().filter(|(_, i)| [7, 23].contains(i)) {
+            if phrases.len() == 2 || *i == 7 {
+                assert_eq!(got[at], *i);
+            }
+        }
+        assert_ne!(got, own);
+        let mut same = got.clone();
+        same.sort_unstable();
+        same.dedup();
+        assert_eq!(same.len(), got.len());
+    }
+}
+
+#[test]
+fn an_outer_list_stays_in_scope() {
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            ("company/facts.md", "- 환불 기한: 14일\n"),
+            ("services/other/refund.md", "- 창고 열쇠: 남의 것\n"),
+        ]),
+        &[],
+    );
+    let scope = index::Scope {
+        service: Some("mine".to_string()),
+        ..Default::default()
+    };
+    let hidden = x
+        .items
+        .iter()
+        .position(|i| i.text.contains("남의"))
+        .unwrap();
+    assert!(x.items[hidden].service.is_some());
+    let outer = index::Outer {
+        lists: &[&[hidden]],
+        weight: 5.0,
+        hold: 0,
+    };
+    let got = x.rank_with(&[Query::words("환불")], &outer, &scope);
+    assert!(!got.contains(&hidden) && !got.is_empty());
+}
+
+#[test]
+fn the_meaning_list_stays_in_scope() {
+    let card =
+        "# 7 환불 처리\n\n- 상태: 완료\n\n## 기록\n\n- 2026-01-02: 결과 한 줄: 돈을 돌려줬다\n";
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            (
+                "company/facts.md",
+                "- 환불 기한: 14일\n- 서버 점검: 수요일\n- 월급날: 25일\n",
+            ),
+            ("services/other/refund.md", "- 환불하는 돈은 남의 것\n"),
+            ("board/cards/007-x.md", card),
+        ]),
+        &[rule(
+            "company/rules/security.md",
+            "- 환불하는 돈은 대표가 승인한다\n",
+            false,
+        )],
+    );
+    let at = |w: &str| x.items.iter().position(|i| i.text.contains(w)).unwrap();
+    let hidden = [at("남의 것"), at("돈을 돌려줬다"), at("대표가 승인")];
+    let phrases = [Query::words("돈 돌려주는 날짜"), Query::words("환불")];
+    let all = x.by_meaning(&phrases, &index::Scope::default());
+    assert!(hidden.iter().all(|i| all.contains(i)), "{all:?}");
+    let scope = index::Scope {
+        service: Some("mine".to_string()),
+        rules: Some(Default::default()),
+        mine: [7].into(),
+    };
+    let got = [
+        x.by_meaning(&phrases, &scope),
+        x.rank(&phrases, &scope),
+        x.pick(&phrases[0], &scope, index::BUDGET),
+    ];
+    for list in &got {
+        assert!(!list.is_empty() && !hidden.iter().any(|i| list.contains(i)));
+    }
+    let toc = x.toc(Lang::Ko, &phrases[0], &scope, &Default::default());
+    assert!(!toc.contains("남의") && !toc.contains("환불 처리"));
+}
+
+#[test]
+fn without_known_words_the_order_is_unchanged() {
+    let x = index::build(
+        Lang::Ko,
+        &files(&[("company/facts.md", "- 환불 기한: 14일\n- 점검: 수요일\n")]),
+        &[],
+    );
+    let scope = index::Scope::default();
+    for q in ["", "!!!", "ꙮꙮ"] {
+        let q = Query::words(q);
+        let phrases = [q.clone(), q.clone()];
+        assert!(x.by_meaning(&phrases, &scope).is_empty());
+        let lexical = x.rank_with(&phrases, &index::Outer::default(), &scope);
+        assert_eq!(x.rank(&phrases, &scope), lexical);
+        assert_eq!(
+            x.pick(&q, &scope, 300),
+            x.pick_with(&q, &index::Outer::default(), &scope, 300)
+        );
+    }
+}
+
+#[test]
+fn many_phrases_show_more_lines() {
+    let words = [
+        "교육", "기계", "계획", "안전", "일정", "담당", "도면", "공구", "검사",
+    ];
+    let mut body = String::from("- 새 사람 자리: 선반에서 석 달 배운다\n");
+    for i in 0..8 {
+        for w in words {
+            body.push_str(&format!("- {w} {i}번째 줄: {w} 이야기\n"));
+        }
+    }
+    let x = index::build(Lang::Ko, &files(&[("company/facts.md", &body)]), &[]);
+    let mut said: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+    said.push("선반".into());
+    let got = x.find(Lang::Ko, &said);
+    assert_eq!(index::find_lines(5), index::FIND_LINES);
+    assert_eq!(got.len(), index::find_lines(said.len()) + 2);
+    assert!(got.iter().any(|l| l.contains("선반에서")));
+    assert_eq!(index::find_lines(100), 40);
+}
+
+#[test]
+fn lines_of_a_role_or_service_say_whose_they_are() {
+    let sales = "roles/sales/rules.md";
+    let mut team = rule(sales, "- 회신 기한은 하루\n", false);
+    team.title = "영업의 규칙".into();
+    let make = "roles/make/rules.md";
+    let mut book = String::from("- 회신 전화: 02-555-0100\n");
+    for i in 0..30 {
+        book.push_str(&format!("- 품목{i}: 천 원\n"));
+    }
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            ("company/facts.md", &book),
+            ("services/shop/rules.md", "- 회신 기한은 사흘\n"),
+            (
+                "board/cards/007-x.md",
+                "# 007 회신 문구\n\n- 서비스 / 기능: shop / 문구\n- 상태: 완료\n\n## 기록\n\n- 2026-12-01: 결과 한 줄: 회신 기한을 적음\n",
+            ),
+        ]),
+        &[
+            team,
+            rule(make, "- 회신 기한은 이틀\n", false),
+            rule("company/rules/work.md", "- 회신 기한은 닷새\n", false),
+        ],
+    );
+    let at = |w: &str| &x.items[x.items.iter().position(|i| i.text.contains(w)).unwrap()];
+    assert_eq!(at("하루").owner.as_deref(), Some("역할 영업"));
+    assert_eq!(at("이틀").owner.as_deref(), Some("역할 make"));
+    assert_eq!(at("사흘").owner.as_deref(), Some("서비스 shop"));
+    assert_eq!(at("닷새").owner, None);
+    assert_eq!(at("기한을 적음").service.as_deref(), Some("shop"));
+    let other = Scope {
+        service: Some("blog".into()),
+        ..Default::default()
+    };
+    assert!(
+        x.start(Lang::Ko, &Query::words("회신 기한"), &other)
+            .done
+            .is_empty()
+    );
+    assert_eq!(at("하루").line(), "회신 기한은 하루");
+    assert_eq!(
+        at("하루").size(),
+        "- 회신 기한은 하루\n · 역할 영업".chars().count()
+    );
+    assert_eq!(at("닷새").size(), "- 회신 기한은 닷새\n".chars().count());
+
+    let scope = Scope {
+        rules: Some([sales, "company/rules/work.md"].map(String::from).into()),
+        ..Default::default()
+    };
+    let q = Query::words("회신 기한");
+    let start = x.start(Lang::Ko, &q, &scope);
+    for l in [
+        "- [규칙 · 역할 영업] 회신 기한은 하루\n",
+        "- [하는 법 · 서비스 shop] 회신 기한은 사흘\n",
+        "- [규칙] 회신 기한은 닷새\n",
+    ] {
+        assert!(start.more.contains(l), "{l}: {}", start.more);
+    }
+    assert!(!start.more.contains("이틀"), "{}", start.more);
+    assert!(start.book.text.contains("- 회신 전화: 02-555-0100\n"));
+    let mark = super::facts::mark("회신 기한은 하루");
+    assert!(start.others.contains(&mark));
+    assert!(x.other_lines(&scope).contains("회신 기한은 하루\n"));
+    assert!(!x.other_lines(&scope).contains("영업"));
+
+    let q = Query::words("하루 이틀");
+    let later = x.later(Lang::Ko, &q, &scope, &[]);
+    assert!(
+        later
+            .text
+            .contains("- [규칙 · 역할 영업] 회신 기한은 하루\n")
+    );
+    assert!(!later.text.contains("이틀"), "{}", later.text);
+    let again = x.later(Lang::Ko, &q, &scope, std::slice::from_ref(&mark));
+    assert!(!again.text.contains("하루"), "{}", again.text);
+
+    let found = x.find(Lang::Ko, &["회신 기한".into()]).join("\n");
+    for l in [
+        "회신 기한은 하루 (roles/sales/rules.md)",
+        "회신 기한은 사흘 (services/shop/rules.md)",
+        "(2026-12-01, card 007, 서비스 shop)",
+    ] {
+        assert!(found.contains(l), "{l}: {found}");
+    }
+    assert!(!found.contains("역할 영업"), "{found}");
+}

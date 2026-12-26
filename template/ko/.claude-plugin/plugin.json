@@ -1,0 +1,4 @@
+{
+  "name": "company",
+  "description": "회사 공용 skill(skills/). Dendra가 세션마다 --plugin-dir로 준다."
+}

@@ -1,0 +1,4 @@
+{
+  "name": "company",
+  "description": "Company-wide skills (skills/). Dendra passes this to each session with --plugin-dir."
+}

@@ -1,0 +1,47 @@
+{
+  "about": [
+    "Dendra 시험용 가상 회사 '가나 상회'의 답 파일이다. 한 사람이 첫 설정 질문에 답한 것으로 친다.",
+    "묻지 않은 칸은 미정으로 두었다: sys_code_loc, sys_code_access, sys_task_access, sys_mail_loc, sys_mail_access, sys_docs_loc, sys_docs_access.",
+    "다음 둘은 사람의 답이 아니다.",
+    "sys_deploy_tool의 none: 배포는 묻지 않았다. 출시한 서비스가 없어 '없음'으로 채운 추정이다.",
+    "delegation의 propose(제안만): 미정을 받지 않는 칸이라 기본값을 골랐다.",
+    "business_line과 business_kinds는 사람이 답한 회사 성격이다. business_text의 건너뛰기는 그것으로 만든 초안을 쓴다(파일에 (추정)이 붙는다)."
+  ],
+  "answers": {
+    "company_name": "가나 상회",
+    "business_line": "웹, 앱, 게임을 개발한다",
+    "business_kinds": [
+      "frontend",
+      "backend",
+      "mobile"
+    ],
+    "business_text": "건너뛰기",
+    "customers": "both",
+    "doc_language": "ko",
+    "tone": "da",
+    "people_mode": "solo",
+    "people": [
+      {
+        "name": "대표",
+        "contact": "terminal"
+      }
+    ],
+    "services_mode": "none",
+    "sys_code_tool": "both",
+    "sys_code_loc": "미정",
+    "sys_code_access": "미정",
+    "sys_deploy_tool": "none",
+    "sys_task_tool": "dendra",
+    "sys_task_access": "미정",
+    "sys_mail_tool": "gmail",
+    "sys_mail_loc": "미정",
+    "sys_mail_access": "미정",
+    "sys_docs_tool": "gdrive",
+    "sys_docs_loc": "미정",
+    "sys_docs_access": "미정",
+    "read_folders": "knowledge",
+    "secrets": "dotenv",
+    "external_exception": "push",
+    "delegation": "propose"
+  }
+}

@@ -1,0 +1,179 @@
+use std::path::{Path, PathBuf};
+
+use dendra_core::board::State;
+use dendra_core::lang::Lang;
+use dendra_core::paths::final_path;
+use dendra_core::reading::{self, Scope};
+use dendra_core::t_in;
+
+use crate::session::Sessions;
+
+pub(crate) fn company_scope(sessions: &Sessions, node: i64, deny_too: bool) -> Option<Scope> {
+    let repo = sessions.knowledge_repo().ok().flatten()?;
+    if reading::company_rule(&repo, deny_too, reading::read_rule) {
+        return None;
+    }
+    let mut roots: Vec<PathBuf> = vec![final_path(&repo).ok()?];
+    let data = final_path(sessions.data_dir()?).ok()?;
+    let mut cards: Vec<PathBuf> = Vec::new();
+    let (works, _) = crate::cards::roles_of(sessions, node);
+    for (number, _) in works {
+        let Some(service) = crate::cards::card(sessions, number)
+            .ok()
+            .and_then(|c| c.service)
+        else {
+            continue;
+        };
+        cards.extend(card_folders(sessions, &data, &service));
+        let Some(svc) = sessions.store().service(&service).ok().flatten() else {
+            continue;
+        };
+        if let Ok(dir) = final_path(Path::new(&svc.repo)) {
+            roots.push(dir);
+        }
+    }
+    Some(Scope {
+        roots,
+        work: None,
+        cards,
+        data: Some(data),
+        drafts: Vec::new(),
+    })
+}
+
+fn finished_drafts(sessions: &Sessions, data: &Path) -> Vec<PathBuf> {
+    let finished: Vec<(i64, String)> = crate::cards::all(sessions)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| c.state == Some(State::Done))
+        .filter_map(|c| Some((c.node_id?, c.service?)))
+        .collect();
+    let top = data.join("worktrees");
+    sessions
+        .store()
+        .worktrees()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|w| {
+            finished
+                .iter()
+                .any(|(n, s)| *n == w.node_id && *s == w.service)
+        })
+        .filter_map(|w| {
+            let wt = registered(&top, Path::new(&w.path))?;
+            let at = wt.join("drafts");
+            if !std::fs::symlink_metadata(&at).ok()?.is_dir() {
+                return None;
+            }
+            let real = final_path(&at).ok()?;
+            let here = real.parent() == Some(wt.as_path())
+                && real
+                    .file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("drafts"));
+            here.then_some(real)
+        })
+        .collect()
+}
+
+fn registered(top: &Path, at: &Path) -> Option<PathBuf> {
+    if !std::fs::symlink_metadata(at).ok()?.is_dir() {
+        return None;
+    }
+    let real = final_path(at).ok()?;
+    let deep = real.strip_prefix(top).ok()?.components().count() >= 2;
+    deep.then_some(real)
+}
+
+fn card_folders(sessions: &Sessions, data: &Path, service: &str) -> Vec<PathBuf> {
+    let top = data.join("worktrees");
+    sessions
+        .store()
+        .worktrees_of(service)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|w| registered(&top, Path::new(&w.path)))
+        .collect()
+}
+
+pub(crate) fn real_text(path: &str, cwd: &Path) -> String {
+    let rest = crate::words::shown_path(path, cwd);
+    if rest == path {
+        return path.to_string();
+    }
+    final_path(cwd).map_or_else(
+        |_| path.to_string(),
+        |at| at.join(rest).to_string_lossy().into_owned(),
+    )
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Auto {
+    Allow,
+    Refuse(String),
+    Ask,
+}
+
+pub(crate) fn auto_read(
+    sessions: &Sessions,
+    node: i64,
+    tool: &str,
+    input: &serde_json::Value,
+    cwd: &Path,
+    rl: Lang,
+) -> Auto {
+    if !matches!(tool, "Read" | "Grep" | "Glob") {
+        return Auto::Ask;
+    }
+    let Some(mut scope) = company_scope(sessions, node, false) else {
+        return Auto::Ask;
+    };
+    let mut seen = input.clone();
+    let key = if tool == "Read" { "file_path" } else { "path" };
+    if let Some(p) = input.get(key).and_then(serde_json::Value::as_str) {
+        seen[key] = real_text(p, cwd).into();
+    }
+    let input = &seen;
+    if scope.tool(tool, input, cwd).is_ok() {
+        return Auto::Allow;
+    }
+    if tool == "Read"
+        && let Some(data) = scope.data.clone()
+    {
+        scope.drafts = finished_drafts(sessions, &data);
+        if !scope.drafts.is_empty() && scope.tool(tool, input, cwd).is_ok() {
+            return Auto::Allow;
+        }
+    }
+    if !scope.over_data(tool, input, cwd) {
+        return Auto::Ask;
+    }
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from);
+    scope.work = Scope::work_folder(cwd, scope.data.as_deref(), home.as_deref());
+    let places: Vec<String> = scope
+        .places(cwd)
+        .iter()
+        .map(|p| format!("- {}", p.display()))
+        .collect();
+    Auto::Refuse(t_in!(
+        rl,
+        "이 폴더는 Dendra의 데이터 폴더를 품고 있어 통째로 찾을 수 없습니다(사람에게 묻지 않고 거절했습니다). \
+         아래 폴더 중 하나를 path로 적어 다시 찾으십시오.\n{places}",
+        places = places.join("\n")
+    ))
+}
+
+pub(crate) fn table_scope(sessions: &Sessions, node: i64) -> Option<(Scope, PathBuf)> {
+    let mut scope = company_scope(sessions, node, true)?;
+    let cwd = sessions.store().get_node(node).ok()??.cwd?;
+    let cwd = final_path(Path::new(&cwd)).ok()?;
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from);
+    scope.work = Scope::work_folder(&cwd, scope.data.as_deref(), home.as_deref());
+    Some((scope, cwd))
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,10 @@
+# Text files check out with LF on every machine, so template/ and the web page files built into the
+# binary never become CRLF, even with core.autocrlf=true.
+* text=auto eol=lf
+# Images and fonts are binary (no line-ending changes, no diffs).
+*.png binary
+*.ico binary
+*.jpg binary
+*.gif binary
+*.woff2 binary
+*.bin binary
