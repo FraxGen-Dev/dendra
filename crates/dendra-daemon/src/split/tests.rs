@@ -338,6 +338,48 @@ fn 어긋난_나눔은_한_번_다시_묻고_한_사람에게_맡긴다() {
 }
 
 #[test]
+fn 창을_닫고_가도_나눈_일은_돌고_한_사람의_일은_보낸다() {
+    let c = company("나눠 맡기기 창 닫음");
+    let none = |_: usize, _: i64| {};
+    let sent = Sent::default();
+    let solo = |_: i64, _: &str, _: &TurnOptions| -> Result<TurnReport, String> {
+        panic!("나눈 일은 한 사람에게 보내지 않는다")
+    };
+    let no = planned(&c, "첫 화면", PLAN);
+    let v = go_on(
+        &c.s,
+        no,
+        "첫 화면\n둘째 줄",
+        &solo,
+        &scripted(&[&made("화면"), &made("기능"), PASS], &sent),
+        &none,
+    )
+    .unwrap();
+    assert_eq!(v.status, "done");
+    assert_eq!(sent.borrow().len(), 3);
+
+    let no = c.card("답글 하나");
+    let one = "```dendra-split\n{\"solo\": \"dev\"}\n```";
+    let v = run(&c.s, no, true, &scripted(&[one], &Sent::default()), &none).unwrap();
+    assert_eq!(v.status, "solo");
+    let (told, stages) = (Sent::default(), Sent::default());
+    go_on(
+        &c.s,
+        no,
+        "답글 하나\n둘째 줄",
+        &scripted(&["했습니다."], &told),
+        &scripted(&[], &stages),
+        &none,
+    )
+    .unwrap();
+    let told = told.borrow();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].1, "답글 하나\n둘째 줄");
+    let work = crate::cards::work_node(&c.s, &c.read(no)).unwrap().unwrap();
+    assert_eq!(told[0].0, work.id);
+}
+
+#[test]
 fn 시작_전에_고치고_다시_켜면_멈춤으로_보인다() {
     let c = company("나눠 맡기기 고치기");
     let no = c.card("첫 화면");

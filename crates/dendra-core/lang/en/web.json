@@ -1338,5 +1338,7 @@
   "파일을 여기에 끌어다 놓거나 고르세요.": "Drag files here or choose them.",
   "파일이 너무 큽니다. 나눠 올려 주세요.": "The file is too large. Split it and upload the parts.",
   "폴폴이 읽고 있습니다. 창을 닫아도 이어 읽습니다.": "Polpol is reading. It keeps going if you close the window.",
-  "한 번 더 누르면 버립니다": "Press again to discard"
+  "한 번 더 누르면 버립니다": "Press again to discard",
+  "창이 닫혀 있어 허락을 받지 못해 하지 못한 일이 있습니다({names}).": "The window was closed, so some work could not get permission and was not done ({names}).",
+  "아까 허락을 받지 못해 하지 못한 일을 이어서 해 주세요.": "Please go on with what you could not do earlier because permission was not given."
 }

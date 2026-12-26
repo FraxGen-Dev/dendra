@@ -73,6 +73,43 @@ fn 파일과_폴더와_바뀐_줄은_볼_자리를_알려_준다() {
     .unwrap();
     assert_eq!(s.files, [r"drafts\12월 지표.txt"]);
     assert_eq!(s.folders, ["drafts", "."]);
+    let s = sees(
+        "PowerShell",
+        "git log --oneline | Select-Object -First 15; Get-ChildItem; Get-ChildItem drafts, tests,src -ErrorAction SilentlyContinue | Select-Object FullName, Length",
+    )
+    .unwrap();
+    assert_eq!(s.folders, [".", "drafts", "tests", "src"]);
+    let s = sees("PowerShell", "Get-Content -Path a.md, ..\\b.md -Raw").unwrap();
+    assert_eq!(s.files, ["a.md", "..\\b.md"]);
+    let s = sees("PowerShell", "Get-Content 'a, b.md'").unwrap();
+    assert_eq!(s.files, ["a, b.md"]);
+    for no in [
+        "Get-ChildItem a,",
+        "Get-ChildItem a,,b",
+        "Get-ChildItem ,a",
+        "Get-ChildItem a ,b",
+        "Get-ChildItem a, 'b,c'",
+        "Get-ChildItem 'a', b",
+        "Get-ChildItem a, -Recurse",
+        "Get-ChildItem a, -Force",
+        "Get-ChildItem -Name,x",
+        "Get-ChildItem a,\nb",
+        "Get-ChildItem a, b*",
+        "Get-Content a, env:x",
+        "Get-Content a, ~/b",
+        "Get-Content a -ErrorAction Inquire",
+        "Get-Content a, b | Select-Object 내용",
+        "Get-ChildItem | Select-Object Name, Target",
+        "Get-ChildItem | Select-Object Name, *",
+        "Get-ChildItem | Select-String a, b",
+        "git log a, b",
+        "git status, x",
+        "dndr find a, b",
+        "gci,x",
+    ] {
+        assert_eq!(sees("PowerShell", no), None, "{no}");
+    }
+    assert_eq!(sees("Bash", "ls a, b"), None);
     assert!(!s.patch);
     for (command, patch) in [
         ("git show", true),

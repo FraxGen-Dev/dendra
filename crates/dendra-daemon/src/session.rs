@@ -362,6 +362,7 @@ struct Run {
     tree: Option<Tree>,
     closed: bool,
     left: bool,
+    refused: Vec<String>,
     seq: u64,
     asked: Option<String>,
 }
@@ -1580,10 +1581,19 @@ impl Sessions {
             closed: false,
             review: None,
             left: false,
+            refused: Vec::new(),
             seq: run_seq(),
             asked: None,
         };
         self.runs().insert(node_id, run);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_left(&self, node_id: i64) {
+        self.test_running(node_id, true);
+        if let Some(r) = self.runs().get_mut(&node_id) {
+            r.left = true;
+        }
     }
 
     pub fn is_running(&self, node_id: i64) -> bool {
@@ -1688,6 +1698,7 @@ impl Sessions {
                 closed: false,
                 review: None,
                 left: false,
+                refused: Vec::new(),
                 tree: by.tree,
                 seq: run_seq(),
                 asked: None,
@@ -2150,6 +2161,7 @@ impl Sessions {
                     closed: false,
                     review: None,
                     left: false,
+                    refused: Vec::new(),
                     seq: run_seq(),
                     asked: by.person_written().then(|| message.to_string()),
                 },
@@ -2159,6 +2171,7 @@ impl Sessions {
             sessions: self,
             node_id,
         };
+        let _ = self.store().remove_setting(&left_key(node_id));
         if self.fold_undo(node_id) {
             plan = self.plan_open(node_id)?;
         }
@@ -2381,6 +2394,19 @@ impl Sessions {
             let _ = self.store().set_setting(&guide_key(node_id), v);
         }
         let recorded = self.store().add_ledger(&entry);
+        let refused = self
+            .runs()
+            .get(&node_id)
+            .map(|r| r.refused.clone())
+            .unwrap_or_default();
+        if let Ok(id) = &recorded
+            && !refused.is_empty()
+        {
+            let kept = serde_json::json!({ "ledger": id, "tools": refused }).to_string();
+            if let Err(e) = self.store().set_setting(&left_key(node_id), &kept) {
+                eprintln!("dndr daemon: {e}");
+            }
+        }
         if let Err(e) = &recorded {
             eprintln!(
                 "dndr daemon: {}",
@@ -2931,14 +2957,8 @@ impl Sessions {
             self.ask_wait.as_secs(),
         );
         let rl = self.repo_lang();
-        let left = self.runs().get(&node_id).is_some_and(|r| r.left);
-        if !asks || left {
+        let refuse = |message: &str, why: &str| {
             crate::split::refused(node_id);
-            let message = if left {
-                dendra_core::lang::text(rl, LEFT_DENIED)
-            } else {
-                t_in!(rl, "답할 사람이 없어 거절했습니다.")
-            };
             let _ = control.answer_permission(
                 &p.request_id,
                 &PermissionAnswer::Deny {
@@ -2951,12 +2971,14 @@ impl Sessions {
                 &p.tool,
                 &asked,
                 false,
-                if left {
-                    "창이 닫힘"
-                } else {
-                    "답할 사람이 없음"
-                },
+                why,
                 "Dendra",
+            );
+        };
+        if !asks {
+            refuse(
+                t_in!(rl, "답할 사람이 없어 거절했습니다."),
+                "답할 사람이 없음",
             );
             return;
         }
@@ -3051,6 +3073,11 @@ impl Sessions {
                 "앞으로 묻지 않기로 한 명령",
                 "Dendra",
             );
+            return;
+        }
+        if self.runs().get(&node_id).is_some_and(|r| r.left) {
+            self.count_left(node_id, std::slice::from_ref(&p.tool));
+            refuse(dendra_core::lang::text(rl, LEFT_DENIED), "창이 닫힘");
             return;
         }
         asked.always = offer.is_some();
@@ -3217,6 +3244,10 @@ impl Sessions {
                 .filter_map(|k| t.remove(&k).map(|p| (k, p)))
                 .collect()
         };
+        if why == "창이 닫힘" {
+            let tools: Vec<String> = left.iter().map(|(_, p)| p.tool.clone()).collect();
+            self.count_left(node_id, &tools);
+        }
         for (id, p) in left {
             let _ = p.control.answer_permission(
                 &id,
@@ -3234,6 +3265,22 @@ impl Sessions {
                 "Dendra",
             );
         }
+    }
+
+    fn count_left(&self, node_id: i64, tools: &[String]) {
+        if let Some(r) = self.runs().get_mut(&node_id)
+            && r.left
+            && !r.unattended
+        {
+            r.refused.extend_from_slice(tools);
+        }
+    }
+
+    pub fn left_undone(&self, node_id: i64) -> Option<(i64, Vec<String>)> {
+        let kept = self.store().setting(&left_key(node_id)).ok()??;
+        let v: serde_json::Value = serde_json::from_str(&kept).ok()?;
+        let tools = serde_json::from_value(v.get("tools")?.clone()).ok()?;
+        Some((v.get("ledger")?.as_i64()?, tools))
     }
 
     fn ensure_turn(&self, node_id: i64, turn_id: &mut Option<i64>) -> Result<i64, String> {
@@ -3413,6 +3460,10 @@ fn pickable(
         .into_iter()
         .map(|r| r.path)
         .collect()
+}
+
+fn left_key(node_id: i64) -> String {
+    format!("left_undone:{node_id}")
 }
 
 fn notebook_key(node_id: i64) -> String {
@@ -4645,7 +4696,7 @@ mod tests {
         let cwd = root.join(dendra_core::paths::native(r"작업 폴더\서비스 가"));
         std::fs::create_dir_all(&cwd).unwrap();
         let cwd = paths::final_path(&cwd).unwrap();
-        let store = Store::open_in_memory().unwrap();
+        let store = Store::open(&root.join("dendra.db")).unwrap();
         let node = store
             .add_node(&NewNode {
                 parent_id: None,
@@ -4780,6 +4831,7 @@ mod tests {
             (log.len(), &log[0]["answer"], &log[0]["why"]),
             (1, &"거절".into(), &"답이 없음".into())
         );
+        assert_eq!(s.left_undone(id), None);
     }
 
     #[test]
@@ -4802,6 +4854,7 @@ mod tests {
         );
         assert!(!cwd.join("메모 파일.txt").exists());
         assert_eq!(permission_log(&root)[0]["why"], "답할 사람이 없음");
+        assert_eq!(s.left_undone(id), None);
     }
 
     #[test]
@@ -4879,6 +4932,23 @@ mod tests {
         );
         assert!(!cwd.join("메모 파일.txt").exists());
         assert_eq!(permission_log(&root)[0]["why"], "창이 닫힘");
+        let kept = Some((r.ledger_id.unwrap(), vec!["Write".to_string()]));
+        assert_eq!(s.left_undone(id), kept);
+        let shown = crate::web::Source::turn_left(&*s, id).unwrap();
+        assert_eq!(
+            shown,
+            serde_json::json!({ "ledger": r.ledger_id, "tools": ["파일 고치기"] })
+        );
+        let again = Store::open(&root.join("dendra.db")).unwrap();
+        assert!(
+            again
+                .setting(&left_key(id))
+                .unwrap()
+                .is_some_and(|v| !v.contains("메모"))
+        );
+        s.send_with(id, "다시", &TurnOptions::default(), &|_| {})
+            .unwrap();
+        assert_eq!(s.left_undone(id), None);
     }
 
     #[test]
@@ -4910,9 +4980,35 @@ mod tests {
                 if message.contains("화면이 닫혀") && message.contains("답의 맨 앞에 허락이 없어 하지 못한 일")),
             "{answers:?}"
         );
+        assert_eq!(
+            s.left_undone(id).map(|l| l.1),
+            Some(vec!["Write".to_string()])
+        );
         assert!(!state.interrupted.load(Ordering::SeqCst));
         assert!(!cwd.join("메모 파일.txt").exists());
         assert_eq!(permission_log(&root)[0]["why"], "창이 닫힘");
+    }
+
+    #[test]
+    fn 사람이_거절한_것은_못_한_일로_남기지_않는다() {
+        let (_tmp, s, _state, id, _cwd, _root) = perm_sessions("사람 거절");
+        let closed = AtomicBool::new(false);
+        let done = AtomicBool::new(false);
+        let r = std::thread::scope(|sc| {
+            sc.spawn(|| s.watch_window(id, &|| closed.load(Ordering::SeqCst), &done));
+            let on = |p: Progress| {
+                if let Progress::Permission(a) = p {
+                    assert_eq!(s.answer_permission(id, &a.id, false, false), Ok(false));
+                    closed.store(true, Ordering::SeqCst);
+                }
+            };
+            let r = s.send_asking(id, "메모를 써 줘", &TurnOptions::default(), &on);
+            done.store(true, Ordering::SeqCst);
+            r
+        })
+        .unwrap();
+        assert_eq!(r.outcome, "completed");
+        assert_eq!(s.left_undone(id), None);
     }
 
     #[test]
@@ -5355,6 +5451,7 @@ mod tests {
             closed: false,
             review: None,
             left: false,
+            refused: Vec::new(),
             seq: run_seq(),
             asked: None,
         };

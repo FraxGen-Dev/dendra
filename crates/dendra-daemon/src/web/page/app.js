@@ -1062,7 +1062,7 @@ function newCardForm() {
       toastChange(v, true);
       if (c && !stayed) {
         if (go) toast(t('카드는 만들었고 아직 시키지 않았습니다. 목록에서 카드를 열어 시작하십시오.'), 'note');
-      } else if (!(go && c && !picked && await Split.takes(c.number))) {
+      } else if (!(go && c && !picked && await Split.takes(c.number, text))) {
         if (go && c) await startCard(c.number, text);
       }
     } catch (e) {
@@ -2577,7 +2577,22 @@ function showFinish(li, before) {
   if (near) toEnd();
 }
 
+function undoneItem(v) {
+  const li = logItem('note undone', t('창이 닫혀 있어 허락을 받지 못해 하지 못한 일이 있습니다({names}).', { names: v.tools.join(', ') }));
+  const b = el('button', { type: 'button', class: 'primary stop-next' }, t('이어서 하기'));
+  b.addEventListener('click', () => sendAsPerson(t('아까 허락을 받지 못해 하지 못한 일을 이어서 해 주세요.')));
+  li.append(el('div', { class: 'actions' }, b));
+  return li;
+}
+
+function syncUndone() {
+  const c = cardByNode.get(chatNode) || reviewOf.get(chatNode);
+  const off = running.has(chatNode) || sendingNode != null || !!(c && CLOSED.has(c.state));
+  for (const x of $('log').querySelectorAll(':scope > li.undone')) x.hidden = off;
+}
+
 function renderFinish() {
+  syncUndone();
   const log = $('log');
   const old = log.querySelector(':scope > li.finish');
   const c = cardData;
@@ -3601,6 +3616,8 @@ async function loadHistory(node) {
       items.push(logItem('note', cutText('restart')));
       lastReply = null;
     }
+    const undone = texts && texts.left;
+    if (undone && lastEntry && undone.ledger === lastEntry.id && !(lastEntry.is_error && stopWhy(lastEntry.outcome, lastEntry.result_text))) items.push(undoneItem(undone));
     const flying = inflight && inflight.node === node ? inflight : null;
     if (flying) items.push(...flying.items.filter(x => x !== flying.live), flying.live);
     else if (running.has(node)) items.push(logItem('note live', t('일하는 중입니다. 창을 닫았다가 다시 열어도 일은 끝까지 하고, 끝나면 답이 여기 보입니다.')));
@@ -3615,6 +3632,7 @@ async function loadHistory(node) {
       items.unshift(li);
     }
     log.replaceChildren(...items);
+    syncUndone();
     const end = full.length ? full[full.length - 1].entry : null;
     answer = !flying && !running.has(node) && lastReply && end && end.outcome === 'completed'
       ? { node, ledger: end.id, li: lastReply, texts: lastTexts, before, tools: ((texts && texts.tools) || []).includes(end.turn_id) } : null;
@@ -3650,6 +3668,7 @@ async function send() {
   }
   input.value = '';
   sendingNode = node;
+  for (const x of $('log').querySelectorAll(':scope > li.undone')) x.remove();
   renderChatState();
   const live = logItem('note live', t('에이전트를 띄우는 중'));
   inflight = { node, live, items: [], text };

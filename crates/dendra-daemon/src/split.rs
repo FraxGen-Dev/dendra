@@ -512,6 +512,28 @@ pub(crate) fn run(
     Ok(view(sessions, &repo, number))
 }
 
+pub(crate) fn go_on(
+    sessions: &Sessions,
+    number: u32,
+    text: &str,
+    solo: &Ask<'_>,
+    send: &Ask<'_>,
+    stage: &dyn Fn(usize, i64),
+) -> Result<View, String> {
+    let repo = repo_of(sessions)?;
+    let now = view(sessions, &repo, number);
+    match now.status.as_str() {
+        "ready" => run(sessions, number, false, send, stage),
+        "solo" => {
+            open_card(sessions, number)?;
+            let node = crate::cards::ensure_card_session(sessions, number)?;
+            solo(node.id, text, &TurnOptions::default())?;
+            Ok(view(sessions, &repo, number))
+        }
+        _ => Ok(now),
+    }
+}
+
 fn open_card(sessions: &Sessions, number: u32) -> Result<Card, String> {
     let card = crate::cards::card(sessions, number)?;
     if card.state.is_none_or(|s| s.is_closed()) {

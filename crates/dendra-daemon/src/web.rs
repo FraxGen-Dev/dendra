@@ -198,6 +198,7 @@ pub trait Source: Send + Sync + 'static {
         &self,
         _number: u32,
         _plan: bool,
+        _told: Option<&str>,
         _on: &(dyn Fn(crate::split::Event) + Sync),
         _closed: &(dyn Fn() -> bool + Sync),
     ) -> Response {
@@ -228,6 +229,10 @@ pub trait Source: Send + Sync + 'static {
 
     fn turn_cut(&self, _node_id: i64) -> bool {
         false
+    }
+
+    fn turn_left(&self, _node_id: i64) -> Option<serde_json::Value> {
+        None
     }
 
     fn pick_folder(
@@ -451,23 +456,36 @@ impl Source for crate::session::Sessions {
         &self,
         number: u32,
         plan: bool,
+        told: Option<&str>,
         on: &(dyn Fn(crate::split::Event) + Sync),
         closed: &(dyn Fn() -> bool + Sync),
     ) -> Response {
-        let send = |node: i64, message: &str, options: &TurnOptions| {
-            let done = AtomicBool::new(false);
-            std::thread::scope(|sc| {
-                sc.spawn(|| self.watch_window(node, closed, &done));
-                let r =
-                    self.send_watched(node, message, options, &crate::split::by(number), &|p| {
+        let send_by = |by: crate::session::RunBy| {
+            move |node: i64, message: &str, options: &TurnOptions| {
+                let done = AtomicBool::new(false);
+                std::thread::scope(|sc| {
+                    sc.spawn(|| self.watch_window(node, closed, &done));
+                    let r = self.send_watched(node, message, options, &by, &|p| {
                         on(crate::split::Event::Turn(node, p))
                     });
-                done.store(true, Ordering::SeqCst);
-                r
-            })
+                    done.store(true, Ordering::SeqCst);
+                    r
+                })
+            }
         };
+        let send = send_by(crate::split::by(number));
         let stage = |at: usize, node: i64| on(crate::split::Event::Stage(at, node));
-        match crate::split::run(self, number, plan, &send, &stage) {
+        let mut r = crate::split::run(self, number, plan, &send, &stage);
+        if let (Ok(_), true, Some(text)) = (&r, plan, told)
+            && closed()
+        {
+            let solo = send_by(crate::session::RunBy::person());
+            r = crate::split::go_on(self, number, text, &solo, &send, &stage);
+            if let Err(e) = &r {
+                eprintln!("dndr daemon: {e}");
+            }
+        }
+        match r {
             Ok(view) => Response::Split {
                 view: Box::new(view),
             },
@@ -516,6 +534,14 @@ impl Source for crate::session::Sessions {
         turns
             .last()
             .is_some_and(|t| t.outcome.as_deref() == Some("daemon_stopped"))
+    }
+
+    fn turn_left(&self, node_id: i64) -> Option<serde_json::Value> {
+        let (ledger, tools) = self.left_undone(node_id)?;
+        let mut names: Vec<&str> = tools.iter().map(|t| crate::words::tool_word(t)).collect();
+        names.sort_unstable();
+        names.dedup();
+        Some(serde_json::json!({ "ledger": ledger, "tools": names }))
     }
 
     fn turn_texts(&self, node_id: i64) -> Result<Vec<history::TurnText>, String> {
@@ -950,6 +976,7 @@ impl Server {
                         "items": items,
                         "tools": self.source.turn_tools(node).unwrap_or_default(),
                         "cut": self.source.turn_cut(node),
+                        "left": self.source.turn_left(node),
                     }),
                     Err(message) => serde_json::json!({ "type": "error", "message": message }),
                 };
@@ -1572,7 +1599,9 @@ impl Server {
                 }
             };
             let closed = || probe.as_ref().map_or(true, peer_closed);
-            let mut resp = self.source.split_run(b.number, b.plan, &on, &closed);
+            let mut resp = self
+                .source
+                .split_run(b.number, b.plan, b.told.as_deref(), &on, &closed);
             {
                 let mut asks = self.asks.lock().unwrap_or_else(|e| e.into_inner());
                 for id in mine.lock().unwrap_or_else(|e| e.into_inner()).iter() {
@@ -2971,6 +3000,8 @@ struct SplitRunBody {
     number: u32,
     #[serde(default)]
     plan: bool,
+    #[serde(default)]
+    told: Option<String>,
 }
 
 #[derive(Deserialize)]

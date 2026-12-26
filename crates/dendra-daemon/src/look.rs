@@ -17,6 +17,7 @@ enum Shell {
 struct Word {
     text: String,
     quoted: bool,
+    list: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -159,7 +160,11 @@ fn split(command: &str, shell: Shell) -> Option<Vec<Vec<Vec<Word>>>> {
                 let w = word.get_or_insert(Word {
                     text: String::new(),
                     quoted: fresh,
+                    list: false,
                 });
+                if w.list {
+                    return None;
+                }
                 loop {
                     let q = it.next()?;
                     if q == c {
@@ -186,7 +191,16 @@ fn split(command: &str, shell: Shell) -> Option<Vec<Vec<Vec<Word>>>> {
                     return None;
                 }
             }
+            ' ' | '\t'
+                if word
+                    .as_ref()
+                    .is_some_and(|w| w.list && w.text.ends_with(',')) => {}
             ' ' | '\t' => words.extend(word.take()),
+            ',' if shell == Shell::PowerShell => {
+                let w = word.as_mut().filter(|w| !w.quoted)?;
+                w.list = true;
+                w.text.push(',');
+            }
             ';' | '\n' => {
                 words.extend(word.take());
                 end(&mut lines, &mut pipe, &mut words)?;
@@ -217,6 +231,7 @@ fn split(command: &str, shell: Shell) -> Option<Vec<Vec<Vec<Word>>>> {
                 .get_or_insert(Word {
                     text: String::new(),
                     quoted: false,
+                    list: false,
                 })
                 .text
                 .push(c),
@@ -232,6 +247,16 @@ fn strange(c: char) -> bool {
         || (c.is_whitespace() && c != ' ')
         || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2013}'..='\u{2015}' | '\u{2018}'..='\u{201f}'
             | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
+fn items(w: &Word) -> Option<Vec<&str>> {
+    if !w.list {
+        return Some(vec![w.text.as_str()]);
+    }
+    let all: Vec<&str> = w.text.split(',').collect();
+    all.iter()
+        .all(|s| !s.is_empty() && !s.starts_with('-'))
+        .then_some(all)
 }
 
 fn number(s: &str) -> bool {
@@ -250,8 +275,19 @@ fn source(words: &[Word], shell: Shell, sees: &mut Sees) -> Option<()> {
     if first.quoted {
         return (shell == Shell::PowerShell && args.is_empty()).then_some(());
     }
+    let lists = first.list || args.iter().any(|w| w.list);
     let name = first.text.as_str();
     let plain = |a: &[Word]| a.iter().all(|w| w.quoted || !w.text.starts_with('-'));
+    let (cat, list): (&[&str], &[&str]) = match shell {
+        Shell::Bash => (&["cat"], &["ls"]),
+        Shell::PowerShell => (
+            &["Get-Content", "gc", "cat", "type"],
+            &["Get-ChildItem", "gci", "ls", "dir"],
+        ),
+    };
+    if lists && !is(shell, name, cat) && !is(shell, name, list) {
+        return None;
+    }
     if is(shell, name, &["git"]) {
         sees.git = true;
         return git(args, sees);
@@ -283,22 +319,21 @@ fn source(words: &[Word], shell: Shell, sees: &mut Sees) -> Option<()> {
     if is(shell, name, here) {
         return args.is_empty().then_some(());
     }
-    let (cat, list): (&[&str], &[&str]) = match shell {
-        Shell::Bash => (&["cat"], &["ls"]),
-        Shell::PowerShell => (
-            &["Get-Content", "gc", "cat", "type"],
-            &["Get-ChildItem", "gci", "ls", "dir"],
-        ),
-    };
     let reads = is(shell, name, cat);
     if !reads && !is(shell, name, list) {
         return None;
     }
     let mut paths = Vec::new();
+    let mut add = |w: &Word| -> Option<()> {
+        for p in items(w)? {
+            paths.push(path(p)?);
+        }
+        Some(())
+    };
     let mut it = args.iter();
     while let Some(w) = it.next() {
         if w.quoted || !w.text.starts_with('-') {
-            paths.push(path(&w.text)?);
+            add(w)?;
             continue;
         }
         let f = w.text.as_str();
@@ -313,7 +348,11 @@ fn source(words: &[Word], shell: Shell, sees: &mut Sees) -> Option<()> {
                 it.next().filter(|e| is(shell, &e.text, &["UTF8"]))?;
             }
             (Shell::PowerShell, _) if is(shell, f, &["-Path", "-LiteralPath"]) => {
-                paths.push(path(&it.next()?.text)?);
+                add(it.next()?)?;
+            }
+            (Shell::PowerShell, _) if is(shell, f, &["-ErrorAction", "-EA"]) => {
+                it.next()
+                    .filter(|e| is(shell, &e.text, &["SilentlyContinue", "Stop"]))?;
             }
             (Shell::PowerShell, false) if is(shell, f, &["-Name", "-File", "-Directory"]) => {}
             _ => return None,
@@ -346,6 +385,28 @@ fn filter(words: &[Word], shell: Shell) -> Option<()> {
     }
     let name = first.text.as_str();
     let texts: Vec<&str> = args.iter().map(|w| w.text.as_str()).collect();
+    if first.list {
+        return None;
+    }
+    if shell == Shell::PowerShell
+        && is(shell, name, &["Select-Object", "select"])
+        && let [w] = args
+        && !w.quoted
+        && !w.text.starts_with('-')
+    {
+        const SHOWN: &[&str] = &[
+            "Name",
+            "FullName",
+            "Length",
+            "LastWriteTime",
+            "Mode",
+            "Extension",
+        ];
+        return items(w)?.iter().all(|n| is(shell, n, SHOWN)).then_some(());
+    }
+    if args.iter().any(|w| w.list) {
+        return None;
+    }
     let (flags, counts, loose): (&[&str], &[&str], usize) = match shell {
         Shell::PowerShell => match name.to_ascii_lowercase().as_str() {
             "select-object" | "select" => (&["-Unique"], &["-First", "-Last", "-Skip"], 0),

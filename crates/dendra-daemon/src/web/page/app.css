@@ -959,6 +959,7 @@ ul.cond.proposed li + li::before { left: 14px; }
 .finish .fin-f { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 200px; }
 .finish .fin-f label { font-size: 12px; color: var(--label2); }
 .finish button.primary { display: inline-flex; align-items: center; gap: 6px; }
+.undone:not([hidden]) ~ .finish button.primary { background: var(--btn-bg); color: var(--label); box-shadow: var(--btn-sh); }
 .finish .msg:empty { display: none; }
 .finish .fin-cond { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.5; }
 .finish .fin-files li { overflow-wrap: anywhere; font-family: var(--mono, monospace); font-size: 12px; }

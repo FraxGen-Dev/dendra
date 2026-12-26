@@ -148,7 +148,7 @@ const Split = (() => {
 
   const redraw = number => { if (currentCard === number) return showCard(number); };
 
-  async function run(c, plan) {
+  async function run(c, plan, told) {
     if (busy != null || sendingNode != null) return views.get(c.number);
     busy = c.number;
     let node = null, live = null, failed = null;
@@ -164,7 +164,7 @@ const Split = (() => {
     try {
       const r = await check(await fetch('/api/split/run', {
         method: 'POST', credentials: 'same-origin', headers: headers(true),
-        body: JSON.stringify({ number: c.number, plan }),
+        body: JSON.stringify({ number: c.number, plan, told }),
       }));
       await readEvents(r.body, (name, data) => {
         if (name === 'stage') {
@@ -221,12 +221,12 @@ const Split = (() => {
     return v;
   }
 
-  async function takes(number) {
+  async function takes(number, text) {
     const c = cards.find(x => x.number === number);
     const v = c && await load(number);
     if (!c || !v || v.quick || !askable(c, v)) return false;
     await showCard(number);
-    const made = await run(c, true);
+    const made = await run(c, true, text);
     if (!made || made.status === 'solo') {
       await loadCards();
       return false;

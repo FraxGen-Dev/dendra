@@ -489,6 +489,16 @@ fn preview(name: &str, input: &Value) -> (Vec<Line>, usize) {
     (out, total.saturating_sub(PREVIEW_MAX))
 }
 
+pub fn tool_word(name: &str) -> &'static str {
+    match name {
+        "Bash" | "PowerShell" => t!("명령 실행"),
+        "Edit" | "MultiEdit" | "NotebookEdit" | "Write" => t!("파일 고치기"),
+        "Read" | "Glob" | "Grep" => t!("파일 읽기"),
+        "WebFetch" | "WebSearch" => t!("인터넷 찾아보기"),
+        _ => t!("다른 도구 쓰기"),
+    }
+}
+
 pub fn asked(
     request_id: &str,
     tool_use_id: Option<&str>,

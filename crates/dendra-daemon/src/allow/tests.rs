@@ -882,6 +882,18 @@ fn 앞으로_묻지_않기를_누른_명령만_다시_묻지_않는다() {
         go("npm test; npm run x", Some("가게"), false, false).0,
         Some(false)
     );
+    e.s.test_left(e.node);
+    let (asked, answer) = go("npm test", Some("가게"), true, true);
+    assert!(asked.is_none() && allowed(&answer), "{asked:?}");
+    for (command, service) in [
+        ("npm test -u", Some("가게")),
+        ("npm test", Some("다른")),
+        ("npm test", None),
+    ] {
+        let (asked, answer) = go(command, service, true, true);
+        assert!(asked.is_none() && !allowed(&answer), "{command}");
+    }
+    e.s.test_running(e.node, false);
     let saved = crate::always::list(&e.s.store()).unwrap();
     assert_eq!(saved.len(), 1, "{saved:?}");
     assert!(

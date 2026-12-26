@@ -890,5 +890,9 @@
   "사람 목록에서 표를 찾지 못해 저장하지 않았습니다.": "Not saved: no table was found in the people list.",
   "하는 일을 고침: {name}": "Changed what {name} works on",
   "이 데몬은 하는 일을 저장하지 못합니다.": "This daemon can't save your work.",
-  "연결한 지식 저장소가 없습니다.": "No knowledge repository is connected."
+  "연결한 지식 저장소가 없습니다.": "No knowledge repository is connected.",
+  "파일 고치기": "Edit files",
+  "파일 읽기": "Read files",
+  "인터넷 찾아보기": "Browse the web",
+  "다른 도구 쓰기": "Use other tools"
 }
