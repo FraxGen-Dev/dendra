@@ -1585,8 +1585,9 @@ fn low_작업_폴더의_남은_파일도_커밋한다() {
     let wt = paths::final_path(&w.path).unwrap();
     let id = crate::isolate::record_id(&wt, &repo).unwrap();
     crate::isolate::remember(&wt, crate::isolate::git_dirs(&repo, &id, &wt).unwrap());
+    static GATE: crate::isolate::LowGate = crate::isolate::LowGate::new();
     assert_eq!(
-        crate::isolate::revoke_shared(&repo),
+        crate::isolate::revoke_shared_in(&GATE, &repo),
         crate::isolate::Revoke::Nothing
     );
     let plan = crate::isolate::plan(&data, None, &w.path, &t.0.join("projects")).unwrap();

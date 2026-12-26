@@ -1,7 +1,9 @@
+mod carry;
 pub mod company;
 pub mod compose;
 pub mod done;
 pub mod facts;
+pub mod finish_hook;
 pub mod index;
 #[cfg(test)]
 mod index_tests;
@@ -15,7 +17,7 @@ pub mod rules_note;
 pub mod scan;
 mod shipped;
 pub mod shorter;
-mod slim;
+pub mod slim;
 pub mod store;
 pub mod suspect;
 #[cfg(test)]

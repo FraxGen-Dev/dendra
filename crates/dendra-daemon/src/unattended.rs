@@ -386,6 +386,10 @@ pub(crate) fn spawn_job(sessions: &Arc<Sessions>, job: Job) {
 
 pub fn run_job(sessions: &Sessions, mut job: Job) {
     let r = sessions.send_job(job.node_id, &job.message, &job.options, &job.by);
+    let seat = job
+        .slot
+        .as_ref()
+        .map_or(job.node_id, crate::session::Slot::node_id);
     let freed = job.slot.take().is_some_and(crate::session::Slot::release);
     let r = match r {
         Ok(rep) => Ok(rep),
@@ -406,6 +410,11 @@ pub fn run_job(sessions: &Sessions, mut job: Job) {
     }
     if crate::curator::owns(sessions, job.node_id) {
         crate::curator::after_run(sessions, &r, &job.by);
+    } else if crate::curator::linked::owns(&job.by) {
+        crate::curator::after_links(sessions, job.node_id, &r, &job.by);
+    }
+    if crate::curator::fill::owns(&job.by) {
+        crate::curator::fill::after(sessions, job.node_id, &r, &job.by);
     }
     let (outcome, ledger) = match &r {
         Ok(rep) => (
@@ -477,7 +486,7 @@ pub fn run_job(sessions: &Sessions, mut job: Job) {
         );
     }
     if freed {
-        crate::delegate::after_release(sessions, job.node_id);
+        crate::delegate::after_release(sessions, seat);
     }
 }
 

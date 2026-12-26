@@ -901,6 +901,142 @@ fn holds(text: &str, word: &str) -> bool {
     })
 }
 
+pub fn left_behind(c: &Change, was: &str, now: &str, today: &str) -> bool {
+    let (olds, _) = value_delta(&c.old, &c.new);
+    let kept = values(&c.new);
+    let new_colors = colors(&c.new);
+    let named = pair(&c.old)
+        .zip(pair(&c.new))
+        .filter(|((a, _), (b, _))| {
+            c.path == "company/facts.md" && olds.is_empty() && squeeze(a) == squeeze(b)
+        })
+        .map(|((_, o), _)| o.to_string())
+        .filter(|o| o.chars().count() >= 2);
+    let word = named.or_else(|| old_word(c)).filter(|w| !holds(&c.new, w));
+    let stays = |count: &dyn Fn(&str) -> usize| count(was) >= 2 && count(now) >= 1;
+    let left = olds
+        .iter()
+        .filter(|o| !kept.iter().any(|k| k.same(o)))
+        .any(|o| stays(&|s| values(s).iter().filter(|v| v.same(o)).count()))
+        || colors(&c.old)
+            .difference(&new_colors)
+            .any(|h| stays(&|s| s.to_lowercase().matches(&format!("#{h}")).count()))
+        || word.is_some_and(|w| {
+            let w = w.to_lowercase();
+            stays(&|s| s.to_lowercase().matches(&w).count())
+        });
+    left && !(starts_later(&c.new, today) && squeeze(&without_later(now, &c.new)) == squeeze(was))
+}
+
+fn without_later(text: &str, new: &str) -> String {
+    let value = pair(new).map_or(new, |(_, v)| v);
+    let value = value.split_once("부터").map_or(value, |(_, v)| v);
+    let (nums, word) = (values(value), squeeze(value));
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(a) = rest.find('(') {
+        let Some(b) = rest[a..].find(')').map(|b| a + b) else {
+            break;
+        };
+        let inside = &rest[a + 1..b];
+        let says_new = if nums.is_empty() {
+            !word.is_empty() && squeeze(inside).contains(&word)
+        } else {
+            let here = values(inside);
+            nums.iter().all(|n| here.iter().any(|v| v.same(n)))
+        };
+        out.push_str(&rest[..a]);
+        if !(start_of(inside).is_some() && says_new) {
+            out.push_str(&rest[a..=b]);
+        }
+        rest = &rest[b + 1..];
+    }
+    out + rest
+}
+
+fn start_of(s: &str) -> Option<String> {
+    let low = s.to_lowercase();
+    if let Some((head, _)) = low.split_once("부터") {
+        return Some(head.to_string());
+    }
+    ["starting ", "from "]
+        .iter()
+        .find_map(|w| low.split_once(w).map(|(_, t)| t.to_string()))
+}
+
+fn starts_later(s: &str, today: &str) -> bool {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let Some(when) = start_of(s) else {
+        return false;
+    };
+    let mut t = today.split('-').map(|x| x.parse::<i64>().ok());
+    let (Some(Some(y)), Some(Some(m)), Some(Some(d))) = (t.next(), t.next(), t.next()) else {
+        return false;
+    };
+    if past(&when)
+        || ["지난", "작년", "어제", "last "]
+            .iter()
+            .any(|w| when.contains(w))
+    {
+        return false;
+    }
+    if [
+        "다음 달",
+        "다음달",
+        "다음 주",
+        "다음주",
+        "내년",
+        "내일",
+        "모레",
+        "next ",
+        "tomorrow",
+    ]
+    .iter()
+    .any(|w| when.contains(w))
+    {
+        return true;
+    }
+    let found = values(&when);
+    let of = |unit: &str| {
+        found
+            .iter()
+            .find(|v| v.unit == unit)
+            .and_then(|v| v.number.parse::<i64>().ok())
+    };
+    let first = when.split_whitespace().next().unwrap_or_default();
+    let month = of("월").or_else(|| {
+        MONTHS
+            .iter()
+            .position(|n| *n == first.trim_matches(|c: char| !c.is_alphabetic()))
+            .map(|k| k as i64 + 1)
+    });
+    let year = of("년").or_else(|| {
+        when.split(|c: char| !c.is_ascii_digit())
+            .find(|w| w.len() == 4)
+            .and_then(|w| w.parse().ok())
+    });
+    match (year, month) {
+        (Some(yy), Some(mm)) if (yy, mm) == (y, m) => of("일").is_some_and(|dd| dd > d),
+        (Some(yy), Some(mm)) => (yy, mm) > (y, m),
+        (Some(yy), None) => yy > y,
+        (None, Some(mm)) => (1..=6).contains(&(mm - m).rem_euclid(12)),
+        (None, None) => false,
+    }
+}
+
 fn pair(s: &str) -> Option<(&str, &str)> {
     let (n, v) = s.split_once([':', '：'])?;
     (!n.trim().is_empty() && !v.trim().is_empty()).then(|| (n.trim(), v.trim()))

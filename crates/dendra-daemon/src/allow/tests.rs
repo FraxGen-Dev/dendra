@@ -1078,3 +1078,101 @@ fn 바로가기로_부른_작업_폴더도_안으로_본다() {
     std::fs::remove_dir(e.work.join("샛길")).unwrap();
     std::fs::remove_dir(&door).unwrap();
 }
+
+#[test]
+fn 회사_폴더_맨_위의_새_파일은_자리를_알리고_거절한다() {
+    use crate::allow::{Auto, top_write};
+    use dendra_core::lang::Lang;
+    let e = env("맨 위");
+    std::fs::write(e.knowledge.join("메일 서명.md"), "옛것\n").unwrap();
+    let at = |tool: &str, path: &str, cwd: &Path| {
+        let key = if tool == "NotebookEdit" {
+            "notebook_path"
+        } else {
+            "file_path"
+        };
+        top_write(&e.s, tool, &json!({ key: path }), cwd, Lang::Ko)
+    };
+    let top = |name: &str| e.knowledge.join(name).to_str().unwrap().to_string();
+    for (tool, path) in [
+        ("Write", top("채용 글.md")),
+        ("Write", "안내문.html".to_string()),
+        (
+            "Edit",
+            format!("{}/./새 글.txt", top("").replace('\\', "/")),
+        ),
+        ("NotebookEdit", top("셈.ipynb")),
+    ] {
+        let Auto::Refuse(why) = at(tool, &path, &e.knowledge) else {
+            panic!("{tool} {path}")
+        };
+        let name = path.rsplit(['/', '\\']).next().unwrap();
+        assert!(why.contains(&format!("`drafts/{name}`")), "{why}");
+        assert!(!e.knowledge.join(name).exists());
+    }
+    for path in [top("메일 서명.md"), top("README.md")] {
+        assert_eq!(at("Edit", &path, &e.knowledge), Auto::Allow, "{path}");
+    }
+    for (tool, path) in [
+        ("Write", top(&native(r"drafts\채용 글.md"))),
+        ("Write", top(".env")),
+        ("Write", top(&native(r"..\밖.md"))),
+        ("Write", r"\\192.0.2.1\공유\글.md".to_string()),
+        ("Read", top("채용 글.md")),
+        ("Bash", top("채용 글.md")),
+    ] {
+        assert_eq!(at(tool, &path, &e.knowledge), Auto::Ask, "{tool} {path}");
+    }
+    let new = e.work.join("새 파일.md");
+    assert_eq!(at("Write", new.to_str().unwrap(), &e.work), Auto::Ask);
+    let session = e.knowledge.join("company").join("session");
+    std::fs::create_dir_all(&session).unwrap();
+    std::fs::write(
+        session.join("claude-settings.json"),
+        r#"{"permissions": {"ask": ["Edit"]}}"#,
+    )
+    .unwrap();
+    git(&e.knowledge, &["add", "company/session"]);
+    git(&e.knowledge, &["commit", "-q", "-m", "쓰기는 묻는다"]);
+    assert_eq!(at("Edit", &top("README.md"), &e.knowledge), Auto::Ask);
+    assert!(matches!(
+        at("Write", &top("채용 글.md"), &e.knowledge),
+        Auto::Refuse(_)
+    ));
+}
+
+#[test]
+fn 맨_위_거절은_사람에게_묻지_않는다() {
+    let e = env("맨 위 턴");
+    let ask = |name: &str| {
+        e.state.answers.lock().unwrap().clear();
+        let control: Arc<dyn Control> = Arc::new(Ctl(Arc::clone(&e.state)));
+        let asked = Mutex::new(false);
+        let path = e.knowledge.join(name);
+        e.s.ask_person(
+            e.node,
+            &control,
+            PermissionAsk {
+                request_id: "req-1".into(),
+                tool: "Write".into(),
+                input: json!({"file_path": path.to_str().unwrap(), "content": "글"}),
+                tool_use_id: None,
+                description: None,
+            },
+            true,
+            (&e.knowledge, None, &[]),
+            &|_| *asked.lock().unwrap() = true,
+        );
+        assert!(!asked.into_inner().unwrap(), "{name}");
+        e.state.answers.lock().unwrap()[0].clone()
+    };
+    let PermissionAnswer::Deny { message } = ask("채용 글.md") else {
+        panic!()
+    };
+    assert!(message.contains("`drafts/채용 글.md`"), "{message}");
+    assert!(matches!(ask("README.md"), PermissionAnswer::Allow { .. }));
+    let log = e.log();
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[0]["by"], "Dendra");
+    assert_eq!(log[0]["answer"], "거절");
+}

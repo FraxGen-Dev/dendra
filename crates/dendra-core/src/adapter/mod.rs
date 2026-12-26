@@ -52,6 +52,10 @@ pub struct TurnOptions {
     pub max_budget_cents: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub new_conversation: bool,
+    #[serde(skip)]
+    pub data_only: Option<String>,
+    #[serde(skip)]
+    pub bare: Option<String>,
 }
 
 impl TurnOptions {

@@ -149,7 +149,6 @@ pub fn handle(
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "dendra", "version": dendra_daemon::VERSION},
-                    "instructions": instructions(),
                 }),
             )
         }
@@ -208,25 +207,18 @@ pub fn handle(
     })
 }
 
-fn instructions() -> &'static str {
-    t!("Dendra 카드 기록과 질문함을 셸 없이 쓰는 도구다.")
-}
-
 pub fn tool() -> Value {
     json!({
         "name": TOOL,
         "description": t!("Dendra 명령(dndr)을 셸 없이 부른다. args에 dndr 뒤의 인자를 하나씩 넣는다(빈칸이 든 글도 하나로). \
-                        예: [\"card\",\"show\",\"3\"], [\"card\",\"check\",\"3\",\"1\"], [\"card\",\"move\",\"3\",\"검토\"], \
-                        [\"card\",\"note\",\"3\",\"검토 결과: …\"], [\"session\",\"send\",\"12\",\"--\",\"메시지\"], \
-                        [\"ask\",\"list\"]. 받는 묶음: find, card, session, ask, curator, log, role, report, node, table, shot, help. \
-                        무엇을 받을지는 Dendra 데몬이 셸의 dndr과 똑같이 가린다(거절되면 까닭이 돌아온다)."),
+                        예: [\"card\",\"show\",\"3\"], [\"card\",\"note\",\"3\",\"검토 결과: …\"]. \
+                        묶음: find, card, session, ask, curator, log, role, report, node, table, shot, help(쓰는 법)."),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "args": {
                     "type": "array",
-                    "items": {"type": "string"},
-                    "description": t!("dndr 뒤의 인자. 예: [\"card\", \"check\", \"3\", \"1\"]")
+                    "items": {"type": "string"}
                 }
             },
             "required": ["args"],

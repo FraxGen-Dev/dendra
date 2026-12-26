@@ -810,18 +810,11 @@ pub fn commit_left(
     let name = format!("user.name={}", crate::board::git_name(author));
     let mut add = vec!["add".to_string(), "--".into()];
     add.extend(lit.iter().cloned());
-    let mut commit: Vec<String> = [
-        "-c",
-        name.as_str(),
-        "commit",
-        "--quiet",
-        "-m",
-        message,
-        "--",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
+    let mut commit: Vec<String> = vec!["-c".into(), name];
+    if look(worktree, &["config", "user.email"]).map_or(true, |e| e.trim().is_empty()) {
+        commit.extend(["-c".into(), "user.email=dendra@localhost".into()]);
+    }
+    commit.extend(["commit", "--quiet", "-m", message, "--"].map(String::from));
     commit.extend(lit);
     let low =
         cfg!(windows) && crate::isolate::label(worktree) != Some(crate::isolate::Level::Medium);

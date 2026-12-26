@@ -17,6 +17,9 @@ mod install;
 mod limits;
 mod look;
 mod personal;
+#[cfg(all(test, windows))]
+#[path = "../../dendra-core/src/plain_token.rs"]
+mod plain_token;
 mod ready;
 mod report;
 mod results;

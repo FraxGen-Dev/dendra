@@ -1163,3 +1163,132 @@ fn 물려받은_말은_함께_바꾸고_다르게_정한_줄은_두고_알린다
         i.links
     );
 }
+
+#[test]
+fn 이어진_줄은_빈_대화로_묻고_폴폴의_자리를_잡아_둔다() {
+    let e = env("이어진 빈 대화");
+    seed_goal(&e);
+    answer(
+        &e,
+        r#"{"lines":[{"n":1,"verdict":"change","text":"D1 38%, D7 16%를 넘긴다"}]}"#,
+    );
+    edit_fact(&e, "블록 밀기 D7 목표: 14%", "16%");
+    let v = settled(&e);
+    assert!(!keys(links_of(&v), &["model"]).is_empty(), "{v:#?}");
+    let opts = e.seen.options.lock().unwrap().pop().unwrap();
+    assert!(opts.data_only.is_some() && opts.tools.as_deref() == Some(""));
+    let p = e.seen.profiles.lock().unwrap().pop().unwrap();
+    assert!(p.append_prompt_file.is_none() && p.mcp_config_file.is_none() && p.no_project);
+
+    let pol = node_id(&e.s).unwrap();
+    let nodes = e.s.store().list_nodes().unwrap();
+    let asked: Vec<_> = nodes
+        .iter()
+        .filter(|n| {
+            let k = crate::split::quiet_key(n.id);
+            e.s.store().setting(&k).unwrap().as_deref() == Some(linked::QUIET)
+        })
+        .collect();
+    assert_eq!(asked.len(), 1, "{nodes:#?}");
+    assert!(asked[0].id != pol && asked[0].status.as_deref() == Some("archived"));
+    let (rows, _) = e.s.store().ledger_list(Some(asked[0].id), None).unwrap();
+    assert_eq!(rows.len(), 1);
+    let full = e.s.store().ledger_entry(rows[0].id).unwrap().unwrap();
+    assert!(!format!("{full:?}").contains("D7"), "{full:?}");
+
+    let opens = e.seen.opens.load(Ordering::SeqCst);
+    let by = RunBy::person();
+    let seat = e.s.hold(pol, &by).unwrap();
+    edit_fact(&e, "블록 밀기 D7 목표: 16%", "18%");
+    assert_eq!(e.seen.opens.load(Ordering::SeqCst), opens);
+    assert!(!e.s.store().list_nodes().unwrap().iter().any(|n| {
+        n.id != pol && n.kind == "request" && n.status.as_deref() != Some("archived")
+    }));
+    drop(seat);
+    assert!(e.s.running_nodes().is_empty());
+}
+
+#[test]
+fn 클로드가_없는_회사는_빈_대화를_만들지_않는다() {
+    use dendra_core::agent::Absent;
+    let e = env_with("이어진 코덱스", |s| {
+        s.with_codex(
+            Box::new(dendra_core::adapter::codex::CodexAdapter::default()),
+            Box::new(|| [Some(Absent::NotInstalled), None]),
+        )
+    });
+    seed_goal(&e);
+    edit_fact(&e, "블록 밀기 D7 목표: 14%", "16%");
+    let v = settled(&e);
+    assert!(!keys(links_of(&v), &["read"]).is_empty(), "{v:#?}");
+    let nodes = e.s.store().list_nodes().unwrap();
+    assert!(nodes.iter().all(|n| {
+        let k = crate::split::quiet_key(n.id);
+        e.s.store().setting(&k).unwrap().is_none()
+    }));
+}
+
+#[test]
+fn 한쪽만_고친_줄은_묻지_않기를_허락했어도_사람이_본다() {
+    const OPS: &str = "company/rules/ops.md";
+    const LINE: &str = "점검은 7일마다 하고 7일을 거르면 까닭을 적는다";
+    for (value, now, alone) in [
+        (
+            "10일",
+            "점검은 10일마다 하고 7일을 거르면 까닭을 적는다",
+            false,
+        ),
+        (
+            "10일",
+            "점검은 10일마다 하고 10일을 거르면 까닭을 적는다",
+            true,
+        ),
+        (
+            "다음 달부터 10일",
+            "점검은 7일(다음 달부터 10일)마다 하고 7일(다음 달부터 10일)을 거르면 까닭을 적는다",
+            true,
+        ),
+        (
+            "다음 달부터 10일",
+            "점검은 7일(다음 달부터 10일)마다 하고 10일을 거르면 까닭을 적는다",
+            false,
+        ),
+    ] {
+        let e = env("이어진 한쪽");
+        commit_file(&e, FACTS, "# 수첩\n\n- 점검 주기: 7일\n", "뼈대");
+        let rule = format!("---\nkind: rule\n---\n# 운영\n\n- {LINE}\n");
+        commit_file(&e, OPS, &rule, "뼈대");
+        op(
+            &e,
+            CuratorOp::Allow {
+                what: "이어진 곳 고치기".into(),
+                by: Some("홍길동".into()),
+            },
+        );
+        let offer = view(&e.s).unwrap();
+        if let Some(i) = offer.items.iter().find(|i| i.kind == "no_ask") {
+            op(
+                &e,
+                CuratorOp::Confirm {
+                    id: i.id,
+                    approve: true,
+                    replaces: None,
+                    confirm: Some(crate::web::approve::confirm_word().into()),
+                    by: Some("홍길동".into()),
+                },
+            );
+        }
+        let said = serde_json::json!({"lines": [{"n": 1, "verdict": "change", "text": now}]});
+        answer(&e, &said.to_string());
+        edit_fact(&e, "점검 주기: 7일", value);
+        let v = settled(&e);
+        let text = read(&e, OPS);
+        assert_eq!(text.contains(now), alone, "{now}\n{text}\n{:#?}", v.items);
+        assert_eq!(text.contains(LINE), !alone, "{now}\n{text}");
+        if !alone {
+            let i = links_of(&v);
+            let row = i.links.iter().find(|l| l.kind == "model").unwrap();
+            assert_eq!(row.new.as_deref(), Some(now));
+        }
+    }
+}

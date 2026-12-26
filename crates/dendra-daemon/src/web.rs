@@ -37,6 +37,7 @@ use dendra_core::proto::{Request, Response};
 use dendra_core::t;
 use serde::Deserialize;
 
+use crate::curator::fill::FillOp;
 use crate::ready;
 use crate::session::Progress;
 use gate::{Gate, Pass};
@@ -174,6 +175,10 @@ pub trait Source: Send + Sync + 'static {
         Err(t!("이 데몬은 하는 일을 저장하지 못합니다.").into())
     }
 
+    fn fill(&self, _op: FillOp) -> Result<serde_json::Value, String> {
+        Err(t!("이 데몬은 문서를 받지 않습니다.").into())
+    }
+
     fn lang_dir(&self) -> Option<PathBuf> {
         None
     }
@@ -263,6 +268,10 @@ impl Source for crate::session::Sessions {
 
     fn answer(&self, req: &Request) -> Response {
         crate::answer(req, self)
+    }
+
+    fn fill(&self, op: FillOp) -> Result<serde_json::Value, String> {
+        crate::curator::fill::handle(self, op)
     }
 
     fn send(
@@ -928,6 +937,7 @@ impl Server {
             "/api/setup" => return self.setup(req.query_value("fresh") == Some("1")),
             "/api/approvals" => return self.approvals(),
             MY_WORK_PATH => return self.my_work_reply(self.source.my_work()),
+            FILL_PATH => return self.fill_reply(FillOp::View),
             "/api/session/messages" => {
                 let Some(node) = req.query_value("node").and_then(|n| n.parse::<i64>().ok()) else {
                     return Resp::text(400, t!("노드 번호(node)가 숫자여야 합니다."));
@@ -1035,6 +1045,12 @@ impl Server {
                     Err(why) => return Resp::text(400, &why),
                 };
                 return self.my_work_reply(self.source.set_my_work(&b.work));
+            }
+            path if path.starts_with(FILL_PATH) => {
+                return match self.fill_op(path, &req.body) {
+                    Ok(op) => self.fill_reply(op),
+                    Err(why) => Resp::text(400, &why),
+                };
             }
             setup::RUN_PATH => return self.setup_run(&req.body),
             setup::IDENTITY_PATH => return self.setup_identity(&req.body),
@@ -1289,6 +1305,39 @@ impl Server {
         let v =
             v.unwrap_or_else(|message| serde_json::json!({ "type": "error", "message": message }));
         Resp::json(serde_json::to_vec(&v).unwrap_or_default())
+    }
+
+    fn fill_reply(&self, op: FillOp) -> Resp {
+        let v = self
+            .source
+            .fill(op)
+            .unwrap_or_else(|message| serde_json::json!({ "type": "error", "message": message }));
+        Resp::json(serde_json::to_vec(&v).unwrap_or_default())
+    }
+
+    fn fill_op(&self, path: &str, body: &[u8]) -> Result<FillOp, String> {
+        Ok(match &path[FILL_PATH.len()..] {
+            "/add" => {
+                let b: FillAddBody = parse(body)?;
+                FillOp::Add {
+                    name: b.name,
+                    data: b.data,
+                }
+            }
+            "/start" => parse::<EmptyBody>(body).map(|_| FillOp::Start)?,
+            "/stop" => parse::<EmptyBody>(body).map(|_| FillOp::Stop)?,
+            "/drop" => FillOp::Drop {
+                doc: parse::<FillDropBody>(body)?.doc,
+            },
+            "/put" => FillOp::Put {
+                picks: parse::<FillPutBody>(body)?.picks,
+                by: self.requester(),
+            },
+            "/discard" => FillOp::Discard {
+                ids: parse::<FillDiscardBody>(body)?.ids,
+            },
+            _ => return Err(t!("없는 주소입니다.").into()),
+        })
     }
 
     fn requester(&self) -> Option<String> {
@@ -1768,7 +1817,12 @@ fn body(r: &mut impl BufRead, req: &mut Req) -> Result<(), Resp> {
             t!("본문은 JSON(application/json)이어야 합니다."),
         ));
     }
-    req.body = http::read_body(r, req).map_err(|Bad(st, why)| Resp::text(st, why))?;
+    let max = if req.path == FILL_ADD_PATH {
+        FILL_BODY_MAX
+    } else {
+        http::MAX_BODY
+    };
+    req.body = http::read_body(r, req, max).map_err(|Bad(st, why)| Resp::text(st, why))?;
     Ok(())
 }
 
@@ -1816,6 +1870,10 @@ fn page(path: &str) -> Option<(&'static str, &'static str)> {
         "/curator.js" => (
             "text/javascript; charset=utf-8",
             include_str!("web/page/curator.js"),
+        ),
+        "/fill.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("web/page/fill.js"),
         ),
         "/orgmap.js" => (
             "text/javascript; charset=utf-8",
@@ -2498,6 +2556,35 @@ pub fn write_request(path: &str, body: &[u8]) -> Option<Result<Request, String>>
 }
 
 const MY_WORK_PATH: &str = "/api/my-work";
+
+pub const FILL_PATH: &str = "/api/curator/fill";
+const FILL_ADD_PATH: &str = "/api/curator/fill/add";
+const FILL_BODY_MAX: u64 = 7 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FillAddBody {
+    name: String,
+    data: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FillDropBody {
+    doc: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FillPutBody {
+    picks: Vec<crate::curator::fill::Pick>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FillDiscardBody {
+    ids: Vec<u32>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

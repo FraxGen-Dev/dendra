@@ -203,6 +203,26 @@ fn short(s: &str, n: usize) -> String {
     }
 }
 
+pub fn rule_lines(rules: &[Rule]) -> Vec<(String, String)> {
+    rules
+        .iter()
+        .flat_map(|r| {
+            body_lines(&r.body)
+                .into_iter()
+                .map(|l| (safe(l, ITEM_CHARS), r.path.clone()))
+        })
+        .collect()
+}
+
+pub fn written_rule(text: &str, line: &str) -> Option<String> {
+    let body = body_lines(text)
+        .into_iter()
+        .find(|l| safe(l, ITEM_CHARS) == line)?;
+    text.lines()
+        .find(|l| l.trim().ends_with(body))
+        .map(str::to_string)
+}
+
 pub fn build(l: Lang, files: &[(String, String)], rules: &[Rule]) -> Index {
     let mut items = Vec::new();
     let mut changes = String::new();
@@ -617,6 +637,12 @@ impl Index {
                 (Some(a), Some(b)) => a == b,
                 _ => true,
             }
+    }
+
+    pub fn usable(&self, scope: &Scope) -> Vec<usize> {
+        (0..self.items.len())
+            .filter(|i| self.open(*i, scope) && self.now(*i) == Some(*i))
+            .collect()
     }
 
     pub fn rank(&self, phrases: &[Query], scope: &Scope) -> Vec<usize> {

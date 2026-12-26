@@ -46,6 +46,14 @@ If a blue "protected your PC" window appears, press **More info**, then **Run an
 
 </details>
 
+## Start with the documents you have
+
+You don't start from a blank page. Open the **company notebook**, choose **Fill from your documents**, and add the guides, price lists and how-tos you already use. Dendra picks out the lines the company should know, each with the sentence it came from. Only what you choose goes in.
+
+- **Differences show up side by side.** If the company says 15 minutes and the document says 10, you see the old line next to the changed one and decide. When a value changes from next month, the present one is kept for use until then.
+- **Lines that look like passwords are left out.** The file you added isn't kept either.
+- It reads text, tables (csv), web pages and Word files, and shows the estimated cost before it starts. It needs Claude Code.
+
 ## How it looks in use
 
 Four scenes from a small team that makes a booking app.

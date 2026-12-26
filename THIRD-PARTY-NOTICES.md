@@ -1,6 +1,6 @@
 # Third-party notices
 
-Dendra (`dndr`, `dendra.exe`) is licensed under the MIT License (see `LICENSE`). Version 0.1.0 was released under the Apache License 2.0 and stays under it. The executables also contain the third-party software listed below. This file gives their licenses and copyright notices.
+Dendra (`dndr`, `dendra.exe`) is licensed under the MIT License (see `LICENSE`). The executables also contain the third-party software listed below. This file gives their licenses and copyright notices.
 
 Where a crate offers a choice of licenses (for example `MIT OR Apache-2.0`), this file takes the Apache License 2.0, or MIT when Apache-2.0 is not offered. This choice covers those crates only; it does not change Dendra's own MIT license. The full license texts are at the end of this file, once each.
 

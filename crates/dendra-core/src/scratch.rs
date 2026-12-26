@@ -46,6 +46,16 @@ impl Drop for Scratch {
     }
 }
 
+const ASCII_PREFIX: &str = "dendra-cc-";
+
+pub fn ascii() -> Scratch {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("{ASCII_PREFIX}{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    Scratch(dir)
+}
+
 pub fn unique(base: &Path, name: &str) -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
     assert!(!name.contains(['\\', '/']), "{name}");
@@ -86,7 +96,9 @@ fn sweep() {
         return;
     };
     for e in list.flatten() {
-        if !e.file_name().to_string_lossy().starts_with(PREFIX) {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with(PREFIX) && !name.starts_with(ASCII_PREFIX) {
             continue;
         }
         let Ok(meta) = e.metadata() else { continue };

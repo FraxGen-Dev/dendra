@@ -22,7 +22,11 @@ pub mod report;
 mod scratch;
 pub mod store;
 pub mod table;
+pub mod textfile;
 pub mod worktree;
+
+#[cfg(all(test, windows))]
+mod plain_token;
 
 #[cfg(test)]
 mod scratch_tests {

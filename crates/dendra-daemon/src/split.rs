@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::session::{RunBy, Sessions};
 
+mod known;
 pub(crate) mod marks;
 mod run;
 mod text;

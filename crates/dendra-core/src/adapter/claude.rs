@@ -672,6 +672,12 @@ pub fn build_args(open: &Open, opts: &TurnOptions) -> Vec<String> {
     if let Some(t) = &opts.tools {
         a.extend(["--tools".into(), t.clone()]);
     }
+    if opts.data_only.is_some() || opts.bare.is_some() {
+        a.push("--disable-slash-commands".into());
+    }
+    if opts.data_only.is_some() {
+        a.push("--no-session-persistence".into());
+    }
     if let Some(m) = &opts.permission_mode {
         a.extend(["--permission-mode".into(), m.clone()]);
     }
@@ -1607,6 +1613,48 @@ mod tests {
                 "Read"
             ]
         );
+    }
+
+    #[test]
+    fn 자료만_읽는_세션은_도구와_대화_저장이_없다() {
+        let a = build_args(
+            &Open::Start {
+                session_id: "S".into(),
+            },
+            &TurnOptions {
+                tools: Some(String::new()),
+                data_only: Some("문서 읽기".into()),
+                ..TurnOptions::default()
+            },
+        );
+        assert!(
+            a.windows(2).any(|w| w[0] == "--tools" && w[1].is_empty()),
+            "{a:?}"
+        );
+        for flag in ["--disable-slash-commands", "--no-session-persistence"] {
+            assert!(a.iter().any(|x| x == flag), "{a:?}");
+        }
+        assert!(
+            !a.iter()
+                .any(|x| x == "--allowedTools" || x == "--mcp-config")
+        );
+    }
+
+    #[test]
+    fn 빈_세션은_도구가_없고_대화는_남는다() {
+        let a = build_args(
+            &Open::Start {
+                session_id: "S".into(),
+            },
+            &TurnOptions {
+                tools: Some(String::new()),
+                bare: Some("고르기".into()),
+                ..TurnOptions::default()
+            },
+        );
+        assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1].is_empty()));
+        assert!(a.iter().any(|x| x == "--disable-slash-commands"), "{a:?}");
+        assert!(!a.iter().any(|x| x == "--no-session-persistence"), "{a:?}");
     }
 
     #[test]

@@ -332,6 +332,12 @@ mod windows {
     use std::io::Read;
     use std::process::Command;
 
+    fn cc_dir() -> Scratch {
+        let d = crate::scratch::ascii();
+        win::set_label(&d, Some(Level::Low)).unwrap();
+        d
+    }
+
     fn run_low(dir: &Path, script: &str, env: &[(&str, &Path)]) -> String {
         let file = dir.join("가짜 에이전트.cmd");
         std::fs::write(&file, script.replace('\n', "\r\n")).unwrap();
@@ -1752,6 +1758,7 @@ git branch -D dendra/057-side >nul 2>nul && echo W-DELBRANCH || echo F-DELBRANCH
                 .success();
             assert!(ok, "icacls {args:?}");
         };
+        let _plain = crate::plain_token::NoPrivileges::on();
         icacls(&["/deny", "*S-1-1-0:(RD)"]);
         set_mark(&p.service, None).unwrap();
         let e = problem(revoke_now(&p.service));
@@ -2121,6 +2128,13 @@ git branch -D dendra/057-side >nul 2>nul && echo W-DELBRANCH || echo F-DELBRANCH
         assert!(env("GIT_ATTR_SOURCE").is_some());
         let count = env("GIT_CONFIG_COUNT").unwrap();
         assert_eq!(count, PathBuf::from(LOW_TREE_CONFIG.len().to_string()));
+        let no_git = |env: &[(String, std::ffi::OsString)]| {
+            assert!(!env.iter().any(|(k, _)| k.starts_with("GIT_DIR")));
+            assert_eq!(
+                env.iter().filter(|(k, _)| k == NO_GIT_SNAPSHOT_ENV).count(),
+                1
+            );
+        };
         let dev = crate::law::NodeLaw::of(&p.repo, &["개발 담당".into()]).unwrap();
         let (low, _) = crate::personal::compose_full(
             &p.data,
@@ -2133,13 +2147,9 @@ git branch -D dendra/057-side >nul 2>nul && echo W-DELBRANCH || echo F-DELBRANCH
         )
         .unwrap();
         assert!(low.low);
-        assert!(
-            !low.env
-                .iter()
-                .any(|(k, _)| k == NO_GIT_SNAPSHOT_ENV || k == "GIT_DIR")
-        );
+        no_git(&low.env);
         let (out_prof, _) = compose(&p.service).unwrap();
-        assert!(!out_prof.env.iter().any(|(k, _)| k == NO_GIT_SNAPSHOT_ENV));
+        no_git(&out_prof.env);
 
         let dot = std::fs::read(p.wt.join(".git")).unwrap();
         let common = std::fs::read(g.admin.join("commondir")).unwrap();
@@ -2279,6 +2289,7 @@ del /f /q /a .git && mkdir .git && echo W-DIR || echo F-DIR
         let low_tmp = p.t.join("Low 임시 폴더");
         std::fs::create_dir_all(&low_tmp).unwrap();
         win::set_label(&low_tmp, Some(Level::Low)).unwrap();
+        let cc = cc_dir();
         let ps1 = p.t.join("정션 만들기.ps1");
         std::fs::write(&ps1, MOUNT_PS1.replace('\n', "\r\n")).unwrap();
         let out = run_low(
@@ -2289,6 +2300,7 @@ del /f /q /a .git && mkdir .git && echo W-DIR || echo F-DIR
                 ("ADMIN", &g.admin),
                 ("TARGET", &target),
                 ("EVIL", &evil),
+                ("CCTMP", &cc),
                 ("TEMP", &low_tmp),
                 ("TMP", &low_tmp),
             ],
@@ -2333,6 +2345,7 @@ del /f /q /a .git && mkdir .git && echo W-DIR || echo F-DIR
         g: GitDirs,
         gate: &'static WorktreeGate,
         low_tmp: PathBuf,
+        cc: Scratch,
     }
 
     impl Pinning {
@@ -2347,6 +2360,7 @@ del /f /q /a .git && mkdir .git && echo W-DIR || echo F-DIR
                 g: lp.git.unwrap(),
                 gate: Box::leak(Box::new(WorktreeGate::new())),
                 low_tmp,
+                cc: cc_dir(),
                 p,
             }
         }
@@ -2378,6 +2392,7 @@ del /f /q /a .git && mkdir .git && echo W-DIR || echo F-DIR
                     ("WT", &self.p.wt),
                     ("ADMIN", &self.g.admin),
                     ("LOWTMP", &self.low_tmp),
+                    ("CCTMP", &self.cc),
                     ("TEMP", &self.low_tmp),
                     ("TMP", &self.low_tmp),
                 ],
@@ -3174,6 +3189,7 @@ Set-Content -LiteralPath (Join-Path $T 'READY') -Value '' -Encoding ASCII
             g: lp.git.unwrap(),
             gate: Box::leak(Box::new(WorktreeGate::new())),
             low_tmp,
+            cc: cc_dir(),
             p,
         };
         assert_eq!(q.levels(), HELD);
@@ -3457,6 +3473,7 @@ Set-Content -LiteralPath $mine -Value 'gitdir: C:/nowhere/worktrees/x' -Encoding
     }
 
     const PIN_PS1: &str = r#"$ErrorActionPreference = 'Stop'
+$keep = $env:TEMP; $env:TEMP = $env:CCTMP; $env:TMP = $env:CCTMP
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices; using System.Text;
 public static class P077 {
@@ -3543,11 +3560,13 @@ public static class P077 {
   }
 }
 "@
+$env:TEMP = $keep; $env:TMP = $keep
 $W = $env:WT; $A = $env:ADMIN; $T = $env:LOWTMP
 function T($pName, $pDo) { $pErr = try { & $pDo } catch { $_.Exception.Message }; if ($pErr -eq 0) { "W-$pName" } else { "F-$pName $pErr" } }
 "#;
 
     const MOUNT_PS1: &str = r#"$ErrorActionPreference = 'Stop'
+$keep = $env:TEMP; $env:TEMP = $env:CCTMP; $env:TMP = $env:CCTMP
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices; using System.Text;
 public static class J076 {
@@ -3572,6 +3591,7 @@ public static class J076 {
   }
 }
 "@
+$env:TEMP = $keep; $env:TMP = $keep
 $a = $env:ADMIN; $t = $env:TARGET; $c = $env:EVIL
 New-Item -ItemType Directory -Force -Path $t | Out-Null
 Get-ChildItem -LiteralPath $a -Force | Copy-Item -Destination $t -Recurse -Force
@@ -3751,6 +3771,7 @@ mkdir objects refs
         let low_tmp = p.t.join("Low 임시 폴더");
         std::fs::create_dir_all(&low_tmp).unwrap();
         win::set_label(&low_tmp, Some(Level::Low)).unwrap();
+        let cc = cc_dir();
         let ps1 = p.t.join("손잡이 쥐기.ps1");
         std::fs::write(&ps1, HOLD_PS1.replace('\n', "\r\n")).unwrap();
         let mut low = start_low(
@@ -3761,6 +3782,7 @@ mkdir objects refs
                 ("PS1", &ps1),
                 ("D", &held),
                 ("SIG", &low_tmp),
+                ("CCTMP", &cc),
                 ("TEMP", &low_tmp),
                 ("TMP", &low_tmp),
             ],
@@ -3818,6 +3840,7 @@ mkdir objects refs
         let low_tmp = p.t.join("Low 임시 폴더");
         std::fs::create_dir_all(&low_tmp).unwrap();
         win::set_label(&low_tmp, Some(Level::Low)).unwrap();
+        let cc = cc_dir();
         let ps1 = p.t.join("물려주기 심기.ps1");
         std::fs::write(&ps1, PLANT_PS1.replace('\n', "\r\n")).unwrap();
         let plant = |sddl: &str, targets: &[&PathBuf]| {
@@ -3833,6 +3856,7 @@ mkdir objects refs
                     ("PS1", &ps1),
                     ("SDDL", Path::new(sddl)),
                     ("TARGETS", Path::new(&list)),
+                    ("CCTMP", &cc),
                     ("TEMP", &low_tmp),
                     ("TMP", &low_tmp),
                 ],
@@ -3910,6 +3934,7 @@ mkdir objects refs
     }
 
     const PLANT_PS1: &str = r#"$ErrorActionPreference = 'Stop'
+$keep = $env:TEMP; $env:TEMP = $env:CCTMP; $env:TMP = $env:CCTMP
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices;
 public static class C079Plant {
@@ -3919,6 +3944,7 @@ public static class C079Plant {
   [DllImport("advapi32.dll", SetLastError=true)] public static extern bool SetKernelObjectSecurity(IntPtr h, uint i, IntPtr sd);
 }
 "@
+$env:TEMP = $keep; $env:TMP = $keep
 $sd = [IntPtr]::Zero
 [void][C079Plant]::ConvertStringSecurityDescriptorToSecurityDescriptor($env:SDDL, 1, [ref]$sd, [IntPtr]::Zero)
 foreach ($d in $env:TARGETS.Split('|')) {
@@ -3931,6 +3957,7 @@ foreach ($d in $env:TARGETS.Split('|')) {
 "#;
 
     const HOLD_PS1: &str = r#"$ErrorActionPreference = 'Stop'
+$keep = $env:TEMP; $env:TEMP = $env:CCTMP; $env:TMP = $env:CCTMP
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices;
 public static class C067Hold {
@@ -3939,6 +3966,7 @@ public static class C067Hold {
   [DllImport("advapi32.dll", SetLastError=true)] public static extern bool SetKernelObjectSecurity(IntPtr h, uint i, IntPtr sd);
 }
 "@
+$env:TEMP = $keep; $env:TMP = $keep
 $d = $env:D
 New-Item -ItemType Directory -Path $d | Out-Null
 $h = [C067Hold]::CreateFile($d, 0xA0000, 7, [IntPtr]::Zero, 3, 0x02000000, [IntPtr]::Zero)
@@ -4213,6 +4241,15 @@ impl Drop for ModifyOnly {
 #[test]
 fn 수정_권한만_있는_폴더는_띄우기_전에_까닭과_할_일을_알린다() {
     let p = place("격리 수정 권한만");
+    {
+        let d = p.t.join("권한 맞춤");
+        std::fs::create_dir_all(&d).unwrap();
+        let _m = ModifyOnly::on(&d);
+        let said = low_rights_notice(&d, None);
+        let gave = set_low(&d);
+        assert_eq!(said.is_none(), gave.is_ok(), "{said:?} {gave:?}");
+    }
+    let _plain = crate::plain_token::NoPrivileges::on();
     assert_eq!(low_rights_notice(&p.data, Some(&p.service)), None);
     let ok = plan(&p.data, Some(&p.repo), &p.wt, &p.projects()).unwrap();
 

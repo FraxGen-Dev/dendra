@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use dendra_core::board::State;
 use dendra_core::lang::Lang;
-use dendra_core::paths::final_path;
+use dendra_core::paths::{self, final_path};
 use dendra_core::reading::{self, Scope};
 use dendra_core::t_in;
 
@@ -111,6 +111,44 @@ pub(crate) enum Auto {
     Allow,
     Refuse(String),
     Ask,
+}
+
+pub(crate) fn top_write(
+    sessions: &Sessions,
+    tool: &str,
+    input: &serde_json::Value,
+    cwd: &Path,
+    rl: Lang,
+) -> Auto {
+    let key = match tool {
+        "Write" | "Edit" | "MultiEdit" => "file_path",
+        "NotebookEdit" => "notebook_path",
+        _ => return Auto::Ask,
+    };
+    let found = || {
+        let repo = sessions.knowledge_repo().ok().flatten()?;
+        let top = final_path(&repo).ok()?;
+        if final_path(cwd).ok()? != top {
+            return None;
+        }
+        let given = Path::new(input.get(key)?.as_str()?);
+        let at = paths::on_this_pc(&top.join(given))?;
+        let name = at.file_name()?.to_str()?.to_string();
+        (at.parent() == Some(top.as_path()) && !name.starts_with('.')).then_some((repo, at, name))
+    };
+    let Some((repo, at, name)) = found() else {
+        return Auto::Ask;
+    };
+    match std::fs::symlink_metadata(&at) {
+        Ok(m) if m.is_file() && !reading::company_asks_writes(&repo) => Auto::Allow,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Auto::Refuse(t_in!(
+            rl,
+            "회사 폴더 맨 위에는 새 파일을 만들지 않습니다. 사람에게 묻지 말고 `drafts/{name}`에 쓰십시오. 사람이 맨 위라고 \
+             말했으면 다른 데 둔 까닭을 답에 한 줄로 적으십시오.",
+            name = name
+        )),
+        _ => Auto::Ask,
+    }
 }
 
 pub(crate) fn auto_read(

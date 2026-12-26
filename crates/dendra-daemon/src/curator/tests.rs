@@ -1,3 +1,5 @@
+mod fill;
+
 use super::*;
 use dendra_core::proto::curator::{FactFill, FactLine, FactPick};
 
@@ -23,6 +25,7 @@ use crate::transcript::Backup;
 struct Seen {
     opens: AtomicUsize,
     options: Mutex<Vec<TurnOptions>>,
+    profiles: Mutex<Vec<dendra_core::adapter::SessionProfile>>,
     sent: Mutex<Vec<String>>,
     keys: Mutex<Vec<&'static str>>,
     reply: Mutex<(String, String, bool)>,
@@ -48,6 +51,7 @@ impl Adapter for Agent {
     fn open(&self, req: &OpenRequest<'_>) -> Result<Opened, String> {
         self.0.opens.fetch_add(1, Ordering::SeqCst);
         self.0.options.lock().unwrap().push(req.options.clone());
+        self.0.profiles.lock().unwrap().push(req.profile.clone());
         let (text, outcome, is_error) = self.0.reply.lock().unwrap().clone();
         Ok(Opened {
             control: Arc::new(Ctl(Arc::clone(&self.0))),
@@ -175,6 +179,10 @@ fn skill(name: &str, body: &str) -> String {
 }
 
 fn env(name: &str) -> Env {
+    env_with(name, |s| s)
+}
+
+fn env_with(name: &str, more: impl FnOnce(Sessions) -> Sessions) -> Env {
     let n = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -222,7 +230,7 @@ fn env(name: &str) -> Env {
     .unwrap();
     let seen = Arc::new(Seen::default());
     *seen.reply.lock().unwrap() = (reply("[]", "정리할 것 없음"), "completed".into(), false);
-    let s = Arc::new(
+    let s = Arc::new(more(
         Sessions::new(
             Store::open(&data.join("dendra.db")).unwrap(),
             Box::new(Agent(Arc::clone(&seen))),
@@ -230,7 +238,7 @@ fn env(name: &str) -> Env {
         )
         .with_data(data.clone())
         .with_worktrees(data.join("worktrees")),
-    );
+    ));
     let (tx, rx) = std::sync::mpsc::channel::<Job>();
     s.set_queue(tx);
     let weak = Arc::downgrade(&s);

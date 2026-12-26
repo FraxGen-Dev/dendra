@@ -166,6 +166,7 @@ fn a_copied_decision_is_counted_as_used() {
             given: &[],
             said: &[],
             other: &other,
+            rules: &[],
         },
     );
     assert_eq!(items.len(), 1, "{items:?}");
@@ -523,4 +524,31 @@ fn lines_of_a_role_or_service_say_whose_they_are() {
         assert!(found.contains(l), "{l}: {found}");
     }
     assert!(!found.contains("역할 영업"), "{found}");
+}
+
+#[test]
+fn drafts_and_files_at_the_top_are_never_knowledge() {
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            ("company/facts.md", "- 배송비: 삼천 원\n"),
+            ("drafts/배송비 안내.md", "- 배송비: 초안값 오천 원\n"),
+            ("drafts/look/1/배송비.md", "- 배송비: 초안값 육천 원\n"),
+            ("배송비 메모.md", "- 배송비: 초안값 칠천 원\n"),
+        ]),
+        &[],
+    );
+    let found = x.find(Lang::Ko, &["배송비".to_string()]).join("\n");
+    assert!(
+        found.contains("삼천 원") && !found.contains("초안값"),
+        "{found}"
+    );
+    let mut job = Query::default();
+    job.add_message("배송비 얼마야?");
+    let at = x.pick(&job, &Scope::default(), 5000);
+    let text: String = at.iter().map(|i| x.items[*i].line() + "\n").collect();
+    assert!(
+        text.contains("삼천 원") && !text.contains("초안값"),
+        "{text}"
+    );
 }

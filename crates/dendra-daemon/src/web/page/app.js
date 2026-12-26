@@ -730,6 +730,7 @@ function renderHead() {
     bits = [];
   }
   if (typeof drawChatPick === 'function') drawChatPick();
+  if (document.body.classList.contains('v-book')) return;
   const h = $('page-title');
   h.textContent = head;
   h.title = head;
@@ -831,7 +832,15 @@ function renderToday(box) {
     next.length ? el('div', { class: 'todos' }, ...next) : null,
     el('h3', {}, t('이런 일을 맡겨 보세요')),
     el('div', { class: 'chips' }, nb, ...chips)].filter(Boolean));
+  if (!cards.length) box.append(fillLink());
   if (typeof Bots !== 'undefined') Bots.settle();
+}
+
+function fillLink() {
+  const b = el('button', { type: 'button', class: 'link fill-link' }, t('가지고 있는 문서가 있으면 올려서 회사 지식을 먼저 채우세요'));
+  b.addEventListener('click', () => window.Fill.open());
+  b.hidden = !!(window.Curator && window.Curator.staff());
+  return b;
 }
 
 let startingCard = null;
@@ -2036,12 +2045,14 @@ function looksUnfinished(a) {
 }
 
 const ANNOUNCE = /이제[^.]*(정리|답|보고|알려)|(정리|답|보고)(해\s?)?(합니다|하겠습니다|드립니다|드리겠습니다)\s*[.…]*$|(마쳤고|끝냈고|마쳤습니다\s*[.…]*$)|(?:\bI(?:['’]m| am)|^|[.,;]\s)\s*(?:now )?(?:writing|putting|pulling|summing|summari[sz]ing|preparing|compiling|wrapping)\b|\bI(?:['’]ll| will) (?:now\b|(?:write|put|sum|summari[sz]e|report)\b)/i;
+const TELLS = /(?:지금|이제|이어서|바로|곧)\s[^.]*(?:결과|답|알려)[^.]*(?:합니다|드립니다|있습니다|중입니다|하겠습니다|드리겠습니다|참입니다)$|드리려던 참입니다$/;
 function onlyAnnounced(a) {
   if (!a.tools || a.texts.some(x => Work.drafts(x).length || /```|<!--\s*(result|ask|no-role|done)/.test(x))) return false;
   if (a.texts.join('').length > 600) return false;
   const lines = Work.plainOf(a.texts[a.texts.length - 1] || '').split('\n').map(s => s.trim())
     .filter(s => s && !/복사하고 끝내기|Copy and finish|끝내시면 됩니다|finish it below this answer/i.test(s));
   const body = lines.join(' ');
+  if (body && body.length <= 200 && lines.length === 1 && !/[?？]/.test(body) && TELLS.test(body.replace(/[.…\s]+$/, '').split(/[.!]\s+/).pop())) return true;
   if (!body || body.length > 120 || lines.length > 2) return false;
   if (/[?？]|\d|[\w가-힣]\.[A-Za-z]{1,5}\b|[\\/`]|(알려|말씀해|붙여|보내|적어|골라|확인해)\s*주(세요|십시오)|\b(please|if|when|once|unless)\b/i.test(body)) return false;
   return ANNOUNCE.test(body);

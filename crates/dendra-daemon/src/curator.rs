@@ -1,6 +1,7 @@
 pub(crate) mod care;
 pub(crate) mod facts;
-mod linked;
+pub(crate) mod fill;
+pub(crate) mod linked;
 mod rules;
 mod said;
 mod shorter;
@@ -1501,6 +1502,40 @@ fn options(e: &Estimate, unattended: bool) -> TurnOptions {
     }
 }
 
+fn blank_session(
+    sessions: &Sessions,
+    repo: &Path,
+    name: String,
+    quiet: &str,
+) -> Result<(i64, TurnOptions), String> {
+    let cwd = dendra_core::paths::final_path(repo).map_err(|e| e.to_string())?;
+    let cwd = cwd
+        .to_str()
+        .ok_or(t!("지식 저장소 경로가 UTF-8이 아닙니다"))?;
+    let store = sessions.store();
+    let node = store.add_node(&NewNode {
+        parent_id: None,
+        kind: "request".into(),
+        title: name.clone(),
+    })?;
+    store.set_setting(&crate::split::quiet_key(node.id), quiet)?;
+    store.attach_session(
+        node.id,
+        "claude",
+        &dendra_core::adapter::new_session_id(),
+        cwd,
+    )?;
+    let options = TurnOptions {
+        model: Some(MODEL.into()),
+        tools: Some(String::new()),
+        permission_mode: Some("dontAsk".into()),
+        no_prompts: true,
+        data_only: Some(name),
+        ..TurnOptions::default()
+    };
+    Ok((node.id, options))
+}
+
 fn plan(
     sessions: &Sessions,
     repo: &Path,
@@ -2712,6 +2747,18 @@ fn judge_session(ctx: &Ctx<'_>, a: &Act) -> Verdict {
             None,
         ),
         other => Verdict::Refuse(t!("세션의 how를 모릅니다: {how}", how = one(other))),
+    }
+}
+
+pub(crate) fn after_links(
+    sessions: &Sessions,
+    node: i64,
+    r: &Result<TurnReport, String>,
+    by: &RunBy,
+) {
+    let _ = sessions.store().set_node_status(node, Some("archived"));
+    if let Err(e) = linked::answered(sessions, by, r) {
+        eprintln!("dndr daemon: {}", t!("폴폴 실행 뒤 처리 실패: {e}", e = e));
     }
 }
 
@@ -5818,6 +5865,9 @@ pub fn view(sessions: &Sessions) -> Result<View, String> {
     let places = rule_places(sessions);
     let names = names_of(repo.as_deref(), &items, &places);
     Ok(View {
+        staff: sessions
+            .data_dir()
+            .is_some_and(dendra_core::hosting::me::is_staff),
         health: repo
             .as_deref()
             .and_then(|r| care::health(sessions, r, &st.items)),

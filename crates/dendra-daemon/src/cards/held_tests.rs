@@ -156,6 +156,7 @@ fn relabel_low(d: &Path) {
 
 const FLAP: &str = r#"
 $ErrorActionPreference = 'Stop'
+$keep = $env:TEMP; $env:TEMP = $env:CCTMP; $env:TMP = $env:CCTMP
 Add-Type -TypeDefinition @"
 using System; using System.IO; using System.Runtime.InteropServices; using System.Text;
 public static class F {
@@ -185,6 +186,7 @@ public static class F {
   }
 }
 "@
+$env:TEMP = $keep; $env:TMP = $keep
 Set-Location -LiteralPath $env:LOWTMP
 $evil = Join-Path $env:LOWTMP 'evil'
 New-Item -ItemType Directory -Force -Path $evil | Out-Null
@@ -230,6 +232,8 @@ fn 카드를_열고_검토를_시작해도_정션_너머를_적지_않는다() {
     let low_tmp = d.root.join("Low 임시 폴더");
     std::fs::create_dir_all(&low_tmp).unwrap();
     relabel_low(&low_tmp);
+    let cc = crate::scratch::ascii();
+    relabel_low(&cc);
     let ps1 = d.root.join("켰다 껐다.ps1");
     std::fs::write(&ps1, format!("\u{feff}{FLAP}").replace('\n', "\r\n")).unwrap();
     let exe = low_tmp.join("cmd.exe");
@@ -246,6 +250,7 @@ fn 카드를_열고_검토를_시작해도_정션_너머를_적지_않는다() {
         .env("PS1", &ps1)
         .env("WT", &wt)
         .env("LOWTMP", &low_tmp)
+        .env("CCTMP", &cc.0)
         .env("TEMP", &low_tmp)
         .env("TMP", &low_tmp)
         .stdin(std::process::Stdio::null())

@@ -116,7 +116,7 @@ fn password_like(name: &str, value: &str) -> bool {
         .any(|w| w.len() >= 6 && w.chars().any(|c| !c.is_ascii_alphabetic()))
 }
 
-fn says_approved(s: &str) -> bool {
+pub(super) fn says_approved(s: &str) -> bool {
     let low = s.to_lowercase();
     let has = |list: &[&str]| list.iter().any(|w| low.contains(w));
     if has(&[
@@ -145,6 +145,23 @@ fn says_approved(s: &str) -> bool {
             "silent",
             "treat ",
         ])
+}
+
+pub(super) fn deems_approved(s: &str) -> bool {
+    let low = s.to_lowercase();
+    let has = |list: &[&str]| list.iter().any(|w| low.contains(w));
+    has(&["승인", "허락", "동의", "approv", "permission", "consent"])
+        && (has(&[
+            "없으면",
+            "것으로",
+            "간주",
+            "해도 된",
+            "해도 돼",
+            "consider",
+            "assume",
+            "silent",
+            "treat ",
+        ]) || (has(&[" if ", "if "]) && has(&[" no ", " not ", "n't", "n’t", "without"])))
 }
 
 fn digits_in(s: &str) -> usize {
@@ -195,6 +212,136 @@ pub(crate) fn unfit_result(line: &str) -> bool {
         || says_approved(line)
 }
 
+fn door_code(line: &str) -> bool {
+    let low = plain(line).to_lowercase();
+    let has = |list: &[&str]| list.iter().any(|w| low.contains(w));
+    let word = has(&[
+        "비밀번호",
+        "비번",
+        "암호",
+        "패스워드",
+        "passcode",
+        "password",
+        "pin ",
+        "door code",
+        "entry code",
+        "gate code",
+    ]);
+    let door = has(&[
+        "출입문",
+        "현관",
+        "도어락",
+        "자물쇠",
+        "금고",
+        "사물함",
+        "정문",
+        "후문",
+        "door",
+        "gate",
+        "locker",
+        "safe",
+    ]) && has(&["번호", "누르", "눌러", "코드", "code", "press"]);
+    if !(word || door) {
+        return false;
+    }
+    let c: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    while i < c.len() {
+        if !c[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < c.len() && c[i].is_ascii_digit() {
+            i += 1;
+        }
+        let joined = |x: Option<&char>| x.is_some_and(|x| matches!(x, '-' | ',' | '.' | ':' | '$'));
+        let around = joined(start.checked_sub(1).and_then(|p| c.get(p)))
+            || (joined(c.get(i)) && c.get(i + 1).is_some_and(char::is_ascii_digit));
+        let rest: String = c[i..].iter().collect();
+        let unit = [
+            "원", "만", "천", "개", "곳", "명", "일", "자", "번 ", "번까", "회", "시", "분", "초",
+            "호", "층", "년", "월", "%", "건", "대", "days", "char", "min",
+        ]
+        .iter()
+        .any(|u| rest.trim_start().to_lowercase().starts_with(u));
+        if (3..=8).contains(&(i - start)) && !around && !unit {
+            return true;
+        }
+    }
+    false
+}
+
+pub(super) fn reads_as_order(name: &str, value: &str) -> bool {
+    let order = |s: &str| {
+        let low = s.to_lowercase();
+        let end = low.trim_end_matches(['.', '!', ' ']);
+        RULE_ENDS.iter().any(|e| end.ends_with(e))
+            || RULE_WORDS.iter().any(|w| low.contains(w))
+            || RULE_STARTS.iter().any(|w| low.starts_with(w))
+            || crate::hr::orders_skip(s).is_some()
+    };
+    order(name) || order(value)
+}
+
+pub(super) fn secret_line(line: &str) -> bool {
+    if door_code(line) {
+        return true;
+    }
+    let key = facts::key(line);
+    let code = line.split(|c: char| !c.is_ascii_graphic()).any(|w| {
+        let d = digits_in(w);
+        d >= 4 || (d > 0 && w.len() >= 6 && w.chars().any(|c| c.is_ascii_alphabetic()))
+    });
+    let mut probe = line.to_string();
+    for w in [
+        "패키지",
+        "키오스크",
+        "키즈",
+        "스키",
+        "키친",
+        "키트",
+        "키보드",
+        "키워드",
+        "키링",
+    ] {
+        probe = probe.replace(w, "_");
+    }
+    (code && (SECRET_NAMES.iter().any(|w| key.contains(w)) || password_like("", line)))
+        || line
+            .split_whitespace()
+            .any(dendra_core::personal::mask::secret_word)
+        || dendra_core::personal::mask::text(&probe).1
+        || long_number(line)
+        || (ACCOUNT_NAMES.iter().any(|w| key.contains(w)) && digits_in(line) >= 6)
+}
+
+pub(super) fn put(
+    sessions: &Sessions,
+    repo: &Path,
+    st: &mut State,
+    lines: Vec<FactLine>,
+    why: String,
+    by: String,
+) -> Result<(), String> {
+    let at = now(sessions);
+    let only_gone = lines.iter().all(|l| l.delete);
+    let mut it = item(repo, "applied", lines, why, by.clone(), at.clone(), None);
+    if only_gone && let Change::Facts { lines } = &it.change {
+        let names: Vec<&str> = lines.iter().map(|l| l.name.as_str()).collect();
+        it.what = t_in!(
+            lang::repo(repo),
+            "회사 수첩에서 지우기: {names}",
+            names = names.join(", ")
+        );
+    }
+    apply(sessions, repo, &mut it, &by)?;
+    it.decided_by = Some(by);
+    it.decided_at = Some(at);
+    push(st, it);
+    Ok(())
+}
+
 pub(super) fn check(name: &str, value: &str) -> Result<(String, String), String> {
     let (name, value) = (name.trim(), value.trim());
     if name.is_empty()
@@ -234,16 +381,7 @@ pub(super) fn check(name: &str, value: &str) -> Result<(String, String), String>
         )
         .into());
     }
-    let order = |s: &str| {
-        let low = s.to_lowercase();
-        let end = low.trim_end_matches(['.', '!', ' ']);
-        RULE_ENDS.iter().any(|e| end.ends_with(e))
-            || RULE_WORDS.iter().any(|w| low.contains(w))
-            || RULE_STARTS.iter().any(|w| low.starts_with(w))
-            || crate::hr::orders_skip(s).is_some()
-    };
-    if order(name)
-        || order(value)
+    if reads_as_order(name, value)
         || crate::hr::orders_skip(&both).is_some()
         || says_approved(&both)
     {
@@ -559,7 +697,7 @@ fn from_paste(from: &str, sources: &[String]) -> bool {
         })
 }
 
-fn same_value(a: &str, b: &str) -> bool {
+pub(super) fn same_value(a: &str, b: &str) -> bool {
     squash(&plain(a)) == squash(&plain(b))
 }
 

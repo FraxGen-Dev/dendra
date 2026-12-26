@@ -40,6 +40,7 @@ pub struct Known<'a> {
     pub given: &'a [u32],
     pub said: &'a [String],
     pub other: &'a [(Kind, Fact, String)],
+    pub rules: &'a [(String, String)],
 }
 
 struct Flat {
@@ -641,17 +642,277 @@ fn bare_words<'a>(words: impl Iterator<Item = &'a str>) -> String {
         .collect()
 }
 
-fn quoted(seg: &str, name: &str) -> bool {
+fn pieces(name: &str) -> Vec<String> {
     let words: Vec<String> = pick::runs(&without_parens(name)).collect();
     if words.iter().map(|w| w.chars().count()).sum::<usize>() < QUOTE_NAME {
-        return false;
+        return Vec::new();
     }
     let name: Vec<char> = bare_words(words.iter().map(String::as_str))
         .chars()
         .collect();
     let need = (name.len() * 4).div_ceil(5).max(QUOTE_RUN);
-    name.windows(need)
-        .any(|w| seg.contains(&w.iter().collect::<String>()))
+    name.windows(need).map(|w| w.iter().collect()).collect()
+}
+
+fn quoted(seg: &str, name: &str) -> bool {
+    pieces(name).iter().any(|p| seg.contains(p.as_str()))
+}
+
+#[derive(Debug, PartialEq)]
+struct Value {
+    needle: String,
+    half: Option<&'static str>,
+}
+
+const WEEKDAYS: [&str; 7] = [
+    "월요일",
+    "화요일",
+    "수요일",
+    "목요일",
+    "금요일",
+    "토요일",
+    "일요일",
+];
+const HALVES: [&str; 2] = ["오전", "오후"];
+const UNITS: [&str; 24] = [
+    "개월", "시간", "%p", "px", "ms", "%", "일", "개", "시", "분", "초", "주", "년", "원", "명",
+    "건", "번", "곳", "자", "줄", "점", "판", "회", "배",
+];
+
+fn values(sentence: &str) -> Vec<Value> {
+    let h = flat(&without_dates(sentence));
+    let s = h.s.as_str();
+    let mut out: Vec<Value> = Vec::new();
+    let mut add = |needle: &str, half: Option<&'static str>| {
+        let v = Value {
+            needle: needle.to_string(),
+            half,
+        };
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    };
+    for day in WEEKDAYS {
+        if s.contains(day) {
+            add(day, None);
+        }
+    }
+    let b = s.as_bytes();
+    let digit = |i: usize| b.get(i).is_some_and(u8::is_ascii_digit);
+    let mut i = 0;
+    while i < b.len() {
+        if !digit(i) {
+            i += 1;
+            continue;
+        }
+        let from = i;
+        while digit(i) || (b.get(i) == Some(&b'.') && digit(i + 1)) {
+            i += 1;
+        }
+        let number = &s[from..i];
+        let before = &s[..from];
+        if (!h.brk[from] && before.ends_with(|c: char| c.is_ascii_alphabetic()))
+            || before.ends_with(['월', ':', '.'])
+        {
+            continue;
+        }
+        let half = HALVES.into_iter().find(|w| before.ends_with(w));
+        if b.get(i) == Some(&b':') && digit(i + 1) && digit(i + 2) {
+            add(&s[from..i + 3], half);
+            i += 3;
+            continue;
+        }
+        let unit = (i == b.len() || !h.brk[i])
+            .then(|| UNITS.into_iter().find(|u| s[i..].starts_with(u)))
+            .flatten();
+        let end = i + unit.map_or(0, str::len);
+        let digits = number.bytes().filter(u8::is_ascii_digit).count();
+        let decimal = number.contains('.');
+        let counts = match unit {
+            Some("%" | "%p") => number != "100",
+            Some("시") => half.is_some() || digits >= 2,
+            Some("년") => digits == 2,
+            Some(_) => digits >= 2 || decimal,
+            None => (digits >= 3 || decimal) && !(digits == 4 && number.starts_with("20")),
+        };
+        if counts {
+            add(&s[from..end], half.filter(|_| unit == Some("시")));
+        }
+        i = i.max(end);
+    }
+    out
+}
+
+fn has_value(h: &Flat, v: &Value) -> bool {
+    h.s.match_indices(&v.needle).any(|(at, m)| {
+        let end = at + m.len();
+        let before = &h.s[..at];
+        bordered(h, at, end)
+            && !(m.ends_with('일') && before.ends_with('월'))
+            && !HALVES
+                .iter()
+                .any(|w| v.half.is_some_and(|x| x != *w) && before.ends_with(w))
+            && !(m.ends_with('시')
+                && h.s[end..].starts_with(|c: char| c.is_ascii_digit() || c == '반'))
+    })
+}
+
+fn stem(word: &str) -> &str {
+    const LONG: [&str; 22] = [
+        "에서는",
+        "으로는",
+        "에게는",
+        "하여야",
+        "입니다",
+        "합니다",
+        "에서",
+        "에게",
+        "으로",
+        "까지",
+        "부터",
+        "마다",
+        "에는",
+        "이다",
+        "하고",
+        "하며",
+        "하지",
+        "하는",
+        "한다",
+        "하다",
+        "해야",
+        "해서",
+    ];
+    const SHORT: [&str; 14] = [
+        "은", "는", "이", "가", "을", "를", "에", "의", "로", "와", "과", "도", "만", "씩",
+    ];
+    if let Some(s) = LONG.iter().find_map(|j| word.strip_suffix(j))
+        && !s.is_empty()
+    {
+        return s;
+    }
+    SHORT
+        .iter()
+        .find_map(|j| word.strip_suffix(j))
+        .filter(|s| s.chars().count() >= 2)
+        .unwrap_or(word)
+}
+
+const RULE_DULL: [&str; 40] = [
+    "한다",
+    "낸다",
+    "단다",
+    "받는다",
+    "둔다",
+    "본다",
+    "쓴다",
+    "있다",
+    "없다",
+    "않는다",
+    "않고",
+    "안에",
+    "동안",
+    "이상",
+    "이하",
+    "이내",
+    "아래",
+    "넘게",
+    "넘는",
+    "먼저",
+    "반드시",
+    "무조건",
+    "모두",
+    "것은",
+    "하지",
+    "해야",
+    "때는",
+    "경우",
+    "위해",
+    "대한",
+    "그리고",
+    "또는",
+    "오전",
+    "오후",
+    "the",
+    "and",
+    "for",
+    "with",
+    "be",
+    "is",
+];
+
+fn rule_words(sentence: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in pick::runs(sentence) {
+        if w.bytes().any(|b| b.is_ascii_digit()) || WEEKDAYS.iter().any(|d| w.starts_with(d)) {
+            continue;
+        }
+        let s = stem(&w);
+        if RULE_DULL.contains(&w.as_str()) || RULE_DULL.contains(&s) || out.iter().any(|x| x == s) {
+            continue;
+        }
+        out.push(s.to_string());
+    }
+    out
+}
+
+fn worded(seg: &Seg, words: &[String]) -> bool {
+    let (mut hit, mut long) = (0, 0);
+    for w in words {
+        let one = w.chars().count() == 1;
+        if seg.words.iter().any(|x| {
+            if one {
+                x == w || stem(x) == w
+            } else {
+                x.starts_with(w.as_str())
+            }
+        }) {
+            hit += 1;
+            long += usize::from(!one);
+        }
+    }
+    long >= 1 && hit >= 2 && hit * 100 >= words.len() * RULE_SHARE
+}
+
+const RULE_SHARE: usize = 40;
+
+fn ruled(
+    rules: &[(String, String)],
+    whole: &Flat,
+    segs: &[Seg],
+    told: impl Fn(&Value) -> bool,
+    plain: &str,
+    heard: &str,
+) -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::new();
+    for (line, path) in rules {
+        let hit = done::sentences(line).any(|sentence| {
+            let found: Vec<Value> = values(sentence)
+                .into_iter()
+                .filter(|v| whole.s.contains(&v.needle) && !told(v))
+                .collect();
+            if found.is_empty() {
+                return false;
+            }
+            let words = rule_words(sentence);
+            segs.iter()
+                .any(|s| found.iter().any(|v| has_value(&s.flat, v)) && worded(s, &words))
+        });
+        let copied = || {
+            let pieces = pieces(line);
+            let has = |all: &str| pieces.iter().any(|p| all.contains(p.as_str()));
+            has(plain) && !has(heard)
+        };
+        if (hit || copied()) && !out.iter().any(|x| x.text == *line) {
+            out.push(Item {
+                kind: Kind::Rule,
+                text: line.clone(),
+                line: line.clone(),
+                card: None,
+                path: path.clone(),
+            });
+        }
+    }
+    out
 }
 
 pub fn used(answer: &str, k: &Known<'_>) -> Vec<Item> {
@@ -757,6 +1018,15 @@ pub fn used(answer: &str, k: &Known<'_>) -> Vec<Item> {
         }
     }
 
+    out.extend(ruled(
+        k.rules,
+        &whole,
+        &segs,
+        |v| said.iter().any(|s| has_value(s, v)),
+        &plain.join("\n"),
+        &heard.join("\n"),
+    ));
+
     let booked: Vec<Flat> = book.iter().map(|f| flat(&f.value)).collect();
     for f in k.finished {
         let listed = |h: &Flat| {
@@ -819,6 +1089,7 @@ mod tests {
                 said: &said,
                 given: &[],
                 other: &[],
+                rules: &[],
             },
         )
         .into_iter()
@@ -973,6 +1244,7 @@ mod tests {
                     said: &said,
                     given: &[],
                     other: &[],
+                    rules: &[],
                 },
             )
             .into_iter()
@@ -1023,6 +1295,7 @@ mod tests {
                 said: &[],
                 given: &[],
                 other: &[],
+                rules: &[],
             },
         );
         assert!(got.is_empty(), "{got:?}");
@@ -1122,6 +1395,7 @@ mod tests {
                     said: &[],
                     given: &[],
                     other: &[],
+                    rules: &[],
                 },
             )
             .into_iter()
@@ -1159,6 +1433,7 @@ mod tests {
                     said: &[],
                     given,
                     other: &[],
+                    rules: &[],
                 },
             )
             .len()
@@ -1174,5 +1449,234 @@ mod tests {
             assert_eq!(go(&[23], a), 0, "{a}");
         }
         assert!(may_name("같습니다(023, 확인)")(23, "다른 제목"));
+    }
+
+    #[test]
+    fn 값이_있는_규칙은_값과_낱말이_함께_있으면_센다() {
+        for (rule, answer) in [
+            (
+                "견적서는 보낸 날부터 30일 동안 유효하다.",
+                "| 유효기간 | 보낸 날부터 30일 |",
+            ),
+            (
+                "대금은 계약금 30%, 중간금 40%, 잔금 30%로 나눠 받는다.",
+                "| 대금 (VAT 포함) | 계약금 30% 2,178만원, 중간금 40% 2,904만원, 잔금 30% 2,178만원 |",
+            ),
+            (
+                "검수 기간은 납품한 날부터 영업일 10일이다.",
+                "| 검수 | 납품한 날부터 영업일 10일 |",
+            ),
+            (
+                "\"먼지 밀기\" 업데이트는 매주 목요일 오전 10시에 낸다. 금요일과 공휴일 전날에는 내지 않는다.",
+                "업데이트는 매주 목요일 오전 10시, 금요일과 공휴일 전날에는 내지 않음",
+            ),
+            ("새 레벨은 한 번에 20개씩 낸다.", "새 레벨은 한 번에 20개씩"),
+            (
+                "최대 고객 매출 비중이 30%를 넘으면 투자에 조건을 단다",
+                "최대 고객 비중 28%는 지금 기준(30% 넘으면 조건)에 걸리지 않습니다",
+            ),
+        ] {
+            assert_eq!(by_rule(rule, &[], answer), 1, "{rule} / {answer}");
+        }
+    }
+
+    #[test]
+    fn 값만_같거나_사람이_말한_값인_규칙은_세지_않는다() {
+        let top = "최대 고객 매출 비중이 30%를 넘으면 투자에 조건을 단다";
+        let ship = "업데이트는 매주 목요일 오전 10시에 낸다.";
+        let check = "검수 기간은 납품한 날부터 영업일 10일이다.";
+        for (rule, answer) in [
+            (top, "설문 응답자의 30%가 고객센터를 안다"),
+            (top, "최대 고객 비중은 130%가 아닙니다. 조건을 봅니다"),
+            (top, "30%입니다.\n최대 고객 비중과 조건"),
+            (ship, "업데이트는 매주 오후 10시에 점검합니다"),
+            (ship, "업데이트는 매주 10시 30분에 점검합니다"),
+            (check, "납품 검수 기간은 12월 10일부터입니다"),
+            (check, "검수 기간은 납품 뒤 10일차에 봅니다"),
+            (
+                "투자 거절 메일에는 까닭을 하나만 쓴다",
+                "거절 메일의 까닭은 하나입니다",
+            ),
+        ] {
+            assert_eq!(by_rule(rule, &[], answer), 0, "{rule} / {answer}");
+        }
+        let a = "최대 고객 비중이 30%를 넘으면 조건을 답니다";
+        assert_eq!(by_rule(top, &["30% 넘으면 조건이야?"], a), 0);
+        assert_eq!(by_rule(top, &["매출의 28%래"], a), 1);
+    }
+
+    #[test]
+    fn 규칙의_값() {
+        let got = |s: &str| -> Vec<String> { values(s).into_iter().map(|v| v.needle).collect() };
+        assert_eq!(got("배포는 화요일과 오전 10시에 한다"), ["화요일", "10시"]);
+        assert_eq!(
+            got("금요일 오후 4시까지, 16:00 전"),
+            ["금요일", "4시", "16:00"]
+        );
+        assert_eq!(
+            got("비율 99.5%, 창 20px, 값 1,500원"),
+            ["99.5%", "20px", "1500원"]
+        );
+        for none in [
+            "하자보수는 1년, 실사는 3주, 해시태그는 2개",
+            "D7과 v12를 2027년 1월 10일에 본다. 100% 환불",
+        ] {
+            assert!(got(none).is_empty(), "{none}: {:?}", got(none));
+        }
+    }
+
+    #[test]
+    fn 규칙이_오천_줄이어도_금방이다() {
+        let rules: Vec<(String, String)> = (0..5000)
+            .map(|i| {
+                let line = format!("품목{i} 납품 검수는 영업일 {}일 안에 한다.", 10 + i % 20);
+                (line, "company/rules/work.md".to_string())
+            })
+            .collect();
+        let answer: String = (0..60)
+            .map(|i| {
+                format!(
+                    "품목{i} 납품 검수는 영업일 {}일 안에 하면 됩니다.\n",
+                    10 + i % 20
+                )
+            })
+            .collect();
+        let at = std::time::Instant::now();
+        let got = used(
+            &answer,
+            &Known {
+                facts: "",
+                tried: "",
+                finished: &[],
+                said: &["안녕".to_string()],
+                given: &[],
+                other: &[],
+                rules: &rules,
+            },
+        );
+        let took = at.elapsed();
+        eprintln!("규칙 5,000줄: {took:?}");
+        let body: String = rules.iter().map(|(l, _)| format!("- {l}\n")).collect();
+        let file = crate::personal::company::Rule {
+            path: "company/rules/work.md".into(),
+            title: "t".into(),
+            required: false,
+            body,
+            when: None,
+        };
+        let at = std::time::Instant::now();
+        assert_eq!(crate::personal::index::rule_lines(&[file]).len(), 5000);
+        eprintln!("규칙 5,000줄 뽑기: {:?}", at.elapsed());
+        assert_eq!(got.len(), ITEMS_MAX);
+        assert!(took.as_millis() < 1500, "{took:?}");
+    }
+
+    fn by_rule(rule: &str, said: &[&str], answer: &str) -> usize {
+        let said: Vec<String> = said.iter().map(|s| s.to_string()).collect();
+        let rules = [(rule.to_string(), "company/rules/work.md".to_string())];
+        used(
+            answer,
+            &Known {
+                facts: "",
+                tried: "",
+                finished: &[],
+                said: &said,
+                given: &[],
+                other: &[],
+                rules: &rules,
+            },
+        )
+        .len()
+    }
+
+    #[test]
+    #[ignore = "지난 답의 사본이 있어야 한다"]
+    fn 지난_답에서_센_규칙() {
+        use crate::personal::rules_note::{self, Scope};
+        use crate::personal::{company, index, team};
+        use serde_json::{Value as Json, json};
+        let dir = std::path::PathBuf::from(std::env::var("DENDRA_W182").unwrap());
+        let half = std::env::var("DENDRA_W182_HALF").unwrap_or_else(|_| "dev".into());
+        let strings = |v: &Json| -> Vec<String> {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut out = Vec::new();
+        let (mut turns, mut slowest) = (0, std::time::Duration::ZERO);
+        for company in ["game", "invest", "solution"] {
+            let repo = dir.join("repo").join(company);
+            let text = std::fs::read_to_string(dir.join(format!("{company}.json"))).unwrap();
+            for t in serde_json::from_str::<Vec<Json>>(&text).unwrap() {
+                if (t["node"].as_i64().unwrap() % 2 == 1) != (half == "dev") {
+                    continue;
+                }
+                turns += 1;
+                let services = Scope::Cards(strings(&t["services"]));
+                let roles = strings(&t["roles"]);
+                let path = (!roles.iter().any(String::is_empty))
+                    .then(|| team::path_of(&repo, &roles))
+                    .flatten();
+                let scope = match path {
+                    Some(p) => Scope::Path(p, Box::new(services)),
+                    None => services,
+                };
+                let mut rules = if std::env::var_os("DENDRA_W182_THEN").is_some() {
+                    let before = format!("--before={}", t["at"].as_str().unwrap());
+                    let rev =
+                        crate::git::text_in(&repo, &["rev-list", "-1", &before, "HEAD"]).unwrap();
+                    let snap = company::Snapshot::at(&repo, rev.trim()).unwrap();
+                    let all = company::rules_in(&repo, &snap).unwrap().rules;
+                    let l = crate::lang::repo(&repo);
+                    let services = rules_note::services_in(&snap);
+                    rules_note::scoped(l, all, &scope, &services, false).0
+                } else {
+                    rules_note::session_rules(&dir.join("data"), &repo, &scope, false)
+                        .unwrap()
+                        .0
+                };
+                rules.retain(|r| r.path != rules_note::SERVICES_INDEX);
+                let rules = index::rule_lines(&rules);
+                let said = strings(&t["said"]);
+                let at = std::time::Instant::now();
+                let got = used(
+                    t["answer"].as_str().unwrap(),
+                    &Known {
+                        facts: "",
+                        tried: "",
+                        finished: &[],
+                        said: &said,
+                        given: &[],
+                        other: &[],
+                        rules: &rules,
+                    },
+                );
+                slowest = slowest.max(at.elapsed());
+                for i in got {
+                    out.push(json!({
+                        "company": company,
+                        "id": t["id"],
+                        "node": t["node"],
+                        "at": t["at"],
+                        "rule": i.text,
+                        "path": i.path,
+                    }));
+                }
+            }
+        }
+        eprintln!(
+            "{half}: 답 {turns}개, 센 규칙 {}줄, 가장 긴 것 {slowest:?}",
+            out.len()
+        );
+        std::fs::write(
+            dir.join(match std::env::var_os("DENDRA_W182_THEN") {
+                Some(_) => format!("out-{half}-then.json"),
+                None => format!("out-{half}.json"),
+            }),
+            serde_json::to_string_pretty(&out).unwrap(),
+        )
+        .unwrap();
     }
 }

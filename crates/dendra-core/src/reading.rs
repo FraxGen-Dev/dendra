@@ -88,6 +88,17 @@ pub fn company_rule(repo: &Path, deny_too: bool, hit: impl Fn(&str) -> bool) -> 
         })
 }
 
+pub fn company_asks_writes(repo: &Path) -> bool {
+    let mode = company::session_json(repo, company::CLAUDE_SETTINGS)
+        .ok()
+        .flatten()
+        .is_some_and(|v| v.pointer("/permissions/defaultMode").is_some());
+    mode || company_rule(repo, false, |rule| {
+        let tool = rule.split('(').next().unwrap_or_default().trim();
+        tool.starts_with('*') || ["Edit", "Write", "MultiEdit", "NotebookEdit"].contains(&tool)
+    })
+}
+
 pub fn read_rule(rule: &str) -> bool {
     let tool = rule.split('(').next().unwrap_or_default().trim();
     tool.starts_with('*') || ["Read", "Grep", "Glob"].contains(&tool)

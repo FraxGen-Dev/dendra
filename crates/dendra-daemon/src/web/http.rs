@@ -115,7 +115,7 @@ pub fn read_request(r: &mut impl BufRead) -> Result<Req, Bad> {
     })
 }
 
-pub fn read_body(r: &mut impl BufRead, req: &Req) -> Result<Vec<u8>, Bad> {
+pub fn read_body(r: &mut impl BufRead, req: &Req, max: u64) -> Result<Vec<u8>, Bad> {
     if req.headers.iter().any(|(n, _)| n == "transfer-encoding") {
         return Err(Bad(501, t!("Transfer-Encoding은 받지 않습니다")));
     }
@@ -127,7 +127,7 @@ pub fn read_body(r: &mut impl BufRead, req: &Req) -> Result<Vec<u8>, Bad> {
         .ok_or(Bad(411, t!("본문 길이(Content-Length)가 없습니다")))?
         .parse()
         .map_err(|_| Bad(400, t!("본문 길이의 꼴이 틀렸습니다")))?;
-    if len > MAX_BODY {
+    if len > max {
         return Err(Bad(413, t!("본문이 너무 깁니다")));
     }
     let mut body = vec![0u8; len as usize];

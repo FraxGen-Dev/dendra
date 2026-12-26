@@ -631,6 +631,8 @@ pub struct View {
     pub health: Option<Health>,
     #[serde(default)]
     pub node_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub staff: bool,
     pub running: bool,
     #[serde(default)]
     pub ready: Option<i64>,

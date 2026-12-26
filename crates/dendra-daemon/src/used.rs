@@ -2,7 +2,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use dendra_core::lang;
 use dendra_core::personal::facts::{self, PATH, TRIED_PATH};
+use dendra_core::personal::names::place_name;
+use dendra_core::personal::rules_note::{self, Scope};
 use dendra_core::personal::used::{self, Item, Kind};
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +19,7 @@ pub(crate) struct Snapshot {
     facts: String,
     tried: String,
     other: Vec<(Kind, facts::Fact, String)>,
+    rules: Vec<(String, String)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -28,7 +32,7 @@ struct Kept {
     left: Vec<String>,
 }
 
-fn others(repo: &std::path::Path, service: Option<&str>) -> Vec<(Kind, facts::Fact, String)> {
+fn others(repo: &Path) -> Vec<(Kind, facts::Fact, String)> {
     use dendra_core::personal::index;
     let Ok(x) = index::of(repo) else {
         return Vec::new();
@@ -39,9 +43,6 @@ fn others(repo: &std::path::Path, service: Option<&str>) -> Vec<(Kind, facts::Fa
             let kind = match i.kind {
                 index::Kind::Decision => Kind::Decision,
                 index::Kind::Howto => Kind::Howto,
-                index::Kind::Rule if service.is_some() && i.service.as_deref() == service => {
-                    Kind::Rule
-                }
                 _ => return None,
             };
             let (name, value) = i.text.split_once(": ").unwrap_or((&i.text, ""));
@@ -55,12 +56,23 @@ fn others(repo: &std::path::Path, service: Option<&str>) -> Vec<(Kind, facts::Fa
         .collect()
 }
 
+fn rules_of(data: &Path, repo: &Path, scope: &Scope) -> Vec<(String, String)> {
+    let Ok((mut rules, _)) = rules_note::session_rules(data, repo, scope, false) else {
+        return Vec::new();
+    };
+    rules.retain(|r| r.path != rules_note::SERVICES_INDEX);
+    dendra_core::personal::index::rule_lines(&rules)
+}
+
 pub(crate) fn snapshot(sessions: &Sessions, node: i64) -> Option<Snapshot> {
-    let service = crate::curator::service_of_node(sessions, node);
     let repo = sessions.knowledge_repo().ok().flatten()?;
+    let rules = sessions.data_dir().map_or_else(Vec::new, |data| {
+        rules_of(data, &repo, &crate::cards::service_scope(sessions, node))
+    });
     Some(Snapshot {
         facts: facts::committed(&repo),
-        other: others(&repo, service.as_deref()),
+        other: others(&repo),
+        rules,
         tried: facts::committed_at(&repo, TRIED_PATH),
         repo,
     })
@@ -93,6 +105,7 @@ pub(crate) fn record(
             said: &said,
             given: &given,
             other: &snap.other,
+            rules: &snap.rules,
         },
     );
     if items.is_empty() {
@@ -155,6 +168,8 @@ pub struct Detail {
     pub by: String,
     pub on: String,
     pub gone: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub place: String,
 }
 
 pub fn detail(sessions: &Sessions, node: i64, turn: i64) -> Result<Vec<Detail>, String> {
@@ -168,6 +183,7 @@ pub fn detail(sessions: &Sessions, node: i64, turn: i64) -> Result<Vec<Detail>, 
         .into_iter()
         .map(|item| {
             let (mut by, mut on, mut gone) = (String::new(), String::new(), false);
+            let mut place = String::new();
             match item.kind {
                 Kind::Fact | Kind::Tried => {
                     let (text, path) = if item.kind == Kind::Fact {
@@ -182,8 +198,18 @@ pub fn detail(sessions: &Sessions, node: i64, turn: i64) -> Result<Vec<Detail>, 
                         None => gone = true,
                     }
                 }
-                Kind::Decision | Kind::Howto | Kind::Rule => {
+                Kind::Decision | Kind::Howto => {
                     (by, on) = last_commit(&repo, None, &item.path).unwrap_or_default();
+                }
+                Kind::Rule => {
+                    match written_rule(&repo, &item.path, &item.line) {
+                        Some(raw) => {
+                            (by, on) =
+                                last_commit(&repo, Some(&raw), &item.path).unwrap_or_default();
+                        }
+                        None => gone = true,
+                    }
+                    place = place_name(lang::ui(), Some(&repo), &item.path);
                 }
                 Kind::Left => {}
                 Kind::Done => {
@@ -193,7 +219,13 @@ pub fn detail(sessions: &Sessions, node: i64, turn: i64) -> Result<Vec<Detail>, 
                     }
                 }
             }
-            Detail { item, by, on, gone }
+            Detail {
+                item,
+                by,
+                on,
+                gone,
+                place,
+            }
         })
         .chain(k.left.into_iter().map(|path| Detail {
             item: Item {
@@ -206,6 +238,7 @@ pub fn detail(sessions: &Sessions, node: i64, turn: i64) -> Result<Vec<Detail>, 
             by: String::new(),
             on: String::new(),
             gone: false,
+            place: String::new(),
         }))
         .collect())
 }
@@ -222,6 +255,11 @@ fn written_line(text: &str, line: &str) -> Option<String> {
         })?
         .at;
     text.lines().nth(at).map(str::to_string)
+}
+
+fn written_rule(repo: &Path, path: &str, line: &str) -> Option<String> {
+    let text = facts::committed_at(repo, path);
+    dendra_core::personal::index::written_rule(&text, line)
 }
 
 fn last_commit(repo: &Path, text: Option<&str>, path: &str) -> Option<(String, String)> {
@@ -274,21 +312,23 @@ pub(crate) fn counts(sessions: &Sessions, repo: &Path) -> HashMap<(bool, String)
 }
 
 #[cfg(test)]
-mod service_rule_tests {
-    use super::{Kind, others};
+mod rule_tests {
+    use super::{Scope, rules_of, written_rule};
 
     #[test]
-    fn only_the_cards_service_rules_are_compared() {
-        let tmp = crate::scratch::Scratch::new("서비스 규칙");
-        let repo = tmp.to_path_buf();
-        for (service, line) in [("shop", "버튼 색은 주황"), ("blog", "글 끝에 날짜")] {
-            let dir = repo.join("services").join(service);
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(
-                dir.join("done.md"),
-                format!("---\nkind: rule\n---\n# 끝\n\n- {line}\n"),
-            )
-            .unwrap();
+    fn 회사_규칙과_그_일의_서비스와_역할_규칙만_견준다() {
+        let tmp = crate::scratch::Scratch::new("받은 규칙");
+        let repo = tmp.join("지식 저장소");
+        for (path, line) in [
+            ("company/rules/work.md", "견적서는 30일 동안 유효하다"),
+            ("services/shop/done.md", "버튼 색은 주황"),
+            ("services/blog/done.md", "글 끝에 날짜"),
+            ("roles/sales/rules.md", "답장은 12시간 안에"),
+            ("roles/dev/rules.md", "시험을 같이 넣는다"),
+        ] {
+            let file = repo.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, format!("---\nkind: rule\n---\n# 끝\n\n- {line}\n")).unwrap();
         }
         crate::scratch::git_repo(
             &repo,
@@ -297,14 +337,38 @@ mod service_rule_tests {
             &[],
             "규칙",
         );
-        let names = |service| {
-            others(&repo, service)
+        let data = tmp.join("data");
+        let paths = |scope: &Scope| {
+            rules_of(&data, &repo, scope)
                 .into_iter()
-                .filter(|(k, _, _)| *k == Kind::Rule)
-                .map(|(_, f, _)| f.name)
+                .map(|(_, p)| p)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(names(Some("shop")), ["버튼 색은 주황"]);
-        assert!(names(None).is_empty());
+        let mine = Scope::Path(
+            vec!["sales".into()],
+            Box::new(Scope::Cards(vec!["shop".into()])),
+        );
+        assert_eq!(
+            paths(&mine),
+            [
+                "company/rules/work.md",
+                "roles/sales/rules.md",
+                "services/shop/done.md"
+            ]
+        );
+        assert_eq!(paths(&Scope::Cards(Vec::new())).len(), 5);
+        assert_eq!(
+            written_rule(
+                &repo,
+                "company/rules/work.md",
+                "견적서는 30일 동안 유효하다"
+            )
+            .as_deref(),
+            Some("- 견적서는 30일 동안 유효하다")
+        );
+        assert_eq!(
+            written_rule(&repo, "company/rules/work.md", "없는 줄"),
+            None
+        );
     }
 }

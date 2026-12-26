@@ -146,6 +146,7 @@ fn has_any(s: &str, list: &[&str]) -> bool {
 }
 
 fn sends_ko(s: &str) -> bool {
+    let board = !has_any(s, &["올리", "올린", "올려", "공지"]);
     const NOUNS: [&str; 10] = [
         "글",
         "문자",
@@ -158,7 +159,11 @@ fn sends_ko(s: &str) -> bool {
         "답",
         "견적",
     ];
-    let mut t = s.to_string();
+    let mut t = if board {
+        s.replace("게시판", "")
+    } else {
+        s.to_string()
+    };
     for stem in ["보내는 ", "보낼 ", "보낸 "] {
         for n in NOUNS {
             t = t.replace(&format!("{stem}{n}"), n);
@@ -195,6 +200,7 @@ fn sends_ko(s: &str) -> bool {
 }
 
 fn money_in(low: &str) -> bool {
+    let low = &low.replace("깎아내", "");
     if has_any(
         low,
         &[
@@ -875,7 +881,7 @@ const JOSA: [(&str, usize); 22] = [
     ("의", 2),
 ];
 
-fn terms(line: &str) -> Vec<String> {
+pub(crate) fn terms(line: &str) -> Vec<String> {
     let low: String = line
         .chars()
         .take(CHARS_LIMIT)
@@ -939,7 +945,11 @@ fn score(a: &[String], b: &[String]) -> Option<(usize, usize)> {
 }
 
 pub(crate) fn similar(a: &str, b: &str) -> bool {
-    score(&terms(a), &terms(b)).is_some()
+    similar_terms(&terms(a), &terms(b))
+}
+
+pub(crate) fn similar_terms(a: &[String], b: &[String]) -> bool {
+    score(a, b).is_some()
 }
 
 pub(crate) fn nearest<'a>(text: &'a str, line: &str) -> Option<&'a str> {
@@ -1159,5 +1169,15 @@ mod name_tests {
         assert!(about("오래된 기록은 없앤다").delete);
         assert!(about("광고 없애기를 산 사람의 옛 기록은 지운다").delete);
         assert!(about("손님 정보는 없애기 전에 묻는다").delete);
+    }
+
+    #[test]
+    fn a_board_or_a_put_down_is_not_sending_or_money() {
+        assert!(!about("전화로 받은 요청도 문의 게시판에 옮겨 적는다").any());
+        assert!(!about("다른 회사 앱과 비교해 깎아내리는 말은 쓰지 않는다").any());
+        assert!(about("새 소식은 고객 게시판에 올린다").send);
+        assert!(about("공지는 게시판에 게시한다").send);
+        assert!(about("단골에게는 값을 깎아 준다").money);
+        assert!(about("깎아내리지 말고 만 원 깎아 준다").money);
     }
 }

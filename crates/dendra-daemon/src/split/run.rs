@@ -8,9 +8,9 @@ use dendra_core::store::NewNode;
 use dendra_core::{t, t_in};
 
 use super::text::{
-    Planned, block, check_plan, clean, fix_message, full_message, handover, name_of, plan_message,
-    question, recheck_message, redo_message, resume_message, summary, team, verdict, verdict_again,
-    write_steps,
+    Planned, block, check_plan, clean, fix_message, full_message, handover, name_of, plan_ask,
+    plan_message, plan_standing, question, recheck_message, redo_message, resume_message, summary,
+    team, verdict, verdict_again, write_steps,
 };
 use super::{
     Ask, FILES_MAX, Mark, PASS_MAX, REFUSED, RETURNS_MAX, STOPPING, Saved, Verdict, asked_line,
@@ -30,7 +30,8 @@ fn ask_duri(
     sessions: &Sessions,
     repo: &Path,
     number: u32,
-    message: &str,
+    light: Option<(String, String)>,
+    full: String,
     send: &Ask<'_>,
 ) -> Result<TurnReport, String> {
     let node = sessions.store().add_node(&NewNode {
@@ -43,12 +44,21 @@ fn ask_duri(
         .ok_or(t!("지식 저장소 경로가 UTF-8이 아닙니다"))?;
     sessions.store().set_setting(&quiet_key(node.id), "plan")?;
     sessions.start(node.id, dir)?;
-    let opts = TurnOptions {
+    let mut opts = TurnOptions {
         model: duri_model(repo),
         tools: Some(String::new()),
         ..TurnOptions::default()
     };
-    let report = send(node.id, message, &opts)?;
+    let _ = sessions.settle(node.id, &opts);
+    let node = sessions.store().get_node(node.id)?.unwrap_or(node);
+    let message = match light {
+        Some((standing, ask)) if node.provider.as_deref() == Some("claude") => {
+            opts.bare = Some(standing);
+            ask
+        }
+        _ => full,
+    };
+    let report = send(node.id, &message, &opts)?;
     if report.is_error {
         return Err(t!(
             "두리가 일을 나누지 못했습니다: {why}",
@@ -93,8 +103,15 @@ pub(super) fn divide(
         if roles.len() < 2 && hired {
             break;
         }
-        let message = plan_message(l, repo, &card, &roles, wrong.as_deref());
-        let report = ask_duri(sessions, repo, number, &message, send)?;
+        let known = super::known::known(sessions, repo, &card, &roles);
+        let light = known.map(|k| {
+            (
+                plan_standing(l, &roles, &k.standing),
+                plan_ask(l, repo, &card, &k.near, wrong.as_deref()),
+            )
+        });
+        let full = plan_message(l, repo, &card, &roles, wrong.as_deref());
+        let report = ask_duri(sessions, repo, number, light, full, send)?;
         s.cost += report.cost_usd.unwrap_or(0.0);
         s.plan = Some(report.node_id);
         let planned: Result<Planned, String> = block(&report.text, "dendra-split")

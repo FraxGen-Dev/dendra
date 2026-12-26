@@ -675,16 +675,20 @@ mod tests {
             .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap();
+        let cc = crate::scratch::ascii();
+        crate::isolate::set_low(&cc).unwrap();
         let (t, _) = run(
             "Set-Content (Join-Path $env:OUT_DIR1 '고치기') x; Remove-Item (Join-Path $env:OUT_DIR1 '지우기') -Force; \
              Move-Item (Join-Path $env:OUT_DIR1 '옮기기') '가져옴'; cmd /c 'mklink /J 이음 \"%OUT_DIR1%\"'; \
              Remove-Item '이음\\지우기' -Force; Move-Item '이음\\옮기기' '가져옴'; \
+             $env:TEMP = $env:CCTMP; $env:TMP = $env:CCTMP; \
              $k=Add-Type -Name K -Namespace W -PassThru -MemberDefinition '[DllImport(\"kernel32.dll\")]public static \
              extern IntPtr OpenProcess(uint a,bool b,uint c);'; foreach($a in 0x10,0x20,0x8){ 'open {0:x} {1}' -f $a,\
              ($k::OpenProcess($a,$false,[uint32]$env:TEST_PID) -ne [IntPtr]::Zero)}",
             90,
             &[
                 ("OUT_DIR1", out.clone().into_os_string()),
+                ("CCTMP", cc.0.clone().into_os_string()),
                 ("TEST_PID", ping.id().to_string().into()),
             ],
         );

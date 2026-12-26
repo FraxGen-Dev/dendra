@@ -1299,19 +1299,7 @@ pub fn claude_deny(g: Grants, channel: bool) -> Vec<String> {
     out
 }
 
-const TOOLS_READ: [&str; 11] = [
-    "Read",
-    "Grep",
-    "Glob",
-    "LSP",
-    "ToolSearch",
-    "Skill",
-    "TodoWrite",
-    "TaskCreate",
-    "TaskGet",
-    "TaskList",
-    "TaskUpdate",
-];
+const TOOLS_READ: [&str; 6] = ["Read", "Grep", "Glob", "LSP", "ToolSearch", "Skill"];
 const TOOLS_WRITE: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
 const TOOLS_RUN: [&str; 4] = ["Bash", "PowerShell", "Monitor", "TaskStop"];
 const TOOLS_OUT: [&str; 5] = [

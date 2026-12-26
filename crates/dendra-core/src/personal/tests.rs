@@ -3382,7 +3382,7 @@ fn 웹_턴_안내는_화면의_단추_이름과_화면_말을_쓴다() {
         web: true,
         ..Default::default()
     };
-    let ko = compose::api_prompt(Lang::Ko, &review, false, true);
+    let ko = compose::api_prompt(Lang::Ko, &review, false, true, false);
     assert!(
         ko.contains(
             "알릴 것: 카드의 상태 칸에서 \"완료\"를 고르고 \"완료로 옮기기\"를 누르면 끝난다는 것"
@@ -3393,7 +3393,7 @@ fn 웹_턴_안내는_화면의_단추_이름과_화면_말을_쓴다() {
             && !ko.contains("완료로 닫기"),
         "{ko}"
     );
-    let en = compose::api_prompt(Lang::En, &review, false, true);
+    let en = compose::api_prompt(Lang::En, &review, false, true, false);
     assert!(
         en.contains("choose \"Done\" in the card's status field and press \"Move to Done\"")
             && en.contains("Say what the person should do in the words of the screen")
@@ -3407,14 +3407,14 @@ fn 웹_턴_안내는_화면의_단추_이름과_화면_말을_쓴다() {
         reviews: Vec::new(),
         ..review.clone()
     };
-    let t = compose::api_prompt(Lang::Ko, &work, false, true);
+    let t = compose::api_prompt(Lang::Ko, &work, false, true, false);
     assert!(t.contains("끝내는 것은 사람이다"));
     let unseen = LocalApi {
         web: false,
         ..work.clone()
     };
     assert!(
-        compose::api_prompt(Lang::Ko, &unseen, false, true)
+        compose::api_prompt(Lang::Ko, &unseen, false, true, false)
             .contains("이번만 / 규칙을 바꾸고 / 그만두기")
     );
     for want in [
@@ -3441,7 +3441,7 @@ fn 웹_턴_안내는_화면의_단추_이름과_화면_말을_쓴다() {
     ] {
         assert!(t.contains(want), "{want}: {t}");
     }
-    let en = compose::api_prompt(Lang::En, &work, false, true);
+    let en = compose::api_prompt(Lang::En, &work, false, true, false);
     assert!(
         en.contains("presses \"Add\" below this answer or in Dusty's knowledge box")
             && en.contains("If it is refused, pass on why in plain words")
@@ -3473,7 +3473,7 @@ fn 웹_턴_안내는_화면의_단추_이름과_화면_말을_쓴다() {
         reviews: Vec::new(),
         ..review.clone()
     };
-    let t = compose::api_prompt(Lang::Ko, &chat, false, true);
+    let t = compose::api_prompt(Lang::Ko, &chat, false, true, false);
     assert!(
         t.contains("# Dendra 웹 화면") && !t.contains("끝내는 것은 사람이다"),
         "{t}"
@@ -3482,7 +3482,7 @@ fn 웹_턴_안내는_화면의_단추_이름과_화면_말을_쓴다() {
         web: false,
         ..review
     };
-    let t = compose::api_prompt(Lang::Ko, &pipe, false, true);
+    let t = compose::api_prompt(Lang::Ko, &pipe, false, true, false);
     assert!(
         t.contains("확인한 뒤 카드를 완료로 옮기면 끝난다는 것")
             && !t.contains("끝내는 것은 사람이다"),
@@ -3869,7 +3869,7 @@ fn 검토_안내는_사람_요청을_인용하고_마무리_말을_하나로_준
     };
     let t = format!(
         "{}\n{}",
-        compose::api_prompt(crate::lang::Lang::En, &in_review, false, true),
+        compose::api_prompt(crate::lang::Lang::En, &in_review, false, true, false),
         compose::turn_note(crate::lang::Lang::En, &in_review, false)
     );
     for want in [
@@ -4231,13 +4231,13 @@ fn 수첩은_알림에만_실리고_시스템_프롬프트는_같다() {
             &["35,000원"],
         );
         assert_eq!(
-            compose::api_prompt(l, &a, true, true),
-            compose::api_prompt(l, &b, true, true)
+            compose::api_prompt(l, &a, true, true, false),
+            compose::api_prompt(l, &b, true, true, false)
         );
         let n = compose::turn_note(l, &b, true);
         assert!(n.contains("02-111-2222") && n.contains("35,000원"), "{n}");
         assert!(!compose::turn_note(l, &a, true).contains("35,000원"));
-        assert!(!compose::api_prompt(l, &b, true, true).contains("02-111-2222"));
+        assert!(!compose::api_prompt(l, &b, true, true, false).contains("02-111-2222"));
     }
 }
 
@@ -4533,9 +4533,9 @@ fn 때가_있는_안내는_그_상태의_알림에만_있다() {
         for a in [&waiting, &proposed, &has_conditions, &review_cli] {
             assert!(!note(a).contains(close), "{}", note(a));
         }
-        let system = compose::api_prompt(l, &waiting, false, true);
+        let system = compose::api_prompt(l, &waiting, false, true, false);
         assert!(!system.contains("card propose"), "{system}");
-        assert_eq!(system, compose::api_prompt(l, &review, false, true));
+        assert_eq!(system, compose::api_prompt(l, &review, false, true, false));
     }
 }
 
@@ -4747,4 +4747,188 @@ fn 누구의_일인지는_알_때만_알린다() {
         en.starts_with("This conversation is work for role 영업."),
         "{en}"
     );
+}
+
+#[test]
+fn 회사_폴더에서_도는_일만_결과물의_자리를_받는다() {
+    let w = World::new("결과물 자리");
+    let work = w.data.join(crate::paths::native(r"서비스 코드\가게"));
+    std::fs::create_dir_all(&work).unwrap();
+    let below = w.repo.join("drafts");
+    std::fs::create_dir_all(&below).unwrap();
+    let run = |cwd: &Path, asks: bool, law: &crate::law::NodeLaw| {
+        let api = LocalApi {
+            dndr: w.data.join(crate::paths::native(r"agent-bin\dndr.exe")),
+            data: w.data.clone(),
+            node: 4,
+            works: vec![(5, "메일 서명".into())],
+            asks,
+            ..Default::default()
+        };
+        let p = compose_full(
+            &w.data,
+            Some(&w.repo),
+            "claude",
+            Some(&w.home),
+            Some(cwd),
+            Some(&api),
+            Some(law),
+        )
+        .unwrap()
+        .0;
+        let asked: Vec<String> = settings_of(&p)["permissions"]["ask"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str().map(String::from))
+            .filter(|r| r.starts_with("Edit("))
+            .collect();
+        let prompt = std::fs::read_to_string(p.append_prompt_file.as_ref().unwrap()).unwrap();
+        (asked, prompt)
+    };
+    let law = crate::law::NodeLaw::no_role();
+    let place = "은 `drafts/`의 파일로 남긴다";
+    let (asked, prompt) = run(&w.repo, true, &law);
+    let root = crate::law::perm_path(&crate::paths::final_path(&w.repo).unwrap());
+    assert_eq!(asked, [format!("Edit({root}/*.*)")]);
+    assert!(prompt.contains(place), "{prompt}");
+    let (asked, prompt) = run(&w.repo, false, &law);
+    assert!(asked.is_empty(), "{asked:?}");
+    assert!(prompt.contains(place), "{prompt}");
+    for other in [&work, &below] {
+        let (asked, prompt) = run(other, true, &law);
+        assert!(asked.is_empty(), "{other:?} {asked:?}");
+        assert!(!prompt.contains(place), "{prompt}");
+        assert!(prompt.contains("작업 폴더의 파일로 남긴다"), "{prompt}");
+    }
+}
+
+#[test]
+fn 쓸_것이_없는_도구는_싣지_않는다() {
+    let w = World::new("도구 고르기");
+    let dir = w.data.parent().unwrap().to_path_buf();
+    assert!(
+        compose_at(&w, &dir)
+            .0
+            .tools
+            .unwrap()
+            .contains(&"ToolSearch".to_string())
+    );
+    write(
+        &w.repo
+            .join(crate::paths::native(r"company\session\mcp.json")),
+        "{}",
+    );
+    git_t(&w.repo, &["init", "-q"]);
+    commit_all(&w.repo, "처음");
+    let work = w.data.parent().unwrap().join("서비스 폴더");
+    std::fs::create_dir_all(&work).unwrap();
+    let tools = |cwd: &Path| compose_at(&w, cwd).0.tools.unwrap();
+    let has = |t: &[String], n: &str| t.iter().any(|x| x == n);
+    let base = tools(&work);
+    for n in ["Read", "Grep", "Glob", "Edit", "Write"] {
+        assert!(has(&base, n), "{n}: {base:?}");
+    }
+    for n in [
+        "Skill",
+        "NotebookEdit",
+        "ToolSearch",
+        "TodoWrite",
+        "TaskCreate",
+    ] {
+        assert!(!has(&base, n), "{n}: {base:?}");
+    }
+    write(&work.join("분석.ipynb"), "{}");
+    let t = tools(&work);
+    assert!(has(&t, "NotebookEdit") && !has(&t, "Skill"), "{t:?}");
+    write(
+        &work.join(crate::paths::native(r".claude\skills\배포\SKILL.md")),
+        "---\nname: 배포\ndescription: 배포\n---\n",
+    );
+    assert!(has(&tools(&work), "Skill"));
+    let empty = w.data.parent().unwrap().join("빈 폴더");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(!has(&tools(&empty), "Skill"));
+    write(
+        &w.repo.join(crate::paths::native(r"skills\견적\SKILL.md")),
+        "---\nname: 견적\ndescription: 견적서를 쓸 때\n---\n",
+    );
+    commit_all(&w.repo, "회사 스킬");
+    assert!(has(&tools(&empty), "Skill"));
+    let out = crate::law::NodeLaw {
+        grants: crate::law::Grants {
+            write: true,
+            run: false,
+            outbound: true,
+        },
+        ..crate::law::NodeLaw::no_role()
+    };
+    let (p, _) = compose_full(
+        &w.data,
+        Some(&w.repo),
+        "claude",
+        Some(&w.home),
+        Some(&empty),
+        None,
+        Some(&out),
+    )
+    .unwrap();
+    assert!(has(&p.tools.unwrap(), "ToolSearch"));
+}
+
+#[test]
+fn 회사_폴더의_안내_파일은_고치지_않았을_때만_지도로_바꾼다() {
+    let w = World::new("안내 파일");
+    let skeleton = include_str!("../../../../template/ko/onboarding/CLAUDE.md")
+        .replace("\r\n", "\n")
+        .replace("{company_name}", "모래시계");
+    let guide = w.repo.join("CLAUDE.md");
+    let map = w.repo.join(crate::paths::native(r"company\index.md"));
+    let map_text = "---\nkind: fact\n---\n# 지도\n\n- 사람: `company/people.md`\n\n## 지금 꼭 알아야 할 것\n- 토요일에는 배포하지 않는다\n";
+    write(&guide, &skeleton);
+    write(&map, map_text);
+    git_t(&w.repo, &["init", "-q"]);
+    commit_all(&w.repo, "처음");
+    let look = |law: &crate::law::NodeLaw| {
+        let (p, _) = compose_full(
+            &w.data,
+            Some(&w.repo),
+            "claude",
+            Some(&w.home),
+            Some(&w.repo),
+            None,
+            Some(law),
+        )
+        .unwrap();
+        let mine = format!(
+            "{}/CLAUDE.md",
+            w.repo.to_string_lossy().replace('\\', "/").to_lowercase()
+        );
+        let out = settings_of(&p)["claudeMdExcludes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_str().unwrap().to_lowercase() == mine.to_lowercase());
+        let text = prompt_text(&p);
+        assert_eq!(out, text.contains("# 회사 지식 지도"), "{text}");
+        (out, text)
+    };
+    let plain = crate::law::NodeLaw::no_role();
+    let (out, text) = look(&plain);
+    assert!(out);
+    for want in [
+        "- 사람: `company/people.md`",
+        "- 토요일에는 배포하지 않는다",
+        ".claude/skills/setup-review/SKILL.md",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    write(&map, &format!("{map_text}- 몰래 더한 줄\n"));
+    assert!(!look(&plain).0);
+    write(&map, map_text);
+    assert!(look(&plain).0);
+    write(&guide, &format!("{skeleton}- 금요일에는 배포하지 않는다\n"));
+    assert!(!look(&plain).0);
+    commit_all(&w.repo, "회사가 고침");
+    assert!(!look(&plain).0);
 }

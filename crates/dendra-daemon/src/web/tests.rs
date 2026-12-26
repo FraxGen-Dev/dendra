@@ -1108,6 +1108,7 @@ fn 글꼴은_이_서버에서만_받고_오래_둔다() {
         "/followup.js",
         "/limits.js",
         "/agents.js",
+        "/fill.js",
     ] {
         let text = super::page(path).unwrap().1;
         for bad in ["http://", "https://", "//fonts.", "@import"] {
@@ -5503,6 +5504,7 @@ fn 다른_화면은_맨_위부터_열린다() {
         (include_str!("page/team.js"), "v-book"),
         (include_str!("page/questions.js"), "v-questions"),
         (include_str!("page/curator.js"), "v-book"),
+        (include_str!("page/fill.js"), "v-book"),
     ] {
         let page = page.replace("\r\n", "\n");
         assert!(page.contains(&format!(
@@ -6307,6 +6309,12 @@ console.log(JSON.stringify([
   one('어느 쪽으로 정리해 드릴까요?', true),
   one('이제 정리합니다.\n<!-- ask -->', true),
   one('회사 규칙 제안을 올렸습니다. 승인하는 분이 누르면 적용됩니다.', true),
+  one('비운 양은 모두 308리터입니다. 세 파일을 끝까지 읽었고, 이제 답을 정리합니다.', true),
+  one('시작.md부터 마지막 장까지 읽었으며, 이제 결과를 정리해 드립니다.', true),
+  one('정리 파일을 만들었고, 지금 결과를 알려 드리려던 참입니다.', true),
+  one('부품은 베어링(19만 원)과 패킹(14만 원)이고, 합계는 33만 원입니다.', true),
+  one('이제 결과를 정리해 드립니다. 표는 결과.md에 있습니다.', true),
+  one('63분입니다. 이제 결과를 정리합니다.\n<!-- result: 63분 -->', true),
   reviewRoleOf(roles, 'developer'),
   reviewRoleOf(roles, 'reviewer'),
   reviewRoleOf([...roles, {{ file: 'f', role: 'qa', title: '코드 리뷰' }}], 'developer'),
@@ -6316,7 +6324,8 @@ console.log(JSON.stringify([
         assert_eq!(
             v,
             serde_json::json!([
-                true, true, false, false, false, false, false, false, false, "reviewer", "", ""
+                true, true, false, false, false, false, false, false, false, true, true, true,
+                false, false, false, "reviewer", "", ""
             ])
         );
     }
@@ -6568,4 +6577,49 @@ fn 하는_일_저장은_열쇠가_있어야_하고_글만_받는다() {
     }
     let g = get(port, "/api/my-work", Some(&host), &w.api());
     assert!(g.body.contains("\"my_work\""), "{}", g.body);
+}
+
+#[test]
+fn 문서_넣기는_열쇠가_있어야_하고_모르는_칸은_거절한다() {
+    let (server, _fake, _onb) = start_onboard();
+    let port = server.port;
+    let host = format!("127.0.0.1:{port}");
+    let w = login(&server);
+    let o = origin(port);
+    let api = [w.cookie.as_str(), w.key.as_str(), o.as_str(), JSON];
+    let post = |path: &str, headers: &[&str], body: &str| {
+        send(port, "POST", path, Some(&host), headers, Some(body))
+    };
+    let add = r#"{"name":"","data":"67CA7Iah67mE"}"#;
+    assert_eq!(
+        post(
+            "/api/curator/fill/add",
+            &[w.cookie.as_str(), o.as_str(), JSON],
+            add
+        )
+        .status,
+        401
+    );
+    assert_eq!(
+        post(
+            "/api/curator/fill/add",
+            &[w.cookie.as_str(), w.key.as_str(), JSON],
+            add
+        )
+        .status,
+        403
+    );
+    for (path, bad) in [
+        (
+            "/api/curator/fill/add",
+            r#"{"name":"","data":"","path":"C:\\x"}"#,
+        ),
+        ("/api/curator/fill/start", r#"{"force":true}"#),
+        ("/api/curator/fill/put", r#"{"picks":[{"id":1,"by":"남"}]}"#),
+        ("/api/curator/fill/nothing", r#"{}"#),
+    ] {
+        assert_eq!(post(path, &api, bad).status, 400, "{path} {bad}");
+    }
+    let big = format!(r#"{{"name":"a.txt","data":"{}"}}"#, "A".repeat(600 * 1024));
+    assert_eq!(post("/api/curator/fill/add", &api, &big).status, 200);
 }

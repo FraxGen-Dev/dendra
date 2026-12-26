@@ -27,9 +27,11 @@ pub struct LocalApi {
     pub reviews: Vec<(u32, String)>,
     pub review_checks: Vec<u32>,
     pub unattended: bool,
+    pub asks: bool,
     pub questions: bool,
     pub works_waiting: Vec<u32>,
     pub review_briefs: Vec<ReviewBrief>,
+    pub no_tools: bool,
     pub web: bool,
     pub works_review: Vec<u32>,
     pub works_proposed: Vec<u32>,
@@ -309,8 +311,14 @@ fn finish_prompt(l: Lang) -> String {
     out
 }
 
-pub(super) fn api_prompt(l: Lang, api: &LocalApi, tool: bool, files: bool) -> String {
-    let mut out = card_prompt(l, api, tool, files);
+pub(super) fn api_prompt(
+    l: Lang,
+    api: &LocalApi,
+    tool: bool,
+    files: bool,
+    in_repo: bool,
+) -> String {
+    let mut out = card_prompt(l, api, tool, files, in_repo);
     if tool && !out.is_empty() {
         out.push_str(&t_in!(
             l,
@@ -454,7 +462,7 @@ pub fn ask_prompt_in(l: Lang, _node: i64, tool: bool) -> String {
     )
 }
 
-fn card_prompt(l: Lang, api: &LocalApi, tool: bool, files: bool) -> String {
+fn card_prompt(l: Lang, api: &LocalApi, tool: bool, files: bool, in_repo: bool) -> String {
     if api.works.is_empty() && api.reviews.is_empty() {
         return String::new();
     }
@@ -488,7 +496,12 @@ fn card_prompt(l: Lang, api: &LocalApi, tool: bool, files: bool) -> String {
              것은 사람이 한다.\n\
              - 사실 값(가격, 날짜, 수량, 이름, 연락처)은 \"알아서 해줘\"라고 해도 지어내지 않는다. 모르면 【 】 빈칸으로 두고 \
              묻는다. 할인이나 지원 같은 약속은 이번에 정한 것만 넣는다.\n",
-            result = if files {
+            result = if files && in_repo {
+                t_in!(
+                    l,
+                    "- 결과물(초안, 문서, 코드)은 `drafts/`의 파일로 남긴다. 대화에만 두면 검토하는 쪽이 찾지 못한다.\n"
+                )
+            } else if files {
                 t_in!(
                     l,
                     "- 결과물(초안, 문서, 코드)은 작업 폴더의 파일로 남긴다. 대화에만 두면 검토하는 쪽이 찾지 못한다.\n"
@@ -1418,10 +1431,15 @@ pub fn compose_full(
         None => Vec::new(),
     };
     let commands = law.is_none_or(|l| l.grants.run);
+    let no_git = (agent == "claude"
+        && law.is_some_and(|l| l.grants != law::Grants::ALL)
+        && medium_git.is_empty())
+    .then(|| (crate::isolate::NO_GIT_SNAPSHOT_ENV.to_string(), "1".into()));
     let channel = api.is_some();
     let tool = channel && (!commands || codex.is_some());
     let place = Place::in_data(data);
     let st = place.load()?;
+    let in_repo = matches!((cwd, repo), (Some(c), Some(r)) if same_dir(c, r));
     let out_dir = data.join("session");
     notes.extend(home.and_then(|h| h.warning.clone()));
     if agent == "codex" {
@@ -1434,6 +1452,7 @@ pub fn compose_full(
 
     let mut prompt = String::new();
     let mut rule_reads: Vec<PathBuf> = Vec::new();
+    let mut guided = false;
     if let (Some(repo), Some(snap)) = (repo, &snap) {
         let set = company::rules_in(repo, snap)?;
         notes.extend(set.outside_note());
@@ -1458,6 +1477,19 @@ pub fn compose_full(
         later.whole = super::slim::whole(law);
         prompt.push_str(&rules_section(pl, rules, services_line.as_deref(), &later));
         rule_reads = later.read;
+        let base = law.is_some_and(|l| l.roles.iter().any(|r| r.base));
+        if agent == "claude"
+            && at_repo
+            && !no_project
+            && !base
+            && let Some(text) = super::carry::guide(pl, repo, snap)
+        {
+            if !prompt.is_empty() {
+                prompt.push('\n');
+            }
+            prompt.push_str(&text);
+            guided = true;
+        }
     }
     let personal: Vec<(String, String)> = active(Kind::Rule)
         .filter_map(|c| {
@@ -1513,7 +1545,7 @@ pub fn compose_full(
     let mut turn_note = None;
     if let Some(api) = api.filter(|_| commands || channel) {
         let files = law.is_none_or(|l| l.grants.write);
-        let extra = api_prompt(pl, api, tool, files);
+        let extra = api_prompt(pl, api, tool, files, in_repo);
         if !extra.is_empty() {
             if !prompt.is_empty() {
                 prompt.push('\n');
@@ -1745,6 +1777,22 @@ pub fn compose_full(
                 .as_object_mut()
                 .expect("객체")
                 .insert(DEFAULT_MODE.into(), json!(ACCEPT_EDITS));
+            if in_repo
+                && api.is_some_and(|a| a.asks)
+                && let Some(r) = repo
+            {
+                let list = perms
+                    .as_object_mut()
+                    .expect("객체")
+                    .entry("ask")
+                    .or_insert_with(|| json!([]));
+                if let Some(list) = list.as_array_mut() {
+                    list.push(json!(format!(
+                        "Edit({}/*.*)",
+                        law::perm_path(&law::real_join(r, ""))
+                    )));
+                }
+            }
         }
         if channel {
             let list = perms
@@ -1786,12 +1834,38 @@ pub fn compose_full(
         if let Some(cwd) = cwd {
             excludes.extend(ancestor_excludes(cwd, repo));
         }
+        if let Some(r) = repo.filter(|_| guided) {
+            excludes.push(format!("{}/{}", glob_path(r), super::carry::GUIDE_FILE));
+        }
         for p in excludes {
             if !list.iter().any(|v| v.as_str() == Some(p.as_str())) {
                 list.push(json!(p));
             }
         }
     }
+    if let Some(api) = api.filter(|a| {
+        agent == "claude" && !a.no_tools && (a.web || !a.works.is_empty()) && a.dndr.is_absolute()
+    }) {
+        super::finish_hook::add(&mut settings, &api.dndr, pl);
+    }
+    let tools = law
+        .filter(|_| agent == "claude")
+        .and_then(|l| Some((l, law::claude_tools(l.grants)?)))
+        .map(|(l, mut t)| {
+            t.retain(|n| low.is_none() || n != "Bash");
+            let found = cwd.map(super::carry::look);
+            let needs = super::carry::Needs {
+                skill: active(Kind::Skill).next().is_some()
+                    || company_plugin
+                        .as_ref()
+                        .is_some_and(super::carry::plugin_skills)
+                    || settings.get("enabledPlugins").is_some()
+                    || !no_project && found.is_none_or(|f| f.skill),
+                notebook: found.is_none_or(|f| f.notebook),
+                servers: l.grants.outbound || !servers.is_empty(),
+            };
+            super::carry::tools(t, needs)
+        });
     let settings_text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
     let settings_file = write_hashed(
         &out_dir,
@@ -1884,17 +1958,11 @@ pub fn compose_full(
                 .into_iter()
                 .chain(low.iter().flat_map(|p| p.env()))
                 .chain(medium_git)
+                .chain(no_git)
                 .chain(mcp_env)
                 .collect(),
             disallowed_tools: disallowed,
-            tools: law
-                .filter(|_| agent == "claude")
-                .and_then(|l| law::claude_tools(l.grants))
-                .map(|t| {
-                    t.into_iter()
-                        .filter(|n| low.is_none() || n != "Bash")
-                        .collect()
-                }),
+            tools,
             low: low.is_some(),
             no_project,
             off_card: false,
@@ -2401,6 +2469,13 @@ impl Drop for Held {
             }
         }
     }
+}
+
+pub fn bare_prompt(data: &Path, text: &str) -> Result<(PathBuf, Hold), String> {
+    let mut held = Held::default();
+    let dir = data.join("session");
+    let file = write_hashed(&dir, "bare", "md", text.as_bytes(), &mut held)?;
+    Ok((file, Hold::new(held)))
 }
 
 pub const COMPANY_PLUGIN: &str = "company-plugin";

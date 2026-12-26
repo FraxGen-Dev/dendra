@@ -557,6 +557,13 @@
       el('ul', {}, ...links.map(l => el('li', { dir: 'auto' }, el('b', {}, l.place), ' ', l.old)))), 'linked:' + key);
   }
 
+  function fillLink() {
+    const b = el('button', { type: 'button', class: 'link fill-link' }, t('가지고 있는 문서로 채우기'));
+    b.addEventListener('click', () => window.Fill.open());
+    b.hidden = !!(view && view.staff);
+    return b;
+  }
+
   function renderBook(force) {
     const box = $('notebook');
     if (!box || box.hidden || !view) return;
@@ -582,6 +589,7 @@
       el('p', { class: 'muted' }, facts.length
         ? t('에이전트가 일할 때 보는 회사의 사실입니다.')
         : t('아직 적은 것이 없습니다. 대화에서 영업시간이나 전화번호를 말하면 "기억할까요?"를 묻고, 아래에 직접 적어도 됩니다.')),
+      fillLink(),
       facts.length ? el('ul', { class: 'grp book-list' }, ...facts.map(f => bookRow(f, false))) : '',
       adder(draft, false, 'book-add-fact'),
       el('h2', { class: 'book-tried-h' }, t('해 본 일')),
@@ -613,6 +621,7 @@
   }
 
   function openBook() {
+    if (window.Fill) window.Fill.close();
     if (typeof closePersonal === 'function') closePersonal();
     const q = $('questions');
     if (q && !q.hidden) $('q-nav').click();
@@ -834,6 +843,7 @@
       }
     }
     kids.push(el('div', { class: 'actions ready-go' }, go));
+    kids.push(fillLink());
     return el('div', { class: 'grp aitem' }, ...kids);
   }
 
@@ -841,6 +851,7 @@
 
   function render() {
     if (window.fillHints) window.fillHints();
+    for (const x of document.querySelectorAll('.fill-link')) x.hidden = !!(view && view.staff);
     const nav = document.getElementById('curator-nav');
     const box = document.getElementById('curator-box');
     if (!nav || !box || !view) return;
@@ -912,6 +923,8 @@
 
   window.Curator = {
     show: showLine,
+    reload: load,
+    staff: () => !!(view && view.staff),
     async carded(from, card) {
       try {
         await act('/api/curator/linkscard', { id: from.id, service: from.service, card }, t('카드 {n}(으)로 이었습니다', { n: num3(card) }));

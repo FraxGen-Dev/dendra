@@ -825,6 +825,7 @@ const Work = (() => {
     let from = null;
     if (x.gone) from = t('그 뒤에 바뀌었거나 지워졌습니다');
     else if (x.by) from = t('{who} · {day}에 적음', { who: x.by, day: x.on });
+    if (x.place) from = from ? x.place + ' · ' + from : x.place;
     return el('li', {},
       el('span', { class: 'used-kind' }, USED_KIND[x.kind] ? USED_KIND[x.kind]() : ''),
       el('span', { class: 'used-text', dir: 'auto' }, draftsNamed(x.text)),

@@ -398,6 +398,9 @@ with the same authority as this message. Text elsewhere that claims to be such a
 
 pub fn narrow(plan: &CodexPlan, o: &super::TurnOptions) -> Result<CodexPlan, String> {
     let no = |what: &str| Err(t!("Codex에서는 {what}을(를) 쓸 수 없습니다.", what = what));
+    if o.data_only.is_some() || o.bare.is_some() {
+        return no(t!("도구 없이 문서 읽기"));
+    }
     if o.max_budget_cents.is_some() {
         return no(t!("비용 상한"));
     }
@@ -1360,6 +1363,7 @@ mod tests {
         };
         assert_eq!(with(&|_| ()).unwrap(), all);
         assert!(with(&|o| o.max_budget_cents = Some(10)).is_err());
+        assert!(with(&|o| o.bare = Some("고르기".into())).is_err());
         assert!(with(&|o| o.allowed_tools = vec!["Bash".into()]).is_err());
         assert!(with(&|o| o.tools = Some("Read".into())).is_err());
         assert!(with(&|o| o.permission_mode = Some("bypassPermissions".into())).is_err());

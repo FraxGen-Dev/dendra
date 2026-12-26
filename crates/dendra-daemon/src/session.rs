@@ -178,6 +178,23 @@ impl RunBy {
     }
 }
 
+fn data_only_profile(p: SessionProfile) -> SessionProfile {
+    let mut disallowed_tools = p.disallowed_tools;
+    disallowed_tools.push("mcp__*".into());
+    SessionProfile {
+        append_prompt_file: None,
+        turn_note: None,
+        mcp_config_file: None,
+        plugin_dirs: Vec::new(),
+        disallowed_tools,
+        tools: Some(Vec::new()),
+        no_project: true,
+        off_card: true,
+        codex: None,
+        ..p
+    }
+}
+
 fn unsupported(node_id: i64, provider: &str) -> String {
     t!(
         "노드 {node_id}의 에이전트({provider})는 아직 지원하지 않습니다.",
@@ -830,6 +847,7 @@ impl Sessions {
             true,
             Some("이어서 해 줘"),
             true,
+            false,
         )
         .unwrap()
         .0
@@ -847,6 +865,7 @@ impl Sessions {
         web: bool,
         said: Option<&str>,
         fresh: bool,
+        no_tools: bool,
     ) -> Result<Profiled, String> {
         if crate::hr::look::is_look(self, node_id) {
             return Ok((crate::hr::look::profile(), Vec::new(), None, None, None));
@@ -959,6 +978,8 @@ impl Sessions {
                 reviews,
                 review_checks,
                 unattended,
+                no_tools,
+                asks: web,
                 works_waiting,
                 review_briefs,
                 web,
@@ -2133,7 +2154,11 @@ impl Sessions {
             starts_cards: by.cause == "person" && by.via.is_empty(),
             said: by.person_written().then_some(message),
         };
-        let settled = self.settle_as(node_id, options, true).and_then(|c| {
+        let settled = match &options.data_only {
+            Some(_) => Ok(None),
+            None => self.settle_as(node_id, options, true),
+        }
+        .and_then(|c| {
             if c.is_some() {
                 plan = self.plan_open(node_id)?;
             }
@@ -2266,9 +2291,13 @@ impl Sessions {
                 format!("{why}\n\n{result_text}")
             };
         }
+        let (kept_request, result_text) = match &options.data_only {
+            Some(name) => (name.clone(), String::new()),
+            None => (message.to_string(), result_text),
+        };
         let entry = NewLedgerEntry {
             requested_at,
-            request: message.to_string(),
+            request: kept_request,
             requester: self.requester_of(by),
             node_id,
             turn_id: facts.turn_id,
@@ -2432,12 +2461,33 @@ impl Sessions {
                 asks,
                 said,
                 matches!(open, Open::Start { .. }),
+                options.tools.as_deref() == Some(""),
             )
             .map_err(|e| with_notices(e, &notices))?;
+        let empty = options.data_only.is_some() || options.bare.is_some();
+        let mut profile = if empty {
+            data_only_profile(profile)
+        } else {
+            profile
+        };
+        let _bare = match &options.bare {
+            Some(text) => {
+                let (file, hold) = self
+                    .data_dir()
+                    .ok_or_else(|| t!("데이터 폴더를 모름").to_string())
+                    .and_then(|d| dendra_core::personal::compose::bare_prompt(d, text))
+                    .map_err(|e| with_notices(e, &notices))?;
+                profile.append_prompt_file = Some(file);
+                Some(hold)
+            }
+            None => None,
+        };
         notices.extend(profile_notes);
-        facts.notebook = notebook;
-        facts.rules = rules;
-        facts.guide = guide;
+        if !empty {
+            facts.notebook = notebook;
+            facts.rules = rules;
+            facts.guide = guide;
+        }
         let mut worktree_gate = match &self.data {
             Some(data) => dendra_core::isolate::WorktreeGate::global()
                 .enter_cwd(data, Path::new(&cwd), gate_turn(&profile))
@@ -2545,8 +2595,11 @@ impl Sessions {
                             facts.model = model;
                         }
                         let t = self.ensure_turn(node_id, &mut turn_id)?;
-                        self.store()
-                            .add_assistant_message(t, &uuid, &preview(&text))?;
+                        let kept = match &options.data_only {
+                            Some(name) => name.clone(),
+                            None => preview(&text),
+                        };
+                        self.store().add_assistant_message(t, &uuid, &kept)?;
                         let (said, steps) = said_and_steps(&parts, Path::new(&cwd));
                         on(Progress::Assistant {
                             text: said,
@@ -2647,7 +2700,11 @@ impl Sessions {
         };
         facts.turn_id = Some(turn_id);
 
-        match self.backup.save(adapter, &session_id, Path::new(&cwd)) {
+        let copied = match options.data_only {
+            Some(_) => Ok(Saved::Unsupported),
+            None => self.backup.save(adapter, &session_id, Path::new(&cwd)),
+        };
+        match copied {
             Ok(Saved::Copied(_) | Saved::Unsupported) => {}
             Ok(Saved::NoOriginal) => notices.push(t!(
                 "세션 {session_id}의 대화 기록 원본을 찾지 못해 사본을 만들지 못했습니다.",
@@ -2706,7 +2763,7 @@ impl Sessions {
             }
             return Err(msg);
         }
-        let ok = !report_end.is_error && !stopped;
+        let ok = !report_end.is_error && !stopped && options.data_only.is_none();
         notices.extend(crate::done_mark::apply(self, node_id, &report_end.text, ok));
         if asks && starts_cards && !report_end.is_error {
             notices.extend(crate::cards::closing_notes(self, node_id, &report_end.text));
@@ -2847,7 +2904,13 @@ impl Sessions {
             );
             return;
         }
-        let auto = crate::allow::auto_read(self, node_id, &p.tool, &p.input, cwd, rl);
+        let top = crate::allow::top_write(self, &p.tool, &p.input, cwd, rl);
+        let at_top = top != crate::allow::Auto::Ask;
+        let auto = if at_top {
+            top
+        } else {
+            crate::allow::auto_read(self, node_id, &p.tool, &p.input, cwd, rl)
+        };
         if let crate::allow::Auto::Refuse(message) = &auto {
             let _ = control.answer_permission(
                 &p.request_id,
@@ -2861,7 +2924,11 @@ impl Sessions {
                 &p.tool,
                 &asked,
                 false,
-                "데이터 폴더를 품은 찾기",
+                if at_top {
+                    "회사 폴더 맨 위의 새 파일"
+                } else {
+                    "데이터 폴더를 품은 찾기"
+                },
                 "Dendra",
             );
             return;
@@ -2879,7 +2946,11 @@ impl Sessions {
                 &p.tool,
                 &asked,
                 sent.is_ok(),
-                "회사 파일 읽기",
+                if at_top {
+                    "회사 폴더 맨 위의 있던 파일"
+                } else {
+                    "회사 파일 읽기"
+                },
                 "Dendra",
             );
             return;
@@ -4145,7 +4216,12 @@ mod tests {
         let cwd = root.join("작업 폴더");
         let repo = root.join("회사 저장소");
         std::fs::create_dir_all(&cwd).unwrap();
-        std::fs::create_dir_all(repo.join("company")).unwrap();
+        std::fs::create_dir_all(repo.join("company").join("rules")).unwrap();
+        std::fs::write(
+            repo.join("company").join("rules").join("work.md"),
+            "---\nkind: rule\n---\n# 일하는 기준\n\n- 환불 접수는 영업일 14일 안에 끝낸다\n",
+        )
+        .unwrap();
         std::fs::write(
             repo.join("company").join("facts.md"),
             "- 환불 기한: 7일\n- 전화: 02-123-4567\n",
@@ -4154,7 +4230,11 @@ mod tests {
         if !git_init(&repo) {
             return;
         }
-        std::fs::write(cwd.join("답.txt"), "환불 기한은 7일입니다.").unwrap();
+        std::fs::write(
+            cwd.join("답.txt"),
+            "환불 기한은 7일입니다.\n환불 접수는 영업일 14일 안입니다.",
+        )
+        .unwrap();
         let cwd = paths::final_path(&cwd).unwrap();
         let store = Store::open_in_memory().unwrap();
         store
@@ -4180,7 +4260,8 @@ mod tests {
                 fail_open: false,
             }),
             Backup::new(root.join("사본")),
-        );
+        )
+        .with_data(root.join("data"));
         let used = |turn: i64| {
             crate::used::of_node(&s, node.id)
                 .unwrap()
@@ -4191,9 +4272,18 @@ mod tests {
         let r = s
             .send(node.id, "환불은 언제까지야?", &TurnOptions::default())
             .unwrap();
-        assert_eq!(used(r.turn_id), Some(vec!["환불 기한: 7일".to_string()]));
+        let rule = "환불 접수는 영업일 14일 안에 끝낸다";
+        assert_eq!(
+            used(r.turn_id),
+            Some(vec!["환불 기한: 7일".to_string(), rule.to_string()])
+        );
         let d = crate::used::detail(&s, node.id, r.turn_id).unwrap();
         assert_eq!((d[0].by.as_str(), d[0].gone), ("시험", false), "{d:?}");
+        assert_eq!(
+            (d[1].by.as_str(), d[1].gone, d[1].place.as_str()),
+            ("시험", false, "일하는 기준"),
+            "{d:?}"
+        );
         assert!(
             crate::used::detail(&s, node.id + 1, r.turn_id)
                 .unwrap()
@@ -4854,6 +4944,7 @@ mod tests {
         let repo = tmp.join("서비스 저장소").join("결제 서버");
         std::fs::create_dir_all(&data).unwrap();
         git_repo(&repo);
+        let _plain = crate::plain_token::NoPrivileges::on();
         let me = format!(
             "{}\\{}",
             std::env::var("USERDOMAIN").unwrap(),

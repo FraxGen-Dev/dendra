@@ -121,6 +121,10 @@ fn known(line: &str) -> bool {
             .is_ok_and(|h| shipped::TEXTS.binary_search(&h).is_ok())
 }
 
+pub fn shipped_text(text: &str) -> bool {
+    known(text) || known(&format!("- {text}")) || super::shorter::shipped_line(&format!("- {text}"))
+}
+
 fn blank(line: &str) -> bool {
     let t = line.trim();
     let hole = |s: &str| s.starts_with('<') && s.ends_with('>');

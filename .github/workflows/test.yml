@@ -1,0 +1,86 @@
+# Runs every test on GitHub's own machines. Read access only, no secrets.
+name: tests
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST: 1.100.1
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  windows:
+    name: ${{ matrix.part }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [lint, core, daemon, program-1, program-2, program-3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST --profile minimal --component rustfmt,clippy --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          rustup default $env:RUST
+      - name: Build
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            lint) cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings; exit ;;
+            core) set -- -p dendra-core ;;
+            daemon) set -- -p dendra-daemon ;;
+            program-*)
+              set -- -p dndr
+              [ "$PART" = program-1 ] && set -- "$@" --lib --bins
+              k=0
+              for f in crates/dndr/tests/*.rs; do
+                k=$((k % 3 + 1))
+                [ "$PART" = "program-$k" ] && set -- "$@" --test "$(basename "$f" .rs)"
+              done ;;
+          esac
+          echo "$*" > args.txt
+          cargo test "$@" --no-run
+      # The runner is an administrator; people's PCs are not. Run the tests with an ordinary user's rights.
+      - name: Test
+        if: matrix.part != 'lint'
+        shell: pwsh
+        run: |
+          # A short temp folder: the tests make deep paths inside it.
+          New-Item -ItemType Directory -Force C:\t, C:\run | Out-Null
+          foreach ($d in 'C:\t', 'C:\run', $env:GITHUB_WORKSPACE) { icacls $d /grant "${env:USERNAME}:(OI)(CI)F" /T /C /Q | Out-Null }
+          $keep = 'PATH', 'CARGO_TERM_COLOR', 'CARGO_PROFILE_DEV_DEBUG', 'CARGO_PROFILE_TEST_DEBUG', 'CARGO_HOME', 'RUSTUP_HOME'
+          $lines = @('@echo off', 'chcp 65001 >nul', 'set "TMP=C:\t"', 'set "TEMP=C:\t"')
+          foreach ($k in $keep) { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { $lines += "set `"$k=$v`"" } }
+          $lines += "cd /d `"$env:GITHUB_WORKSPACE`""
+          $lines += 'whoami /groups | findstr /i "S-1-5-32-544 S-1-16-" > C:\run\who.txt'
+          $lines += "cargo test $(Get-Content args.txt) --no-fail-fast > C:\run\out.txt 2>&1"
+          $lines += '(echo %errorlevel%)> C:\run\code.tmp'
+          $lines += 'move /y C:\run\code.tmp C:\run\code.txt >nul'
+          [IO.File]::WriteAllLines('C:\run\run.cmd', $lines)
+          runas /trustlevel:0x20000 'cmd /c C:\run\run.cmd'
+          $end = (Get-Date).AddMinutes(50)
+          while (-not (Test-Path C:\run\code.txt) -and (Get-Date) -lt $end) { Start-Sleep 3 }
+          Get-Content C:\run\who.txt
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $out = @(Get-Content C:\run\out.txt -Encoding utf8)
+          $out
+          $sum = 0, 0, 0
+          foreach ($l in $out) { if ($l -match '^test result.* (\d+) passed; (\d+) failed; (\d+) ignored') { $sum[0] += $matches[1]; $sum[1] += $matches[2]; $sum[2] += $matches[3] } }
+          "${{ matrix.part }}: passed $($sum[0]) failed $($sum[1]) ignored $($sum[2])" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          if (-not (Test-Path C:\run\code.txt)) { 'The tests did not finish in time.'; exit 1 }
+          $code = [int](Get-Content C:\run\code.txt).Trim()
+          exit $code

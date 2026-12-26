@@ -603,3 +603,109 @@ fn 색과_카드_번호의_숫자는_값이_아니다() {
     );
     assert!(v.is_empty(), "{v:?}");
 }
+
+#[test]
+fn 한쪽만_고친_줄과_앞으로_바뀔_값을_가린다() {
+    let left = |old: &str, new: &str, was: &str, now: &str| {
+        let c = Change {
+            path: "company/facts.md".into(),
+            old: old.into(),
+            new: new.into(),
+        };
+        left_behind(&c, was, now, "2026-12-27")
+    };
+    let count = |now| {
+        left(
+            "검색 개수: 20개",
+            "검색 개수: 50개",
+            "20개씩 보이고 20개가 안 되면",
+            now,
+        )
+    };
+    assert!(count("50개씩 보이고 20개가 안 되면"));
+    assert!(!count("50개씩 보이고 50개가 안 되면"));
+    assert!(!left(
+        "개수: 20개",
+        "개수: 50개",
+        "20개씩 본다",
+        "20개씩 볼까"
+    ));
+    let word = |new, now| {
+        left(
+            "교육 주: 첫째 주",
+            new,
+            "첫째 주에 열고 첫째 주에 닫는다",
+            now,
+        )
+    };
+    assert!(word("교육 주: 둘째 주", "둘째 주에 열고 첫째 주에 닫는다"));
+    assert!(!word("교육 주: 둘째 주", "둘째 주에 열고 둘째 주에 닫는다"));
+    assert!(!left(
+        "확인: 전화",
+        "확인: 전화나 문자",
+        "전화로 하고 전화를 못 받으면",
+        "전화나 문자로 하고 전화를 못 받으면"
+    ));
+    assert!(left(
+        "바탕색: #c96b3c",
+        "바탕색: #1a2b3c",
+        "#c96b3c을 쓰고 #C96B3C보다 밝게",
+        "#1a2b3c을 쓰고 #C96B3C보다 밝게"
+    ));
+
+    let open = |start: &str, now: &str| {
+        left(
+            "여는 때: 오전 10시",
+            &format!("여는 때: {start}부터 오전 11시"),
+            "오전 10시에 열고 오전 10시 전에는 받지 않는다",
+            now,
+        )
+    };
+    let one = |start: &str| {
+        open(
+            start,
+            &format!("오전 10시에 열고({start}부터 오전 11시) 오전 10시 전에는 받지 않는다"),
+        )
+    };
+    for start in ["다음 달", "3월", "2027년 2월", "2027년", "2026년 12월 30일"] {
+        assert!(!one(start), "{start}");
+    }
+    for start in [
+        "지난 11월",
+        "11월",
+        "12월",
+        "2026년 11월",
+        "2026년 12월",
+        "2026년 12월 1일",
+        "개편",
+    ] {
+        assert!(one(start), "{start}");
+    }
+    assert!(open(
+        "3월",
+        "오전 10시에 열고(3월부터 오전 11시) 오전 11시 전에는 받지 않는다"
+    ));
+    assert!(open("3월", "오전 11시에 열고 오전 10시 전에는 받지 않는다"));
+    assert!(open(
+        "3월",
+        "오전 10시에 열고(3월부터 바뀜) 오전 10시 전에는 받지 않는다"
+    ));
+    let gift = |now| {
+        left(
+            "선물: 스티커",
+            "선물: 3월부터 머그컵",
+            "스티커를 주고 스티커가 없으면 묻는다",
+            now,
+        )
+    };
+    assert!(!gift(
+        "스티커(3월부터 머그컵)를 주고 스티커(3월부터 머그컵)가 없으면 묻는다"
+    ));
+    assert!(gift("머그컵을 주고 스티커가 없으면 묻는다"));
+    assert!(!left(
+        "Fee: $30",
+        "Fee: $40 from March",
+        "The fee is $30 and never above $30",
+        "The fee is $30 ($40 from March) and never above $30"
+    ));
+}
