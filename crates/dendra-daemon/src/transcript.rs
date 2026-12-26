@@ -40,6 +40,10 @@ impl Backup {
         Ok(self.dir.join(adapter.provider()).join(name))
     }
 
+    pub fn copy_of(&self, provider: &str, session_id: &str) -> PathBuf {
+        self.dir.join(provider).join(format!("{session_id}.jsonl"))
+    }
+
     pub fn save(
         &self,
         adapter: &dyn Adapter,

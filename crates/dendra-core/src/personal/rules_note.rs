@@ -341,6 +341,39 @@ pub fn block(
     Some(out)
 }
 
+pub fn since(l: Lang, rules: &[Rule], base: &Versions, scope: &Scope) -> Option<String> {
+    const NAMES: usize = 12;
+    let now = versions(rules);
+    let one = |s: &str| safe(s).split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut names: Vec<String> = rules
+        .iter()
+        .filter(|r| base.get(&r.path) != now.get(&r.path))
+        .map(|r| format!("{} ({})", one(&r.title), one(&r.path)))
+        .collect();
+    names.extend(
+        base.keys()
+            .filter(|p| !now.contains_key(*p) && covers(scope, p))
+            .map(|p| t_in!(l, "빠진 규칙 {path}", path = one(p)).to_string()),
+    );
+    if names.is_empty() {
+        return None;
+    }
+    let more = names.len().saturating_sub(NAMES);
+    names.truncate(NAMES);
+    if more > 0 {
+        names.push(t_in!(l, "그 밖에 {n}개", n = more).to_string());
+    }
+    Some(
+        t_in!(
+            l,
+            "이 대화를 시작한 뒤 바뀐 회사 규칙: {names}. 앞부분의 답은 그때의 규칙으로 쓴 것일 수 있다. 지금 규칙을 따르고, \
+             묻는 것에 관한 앞의 답이나 만든 파일이 지금 규칙과 어긋나면 그 점을 짧게 알린다.\n",
+            names = names.join(", ")
+        )
+        .to_string(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,6 +416,24 @@ mod tests {
             assert_ne!(defuse(&b), b);
             assert!(!defuse(&b).starts_with('['));
         }
+    }
+
+    #[test]
+    fn 접은_대화에는_바뀐_규칙의_이름만_알린다() {
+        let old = [
+            rule("company/rules/a.md", "x"),
+            rule("company/rules/b.md", "x"),
+        ];
+        let now = [
+            rule("company/rules/a.md", "본문은 싣지 않는다"),
+            rule("company/rules/c.md", "x"),
+        ];
+        let n = since(Lang::Ko, &now, &versions(&old), &Scope::All).unwrap();
+        for s in ["a.md", "빠진 규칙 company/rules/b.md", "c.md"] {
+            assert!(n.contains(s), "{s}: {n}");
+        }
+        assert!(!n.contains("본문은 싣지"), "{n}");
+        assert_eq!(since(Lang::Ko, &now, &versions(&now), &Scope::All), None);
     }
 
     #[test]

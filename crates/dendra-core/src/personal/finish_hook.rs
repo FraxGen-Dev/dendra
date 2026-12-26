@@ -120,7 +120,7 @@ fn marked(s: &str) -> bool {
         })
 }
 
-fn tail(path: &Path) -> Option<String> {
+pub fn tail(path: &Path) -> Option<String> {
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     f.seek(SeekFrom::Start(len.saturating_sub(TAIL_MAX))).ok()?;

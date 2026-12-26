@@ -161,6 +161,7 @@ pub fn run_with(
         let s = s
             .with_worktrees(dir.join("worktrees"))
             .with_data(dir.clone())
+            .with_fold(session::FoldMode::from_env())
             .with_onboarding(onboard.clone());
         let exe = std::env::current_exe().map_err(|e| e.to_string());
         let s = match &exe {

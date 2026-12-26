@@ -531,7 +531,7 @@ impl Source for crate::session::Sessions {
     }
 }
 
-type Transcript = (PathBuf, String, HashMap<String, i64>);
+type Transcript = (PathBuf, Vec<String>, HashMap<String, i64>);
 
 fn transcript_of(
     sessions: &crate::session::Sessions,
@@ -554,7 +554,9 @@ fn transcript_of(
         .map(|m| (m.uuid, m.turn_id))
         .collect();
     let dir = data.join("transcripts").join(provider);
-    Ok(Some((dir, sid.to_string(), want)))
+    let mut sids = sessions.folded_sessions(node_id);
+    sids.push(sid.to_string());
+    Ok(Some((dir, sids, want)))
 }
 
 pub const TICK: Duration = Duration::from_secs(2);

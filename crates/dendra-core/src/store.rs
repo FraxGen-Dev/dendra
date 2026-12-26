@@ -1389,6 +1389,33 @@ impl Store {
             .map_err(|e| e.to_string())
     }
 
+    pub fn turn_age(&self, turn_id: i64) -> Result<Option<i64>, String> {
+        self.conn
+            .query_row(
+                "SELECT CAST(strftime('%s', 'now') AS INTEGER) - CAST(strftime('%s', ended_at) AS INTEGER)
+                 FROM turn WHERE id = ?1",
+                [turn_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map(Option::flatten)
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn message_session(&self, node_id: i64, uuid: &str) -> Result<Option<String>, String> {
+        self.conn
+            .query_row(
+                "SELECT l.session_id FROM assistant_message m
+                 JOIN turn t ON t.id = m.turn_id JOIN ledger l ON l.turn_id = t.id
+                 WHERE t.node_id = ?1 AND m.uuid = ?2",
+                params![node_id, uuid],
+                |r| r.get(0),
+            )
+            .optional()
+            .map(Option::flatten)
+            .map_err(|e| e.to_string())
+    }
+
     pub fn turns(&self, node_id: i64) -> Result<Vec<Turn>, String> {
         let mut stmt = self
             .conn
@@ -1498,6 +1525,20 @@ impl Store {
                 row_to_ledger,
             )
             .optional()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn ledger_of_node(&self, node_id: i64) -> Result<Vec<LedgerEntry>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT {LEDGER_COLUMNS} FROM {LEDGER_FROM} WHERE node_id = ?1 ORDER BY id"
+            ))
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([node_id], row_to_ledger)
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())
     }
 

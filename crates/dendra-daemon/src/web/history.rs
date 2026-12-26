@@ -12,6 +12,14 @@ pub struct TurnText {
     pub text: String,
 }
 
+fn all_lines(
+    dir: &Path,
+    sessions: &[String],
+    want: &HashMap<String, i64>,
+) -> Vec<(i64, serde_json::Value)> {
+    sessions.iter().flat_map(|s| lines(dir, s, want)).collect()
+}
+
 fn lines(
     dir: &Path,
     session_id: &str,
@@ -59,8 +67,8 @@ fn lines(
     out
 }
 
-pub fn collect(dir: &Path, session_id: &str, want: &HashMap<String, i64>) -> Vec<TurnText> {
-    let mut out: Vec<TurnText> = lines(dir, session_id, want)
+pub fn collect(dir: &Path, sessions: &[String], want: &HashMap<String, i64>) -> Vec<TurnText> {
+    let mut out: Vec<TurnText> = all_lines(dir, sessions, want)
         .into_iter()
         .filter_map(|(turn_id, v)| {
             let text = text_of(&v);
@@ -79,8 +87,8 @@ pub fn collect(dir: &Path, session_id: &str, want: &HashMap<String, i64>) -> Vec
     out.split_off(skip)
 }
 
-pub fn tool_turns(dir: &Path, session_id: &str, want: &HashMap<String, i64>) -> Vec<i64> {
-    let mut out: Vec<i64> = lines(dir, session_id, want)
+pub fn tool_turns(dir: &Path, sessions: &[String], want: &HashMap<String, i64>) -> Vec<i64> {
+    let mut out: Vec<i64> = all_lines(dir, sessions, want)
         .into_iter()
         .filter(|(_, v)| {
             v.pointer("/message/content")
@@ -163,8 +171,9 @@ mod tests {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
-        assert_eq!(tool_turns(&dir, "s-1", &want), vec![1]);
-        let got = collect(&dir, "s-1", &want);
+        let one = |s: &str| [s.to_string()];
+        assert_eq!(tool_turns(&dir, &one("s-1"), &want), vec![1]);
+        let got = collect(&dir, &one("s-1"), &want);
         assert_eq!(
             got,
             vec![
@@ -182,9 +191,9 @@ mod tests {
                 },
             ]
         );
-        assert!(collect(&dir, r"..\s-1", &want).is_empty());
-        assert!(collect(&dir, "없음", &want).is_empty());
-        assert!(collect(&dir, "s-2", &want).is_empty());
+        assert!(collect(&dir, &one(r"..\s-1"), &want).is_empty());
+        assert!(collect(&dir, &one("없음"), &want).is_empty());
+        assert!(collect(&dir, &one("s-2"), &want).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

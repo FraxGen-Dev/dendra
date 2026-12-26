@@ -4117,6 +4117,34 @@ fn 서비스_규칙의_바뀜은_그_서비스의_대화에만_알린다() {
 }
 
 #[test]
+fn 접은_대화는_그_뒤_바뀐_규칙의_이름을_받는다() {
+    let e = env("접고 규칙");
+    let data = e.repo.parent().unwrap().join("규칙 데이터");
+    std::fs::create_dir_all(&data).unwrap();
+    let node = card_node(&e, "견적");
+    e.s.store()
+        .attach_session(node, "claude", "세션-1", "C:\\x")
+        .unwrap();
+    let ask = || e.s.test_rules(&data, &e.repo, node, &e.repo);
+    assert_eq!(ask(), None);
+    e.s.store().begin_turn(node).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    let rel = "company/style/README.md";
+    let text = format!("{}\n- 하자보수는 1년이다\n", read(&e, rel));
+    commit_file(&e, rel, &text, "기준");
+    e.s.fold_start(node, "세션-1").unwrap();
+    let note = e.s.test_fresh(&data, &e.repo, node).0.expect("바뀐 규칙");
+    assert!(note.contains(rel) && !note.contains("하자보수"), "{note}");
+    let other = card_node(&e, "다른 일");
+    e.s.store()
+        .attach_session(other, "claude", "세션-2", "C:\\x")
+        .unwrap();
+    e.s.store().begin_turn(other).unwrap();
+    e.s.fold_start(other, "세션-2").unwrap();
+    assert_eq!(e.s.test_fresh(&data, &e.repo, other).0, None);
+}
+
+#[test]
 fn 바꾸는_제안은_새로_든_말만_찾고_일하는_기준은_처음에_만든다() {
     let e = env("기준 바꾸기");
     let node = card_node(&e, "카드 001 쏠림");

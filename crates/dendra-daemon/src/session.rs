@@ -19,6 +19,9 @@ use crate::touched::{self, GitSnapshot};
 use crate::transcript::{Backup, Ensured, Saved};
 use crate::words;
 
+mod fold;
+pub(crate) use fold::FoldMode;
+
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 
 const CLIENT_POLL: Duration = Duration::from_millis(200);
@@ -63,6 +66,8 @@ pub struct Sessions {
     pub(crate) ready_lock: Mutex<()>,
     asks: Arc<Mutex<HashMap<String, Pending>>>,
     ask_wait: Duration,
+    fold: FoldMode,
+    fold_rest: i64,
     ask_threads: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) limits: crate::limits::Limits,
     revoke_backoff: Mutex<RevokeBackoff>,
@@ -122,6 +127,7 @@ struct Pending {
 }
 
 struct Plan {
+    folded: Option<String>,
     provider: String,
     open: Open,
     cwd: String,
@@ -603,6 +609,8 @@ impl Sessions {
             done_said: Mutex::default(),
             done_given: Mutex::default(),
             rules_left: Mutex::default(),
+            fold: FoldMode::default(),
+            fold_rest: fold::REST_SECS,
         }
     }
 
@@ -1047,7 +1055,12 @@ impl Sessions {
         };
         if !started {
             let base = match parent {
-                Some(p) => load(p).map_or_else(Versions::new, |s| s.base),
+                Some(p) => {
+                    let from = self.forked_from(p, node_id);
+                    load(p)
+                        .filter(|x| from.as_ref().is_none_or(|f| *f == x.s))
+                        .map_or_else(Versions::new, |s| s.base)
+                }
                 None => now.clone(),
             };
             let first = RulesSeen {
@@ -1061,7 +1074,15 @@ impl Sessions {
                 let _ = self.store().set_setting(&rules_key(node_id), &v);
             }
             if parent.is_none() {
-                return (None, None);
+                let since = self
+                    .folding(node_id)
+                    .then(|| self.store().first_turn_epoch(node_id).ok().flatten())
+                    .flatten()
+                    .and_then(|t| rules_note::versions_before(data, repo, t))
+                    .and_then(|base| {
+                        rules_note::since(dendra_core::lang::repo(repo), &rules, &base, &scope)
+                    });
+                return (since, None);
             }
         }
         let mut seen = load(node_id)
@@ -1141,7 +1162,12 @@ impl Sessions {
         let save = |s: &GuideSeen| serde_json::to_string(s).ok();
         if !started {
             let base = match parent {
-                Some(p) => load(p).map_or_else(String::new, |s| s.base),
+                Some(p) => {
+                    let from = self.forked_from(p, node_id);
+                    load(p)
+                        .filter(|x| from.as_ref().is_none_or(|f| *f == x.s))
+                        .map_or_else(String::new, |s| s.base)
+                }
                 None => now.clone(),
             };
             let first = GuideSeen {
@@ -2133,6 +2159,9 @@ impl Sessions {
             sessions: self,
             node_id,
         };
+        if self.fold_undo(node_id) {
+            plan = self.plan_open(node_id)?;
+        }
         crate::board_sync::turn_started(node_id);
         let started = Instant::now();
         let requested_at = self.store().now()?;
@@ -2170,6 +2199,17 @@ impl Sessions {
                 self.store().set_native_session(node_id, &sid)?;
                 plan.open = Open::Start { session_id: sid };
                 plan.needs = None;
+            } else if let Some(note) = self.fold_note(node_id, &plan, options, by, unattended)
+                && let Open::Resume { session_id } = &plan.open
+            {
+                match self.fold_start(node_id, session_id) {
+                    Ok(sid) => {
+                        plan.open = Open::Start { session_id: sid };
+                        plan.needs = None;
+                        plan.folded = Some(note);
+                    }
+                    Err(e) => eprintln!("dndr daemon: {e}"),
+                }
             }
             Ok(c)
         });
@@ -2177,6 +2217,7 @@ impl Sessions {
             Ok(_) => self.run_turn(node_id, &ask, plan, &stop, &mut facts),
             Err(e) => Err(e.clone()),
         };
+        self.fold_undo(node_id);
         if let Ok(Some(c)) = &settled
             && let (Ok(r), Some(_)) = (&mut result, &c.instead)
         {
@@ -2409,6 +2450,7 @@ impl Sessions {
             open,
             cwd,
             needs,
+            folded,
         } = plan;
         let adapter = self
             .adapter_of(&provider)
@@ -2483,6 +2525,13 @@ impl Sessions {
             None => None,
         };
         notices.extend(profile_notes);
+        let mut fold_pending = folded.is_some();
+        if let Some(fold) = folded {
+            profile.turn_note = Some(match profile.turn_note.take() {
+                Some(n) => format!("{fold}\n{n}"),
+                None => fold,
+            });
+        }
         if !empty {
             facts.notebook = notebook;
             facts.rules = rules;
@@ -2652,6 +2701,10 @@ impl Sessions {
                     }
                     Event::Other { .. } => Ok(false),
                 })();
+                if fold_pending && turn_id.is_some() {
+                    self.fold_done(node_id);
+                    fold_pending = false;
+                }
                 match step {
                     Ok(false) => {}
                     Ok(true) => break,
@@ -2816,12 +2869,14 @@ impl Sessions {
             let parent = st
                 .get_node(parent_id)?
                 .ok_or_else(|| t!("부모 노드 {parent_id}이 없습니다.", parent_id = parent_id))?;
-            let from = parent.native_session_id.ok_or_else(|| {
-                t!(
-                    "부모 노드 {parent_id}에 세션이 없습니다.",
-                    parent_id = parent_id
-                )
-            })?;
+            let from = fold::fork_source(&st, parent_id, point)
+                .or(parent.native_session_id)
+                .ok_or_else(|| {
+                    t!(
+                        "부모 노드 {parent_id}에 세션이 없습니다.",
+                        parent_id = parent_id
+                    )
+                })?;
             needs = Some((from.clone(), parent.cwd.unwrap_or_else(|| cwd.clone())));
             let at = if adapter.forks_midway() {
                 Some(point.clone())
@@ -2850,6 +2905,7 @@ impl Sessions {
             }
         };
         Ok(Plan {
+            folded: None,
             provider: provider.clone(),
             open,
             cwd: cwd.clone(),
