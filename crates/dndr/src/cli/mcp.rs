@@ -211,7 +211,7 @@ pub fn tool() -> Value {
     json!({
         "name": TOOL,
         "description": t!("Dendra 명령(dndr)을 셸 없이 부른다. args에 dndr 뒤의 인자를 하나씩 넣는다(빈칸이 든 글도 하나로). \
-                        예: [\"card\",\"show\",\"3\"], [\"card\",\"note\",\"3\",\"검토 결과: …\"]. \
+                        예: [\"card\",\"show\",\"3\"], [\"find\",\"환불 기한\"]. \
                         묶음: find, card, session, ask, curator, log, role, report, node, table, shot, help(쓰는 법)."),
         "inputSchema": {
             "type": "object",

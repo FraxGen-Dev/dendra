@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "dendra-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "libc",
  "rusqlite",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "dendra-daemon"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dendra-core",
  "serde",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "dndr"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crossterm",
  "dendra-core",

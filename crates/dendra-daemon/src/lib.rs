@@ -86,6 +86,10 @@ pub fn run_with(
     data_dir: Option<PathBuf>,
     onboard: Option<Arc<dyn Onboarding>>,
 ) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Err(e) = dendra_core::proc::own_files_as_user() {
+        eprintln!("dndr daemon: own_files_as_user: {e}");
+    }
     let dir = paths::data_dir(data_dir)?;
     paths::create_data_dir(&dir).map_err(|e| {
         t!(

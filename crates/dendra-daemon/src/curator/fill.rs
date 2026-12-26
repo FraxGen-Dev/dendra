@@ -1204,20 +1204,35 @@ fn wants_word(f: &Found, a: &Against) -> bool {
         }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static MEANWHILE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+fn moved(before: &[Cand], now: &[Cand]) -> Vec<Cand> {
+    let old: HashMap<u32, &Cand> = before.iter().map(|c| (c.id, c)).collect();
+    now.iter()
+        .filter(|c| {
+            old.get(&c.id)
+                .is_none_or(|o| o.found != c.found || o.weighed != c.weighed)
+        })
+        .cloned()
+        .collect()
+}
+
 fn view(sessions: &Sessions, place: &Place, notes: Vec<String>) -> Result<Value, String> {
     let first = {
         let _g = held(&LOCK);
         place.load(sessions)?
     };
     let mut against = compared(place, &first.cands)?;
+    #[cfg(test)]
+    if let Some(f) = MEANWHILE.take() {
+        f();
+    }
     let _g = held(&LOCK);
     let mut st = place.load(sessions)?;
-    let late: Vec<Cand> = st
-        .cands
-        .iter()
-        .filter(|c| !against.contains_key(&c.id))
-        .cloned()
-        .collect();
+    let late = moved(&first.cands, &st.cands);
     if !late.is_empty() {
         against.extend(compared(place, &late)?);
     }

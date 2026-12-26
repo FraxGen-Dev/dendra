@@ -382,6 +382,42 @@ fn 모델이_견준_줄은_바뀐_부분만_고친다() {
 }
 
 #[test]
+fn 그리는_사이에_견준_답도_보인다() {
+    let e = env("그리는 사이");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "# 수첩\n\n- 시작 요금: 월 19,000원\n",
+        "수첩",
+    );
+    let key = format!(
+        "curator_fill:{}",
+        e.s.knowledge_repo().unwrap().unwrap().display()
+    );
+    let state = |weighed: Value| {
+        json!({ "next": 2, "cands": [{ "id": 2, "doc": 1, "weighed": weighed,
+            "found": { "kind": "fact", "name": "작은 상품 값", "value": "다달이 21,000원", "quote": "작은 상품은 다달이 21,000원." } }],
+            "docs": [{ "id": 1, "name": "a.txt", "chars": 1, "chunks": 1, "done": [0], "failed": [], "reading": false,
+                "secrets": 0, "dropped": 0, "cost": 0.0, "streak": 0, "note": "" }] })
+        .to_string()
+    };
+    e.s.store().set_setting(&key, &state(Value::Null)).unwrap();
+    let after = state(json!({
+        "changed": [["시작 요금: 월 19,000원", "시작 요금: 월 21,000원"]], "same": null, "clash": []
+    }));
+    let s = e.s.clone();
+    super::super::fill::MEANWHILE.set(Some(Box::new(move || {
+        s.store().set_setting(&key, &after).unwrap();
+    })));
+    let v = fill(&e.s, FillOp::View).unwrap();
+    assert_eq!(
+        cand(&v, "다달이 21,000원")["olds"][0]["line"],
+        "시작 요금: 월 21,000원",
+        "{v}"
+    );
+}
+
+#[test]
 fn 처음부터_있던_줄은_견주지_않는다() {
     let e = env("안내");
     commit_file(

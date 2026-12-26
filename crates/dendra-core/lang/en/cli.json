@@ -388,7 +388,7 @@
  "모르는 도구: {name}": "Unknown tool: {name}",
  "args에 dndr 뒤의 인자를 글 배열로 주십시오. 예: {\"args\": [\"card\", \"show\", \"3\"]}": "Give args as an array of strings: the arguments after dndr. Example: {\"args\": [\"card\", \"show\", \"3\"]}",
  "모르는 메서드: {other}": "Unknown method: {other}",
-  "Dendra 명령(dndr)을 셸 없이 부른다. args에 dndr 뒤의 인자를 하나씩 넣는다(빈칸이 든 글도 하나로). 예: [\"card\",\"show\",\"3\"], [\"card\",\"note\",\"3\",\"검토 결과: …\"]. 묶음: find, card, session, ask, curator, log, role, report, node, table, shot, help(쓰는 법).": "Calls a Dendra command (dndr) without a shell. Put each argument after dndr into args (text with spaces is one item). Examples: [\"card\",\"show\",\"3\"], [\"card\",\"note\",\"3\",\"Review result: …\"]. Groups: find, card, session, ask, curator, log, role, report, node, table, shot, help (usage).",
+  "Dendra 명령(dndr)을 셸 없이 부른다. args에 dndr 뒤의 인자를 하나씩 넣는다(빈칸이 든 글도 하나로). 예: [\"card\",\"show\",\"3\"], [\"find\",\"환불 기한\"]. 묶음: find, card, session, ask, curator, log, role, report, node, table, shot, help(쓰는 법).": "Calls a Dendra command (dndr) without a shell. Put each argument after dndr into args (text with spaces is one item). Examples: [\"card\",\"show\",\"3\"], [\"find\",\"refund window\"]. Groups: find, card, session, ask, curator, log, role, report, node, table, shot, help (usage).",
  "args가 비었습니다. 예: [\"card\", \"show\", \"3\"]": "args is empty. Example: [\"card\", \"show\", \"3\"]",
  "Dendra 도구는 데몬에 요청만 보내는 묶음({groups})만 받습니다. `{first}`은(는) 받지 않습니다(이 PC에서 무엇을 하는 명령은 셸이 있는 사람이 합니다).": "The Dendra tool only accepts groups that just send requests to the daemon ({groups}). `{first}` is not accepted (commands that do things on this PC are for a person with a shell).",
  "됐습니다.": "Done.",

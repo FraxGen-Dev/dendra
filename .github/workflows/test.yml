@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [lint, core, daemon, program-1, program-2, program-3]
+        part: [lint, core, daemon, program-1, program-2, program-3, admin]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +42,7 @@ jobs:
           case "$PART" in
             lint) cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings; exit ;;
             core) set -- -p dendra-core ;;
+            admin) set -- -p dendra-core --lib ;;
             daemon) set -- -p dendra-daemon ;;
             program-*)
               set -- -p dndr
@@ -54,7 +55,8 @@ jobs:
           esac
           echo "$*" > args.txt
           cargo test "$@" --no-run
-      # The runner is an administrator; people's PCs are not. Run the tests with an ordinary user's rights.
+      # The runner is an administrator; most people's PCs are not. Run the tests with an ordinary user's rights.
+      # The admin part runs the isolation tests once more as an administrator.
       - name: Test
         if: matrix.part != 'lint'
         shell: pwsh
@@ -67,11 +69,12 @@ jobs:
           foreach ($k in $keep) { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { $lines += "set `"$k=$v`"" } }
           $lines += "cd /d `"$env:GITHUB_WORKSPACE`""
           $lines += 'whoami /groups | findstr /i "S-1-5-32-544 S-1-16-" > C:\run\who.txt'
-          $lines += "cargo test $(Get-Content args.txt) --no-fail-fast > C:\run\out.txt 2>&1"
+          $only = if ('${{ matrix.part }}' -eq 'admin') { '-- isolate:: low_run:: worktree:: proc::' }
+          $lines += "cargo test $(Get-Content args.txt) --no-fail-fast $only > C:\run\out.txt 2>&1"
           $lines += '(echo %errorlevel%)> C:\run\code.tmp'
           $lines += 'move /y C:\run\code.tmp C:\run\code.txt >nul'
           [IO.File]::WriteAllLines('C:\run\run.cmd', $lines)
-          runas /trustlevel:0x20000 'cmd /c C:\run\run.cmd'
+          if ($only) { cmd /c C:\run\run.cmd } else { runas /trustlevel:0x20000 'cmd /c C:\run\run.cmd' }
           $end = (Get-Date).AddMinutes(50)
           while (-not (Test-Path C:\run\code.txt) -and (Get-Date) -lt $end) { Start-Sleep 3 }
           Get-Content C:\run\who.txt

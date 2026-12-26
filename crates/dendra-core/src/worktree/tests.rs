@@ -12,6 +12,8 @@ impl Drop for Temp {
 }
 
 fn temp(name: &str) -> Temp {
+    #[cfg(windows)]
+    crate::proc::own_files_as_user().unwrap();
     let n = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

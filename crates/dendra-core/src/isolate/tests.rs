@@ -64,6 +64,8 @@ impl Place {
 }
 
 fn place(name: &str) -> Place {
+    #[cfg(windows)]
+    crate::proc::own_files_as_user().unwrap();
     let t = Scratch::new(name);
     let data = t.join(crate::paths::native(r"데이터 폴더\Dendra 자료"));
     let repo = t.join(crate::paths::native(r"지식 저장소\회사 자료"));
@@ -352,6 +354,39 @@ mod windows {
         l.stdout.read_to_end(&mut out).unwrap();
         l.proc.wait().unwrap();
         String::from_utf8_lossy(&out).into_owned()
+    }
+
+    #[test]
+    fn low는_관리자만_읽는_파일을_읽지_못한다() {
+        crate::proc::own_files_as_user().unwrap();
+        let t = Scratch::new("격리 관리자 파일");
+        let secret = t.join("관리자만.txt");
+        std::fs::write(&secret, "ADMIN-ONLY").unwrap();
+        let mine = t.join("Low 자리");
+        std::fs::create_dir_all(&mine).unwrap();
+        win::set_label(&mine, Some(Level::Low)).unwrap();
+        super::icacls(
+            &secret,
+            &["/inheritance:r", "/grant:r", "*S-1-5-32-544:(F)"],
+        );
+        let admin = crate::proc::is_admin().unwrap();
+        assert_eq!(std::fs::read(&secret).is_ok(), admin);
+        let out = run_low(
+            &t,
+            "@echo off\ntype \"%S%\" 2>nul && echo R-READ || echo R-DENY\n\
+             (echo x)> \"%D%\\a.txt\" && echo W-OK\n\
+             whoami /groups /fo csv | findstr \"S-1-5-32-544\"\n\
+             cd /d \"%D%\" && git init -q r && git -C r status --short && echo G-OK\n",
+            &[("S", &secret), ("D", &mine)],
+        );
+        super::icacls(&secret, &["/reset"]);
+        assert!(
+            out.contains("R-DENY") && !out.contains("ADMIN-ONLY"),
+            "{out}"
+        );
+        for want in ["W-OK", "G-OK"] {
+            assert!(out.contains(want), "{want}: {out}");
+        }
     }
 
     #[test]

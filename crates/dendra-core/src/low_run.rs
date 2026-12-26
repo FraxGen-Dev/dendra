@@ -553,6 +553,8 @@ mod tests {
     }
 
     fn dir(name: &str) -> Dir {
+        #[cfg(windows)]
+        crate::proc::own_files_as_user().unwrap();
         let d = std::env::temp_dir().join(format!("dendra {name} {}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();

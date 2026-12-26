@@ -169,7 +169,8 @@ mod low;
 
 #[cfg(windows)]
 pub use low::{
-    LOW_RID, LOW_SID, LowChild, MEDIUM_RID, as_low, process_rid, spawn_low_in_job, token_rid,
+    LOW_RID, LOW_SID, LowChild, MEDIUM_RID, as_low, is_admin, own_files_as_user, process_rid,
+    spawn_low_in_job, token_rid,
 };
 
 pub struct Launched {
