@@ -473,6 +473,43 @@ pub(super) fn build_on(
     finish(l, items, marks, changes, &suspect::checked(checked), reuse)
 }
 
+pub(super) fn of_papers(l: Lang, files: &[(String, String, String)]) -> Index {
+    let mut items = Vec::new();
+    for (service, path, text) in files {
+        let name = path.rsplit_once('.').map_or(path.as_str(), |(n, _)| n);
+        for (head, line) in headed_lines(text) {
+            let from = if head.is_empty() {
+                name.to_string()
+            } else {
+                format!("{name} · {}", short(head, 40))
+            };
+            let mut x = item(
+                Kind::Howto,
+                path,
+                name,
+                safe(&format!("{from}: {line}"), ITEM_CHARS),
+            );
+            x.service = Some(service.clone());
+            items.push(x);
+        }
+    }
+    finish(l, items, Vec::new(), "", &HashMap::new(), Reuse::default())
+}
+
+fn headed_lines(text: &str) -> Vec<(&str, &str)> {
+    let mut lines = body_lines(text).into_iter().peekable();
+    let mut head = "";
+    let mut out = Vec::new();
+    for raw in text.lines().map(str::trim) {
+        if raw.starts_with('#') {
+            head = raw.trim_start_matches('#').trim();
+        } else if lines.peek().is_some_and(|l| raw.ends_with(l)) {
+            out.extend(lines.next().map(|l| (head, l)));
+        }
+    }
+    out
+}
+
 fn role_name(l: Lang, title: &str, dir: &str) -> String {
     let form = t_in!(l, "{name}의 규칙", name = "\u{1}");
     let (head, tail) = form.split_once('\u{1}').unwrap_or_default();
@@ -786,9 +823,7 @@ pub fn of(repo: &Path) -> Result<Arc<Index>, String> {
 }
 
 pub fn warm(repo: &Path) -> Result<(), String> {
-    let x = of(repo)?;
-    x.meaning
-        .get_or_init(|| Meaning::of(x.items.iter().map(|x| x.text.as_str())));
+    of(repo)?.warm();
     Ok(())
 }
 
@@ -830,6 +865,11 @@ pub fn find_lines(n: usize) -> usize {
 }
 
 impl Index {
+    pub fn warm(&self) {
+        self.meaning
+            .get_or_init(|| Meaning::of(self.items.iter().map(|x| x.text.as_str())));
+    }
+
     fn open(&self, i: usize, scope: &Scope) -> bool {
         let x = &self.items[i];
         !(x.kind == Kind::Rule && scope.rules.as_ref().is_some_and(|r| !r.contains(&x.path)))
@@ -910,6 +950,21 @@ impl Index {
         let mut out: Vec<(usize, f32)> = sum.into_iter().collect();
         out.sort_by(|a, b| b.1.total_cmp(&a.1).then(b.0.cmp(&a.0)));
         out.into_iter().map(|x| x.0).collect()
+    }
+
+    pub(super) fn ranked(&self, words: &[String]) -> Vec<(usize, f32)> {
+        let phrases: Vec<Query> = words.iter().map(|w| Query::words(w)).collect();
+        let mut share = vec![0.0f32; self.items.len()];
+        for q in &phrases {
+            for (s, new) in share.iter_mut().zip(q.shares(&self.hay)) {
+                *s = s.max(new);
+            }
+        }
+        let about = called::subjects(words, &self.hay);
+        self.rank_about(&phrases, &about, &Scope::default())
+            .into_iter()
+            .map(|i| (i, share[i]))
+            .collect()
     }
 
     pub fn by_meaning(&self, phrases: &[Query], scope: &Scope) -> Vec<usize> {

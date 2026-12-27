@@ -81,6 +81,32 @@ fn 도구를_다섯_번_쓰고_예고로_끝난_답만_이어_간다() {
 }
 
 #[test]
+fn 맺음말만_남긴_답은_이어_간다() {
+    let d = dir("맺음말");
+    let end = "결과가 괜찮으면 이 답 아래에서 끝내시면 됩니다.";
+    let mark = "<!-- result: 정한 기한이 없음 -->";
+    let hollow = format!("{end}\n\n{mark}");
+    let with = |before: &[&str], last: &str| {
+        let mut v = talk(2);
+        v.extend(before.iter().map(|s| say(s)));
+        v.push(say(last));
+        input(&d, &v, last)
+    };
+    assert!(goes(&with(&[], &hollow)));
+    assert!(goes(&with(&["회사 기록을 찾아보겠습니다."], &hollow)));
+    assert!(goes(&with(
+        &[],
+        "If the result is good, you can finish it below this answer.\n<!-- result: none -->"
+    )));
+    assert!(!goes(&with(&[], &format!("4,400원입니다.\n\n{hollow}"))));
+    assert!(!goes(&with(&[], &format!("4,400원입니다. {end}\n{mark}"))));
+    assert!(!goes(&with(
+        &[&"정한 기한이 없습니다. ".repeat(20)],
+        &hollow
+    )));
+}
+
+#[test]
 fn 한_번만_잇고_다른_대화의_기록은_읽지_않는다() {
     let d = dir("한 번");
     let ok = input(&d, &talk(5), CUT);

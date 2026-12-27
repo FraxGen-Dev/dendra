@@ -787,6 +787,25 @@ fn header<R: BufRead>(rows: &mut Rows<R>) -> Result<Vec<String>, String> {
         .collect())
 }
 
+pub fn head_rows(bytes: &[u8], most: usize) -> Option<(Vec<String>, Vec<Vec<String>>, bool)> {
+    let mut rows = Rows {
+        input: bytes,
+        encoding: Encoding::Unknown,
+        delim: None,
+        line: 0,
+        limit: Limits::default().row,
+    };
+    let head = header(&mut rows).ok()?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next().ok()? {
+        if out.len() == most {
+            return Some((head, out, false));
+        }
+        out.push(r);
+    }
+    Some((head, out, true))
+}
+
 pub struct Source<R> {
     pub input: R,
     pub size: u64,

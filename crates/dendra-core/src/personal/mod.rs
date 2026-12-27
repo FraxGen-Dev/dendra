@@ -12,6 +12,7 @@ pub mod links;
 pub mod mask;
 mod meaning;
 pub mod names;
+pub mod papers;
 pub mod people;
 pub mod pick;
 pub mod rules_note;

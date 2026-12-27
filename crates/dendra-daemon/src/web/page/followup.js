@@ -159,6 +159,7 @@
 
 (() => {
   const CODE = /코드|버그|빌드|컴파일|테스트|배포|함수|스크립트|프로그램|커밋|리팩|서버|API|홈페이지|웹\s?(페이지|사이트|앱)|게임|화면.{0,12}(고치|고쳐|바꾸|바꿔|만들)|\b(code|bug|build|compile|deploy|script|commit|refactor|server|website|webpage|app)\b|[\w-]+\.(js|mjs|ts|tsx|py|rs|go|java|kt|swift|html|css|cs|cpp|c|php|sql)\b/i;
+  const FIX = /고치|고쳐|바꾸|바꿔|수정|추가|넣어|빼\s?줘|지워|\b(fix|change|update|edit|add|remove)\b/i;
   let names = [];
   let touched = false;
   let filled = '';
@@ -177,8 +178,22 @@
     p.hidden = !parts.length;
   }
 
+  function named(text) {
+    if (!FIX.test(text)) return '';
+    const flat = x => x.toLowerCase().replace(/\s+/g, '');
+    const hit = names.filter(n => flat(n).length > 1 && flat(text).includes(flat(n)));
+    return hit.length === 1 ? hit[0] : '';
+  }
+
   function typed() {
     const box = $('nc-svc');
+    const own = named($('nc-title').value);
+    if (own && !touched && (!box.value || box.value === filled)) {
+      if (own === filled) return;
+      box.value = filled = own;
+      say(t('글에 서비스 "{s}"의 이름이 있어 넣었습니다. 아니면 지우십시오.', { s: own }));
+      return;
+    }
     const code = CODE.test($('nc-title').value);
     if (!touched && names.length === 1 && code && !box.value) {
       box.value = filled = names[0];
@@ -199,7 +214,7 @@
       again();
       return;
     }
-    if (!wants() || (name || '') === filled) return;
+    if (!wants() || (name || '') === filled || named($('nc-title').value)) return;
     const box = $('nc-svc');
     if (!names.includes(name)) { box.value = filled = ''; say(); return; }
     box.value = filled = name;
@@ -219,6 +234,7 @@
   }
 
   function mustPick(text, again) {
+    typed();
     if (touched || $('nc-svc').value || names.length < 2 || !CODE.test(text)) return false;
     const pick = (value, label) => {
       const b = el('button', { type: 'button' }, label);

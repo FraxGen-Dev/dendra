@@ -4115,7 +4115,7 @@ fn 웹_답에는_제안한_조건을_적지_않고_사람이_확인한_것은_�
         ..Default::default()
     };
     let web = compose::turn_note(crate::lang::Lang::Ko, &base, false);
-    assert!(web.contains("답에는 조건을 되풀이하지 않고"), "{web}");
+    assert!(web.contains("답에는 조건을 되풀이하지 않는다"), "{web}");
     assert!(!web.contains("답에 제안한 조건을 적고"), "{web}");
     let cli = compose::turn_note(
         crate::lang::Lang::Ko,

@@ -6805,8 +6805,12 @@ fn 카드_208_짐작보다_먼저_눌러도_보낸다() {
     };
     let at = js.find("  const wants = ").unwrap();
     let wants = &js[at..at + js[at..].find('\n').unwrap()];
-    let (say, guess, pick) = (
+    let at = js.find("  const FIX = ").unwrap();
+    let fix = &js[at..at + js[at..].find('\n').unwrap()];
+    let (say, named, typed, guess, pick) = (
         part("  function say("),
+        part("  function named("),
+        part("  function typed("),
         part("  function guess("),
         part("  function mustPick("),
     );
@@ -6816,7 +6820,10 @@ const mk = () => ({{ value: '', hidden: true, kids: [], replaceChildren(...k) {{
 const box = {{ 'nc-svc': mk(), 'nc-title': mk(), 'nc-svc-hint': mk() }};
 const $ = id => box[id]; const el = () => mk(); const hint = () => $('nc-svc-hint');
 let names = ['가', '나'], touched = false, filled = '', held = null, sent = 0;
+{fix}
 {say}
+{named}
+{typed}
 {wants}
 {guess}
 {pick}
@@ -6829,10 +6836,25 @@ guess('가');
 out.push([sent, $('nc-svc').value, hint().hidden]);
 guess('가');
 out.push(sent);
+names = ['창고앱', '안내 자료'];
+const go = x => {{ $('nc-svc').value = ''; filled = ''; touched = false; $('nc-title').value = x; typed(); return $('nc-svc').value; }};
+out.push([go('안내자료 장애 기록에 남은 날짜 고쳐줘'), go('안내자료에 적힌 날짜가 며칠이야?'), go('창고앱이랑 안내자료 둘 다 고쳐줘')]);
+go('안내자료 배포 순서 고쳐줘'); guess('창고앱');
+out.push([$('nc-svc').value, mustPick('안내자료 배포 순서 고쳐줘', () => {{}})]);
 console.log(JSON.stringify(out));"#
     );
     if let Some(v) = run_node(&script) {
-        assert_eq!(v, serde_json::json!([true, [0, false], [1, "가", true], 1]));
+        assert_eq!(
+            v,
+            serde_json::json!([
+                true,
+                [0, false],
+                [1, "가", true],
+                1,
+                ["안내 자료", "", ""],
+                ["안내 자료", false]
+            ])
+        );
     }
 }
 

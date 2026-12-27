@@ -1759,7 +1759,7 @@ function emptyConditions(c, open, sec) {
     fix.addEventListener('click', () => cardEditor(c, sec, proposed));
     out.push(el('div', { class: 'actions' }, fix, take));
   } else {
-    out.push(el('p', { class: 'muted' }, t('완료 조건이 아직 없습니다. 에이전트가 첫 답에서 제안하면 여기서 받아들입니다. 직접 적어도 됩니다.')));
+    out.push(el('p', { class: 'muted' }, t('완료 조건이 없습니다. 만들거나 고치는 일이면 에이전트가 제안합니다. 묻기만 한 일은 조건 없이 끝내면 됩니다. 직접 적어도 됩니다.')));
     const write = el('button', { type: 'button', id: 'cond-write' }, t('완료 조건 적기'));
     write.addEventListener('click', () => cardEditor(c, sec, []));
     out.push(el('div', { class: 'actions' }, write));

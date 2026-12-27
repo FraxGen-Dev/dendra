@@ -223,6 +223,20 @@ impl Query {
         out
     }
 
+    pub fn shares(&self, hay: &[Hay]) -> Vec<f32> {
+        let n = (hay.len() + 1) as f32;
+        let whole: f32 = self
+            .terms
+            .iter()
+            .map(|(t, w)| w * (n / hay.iter().filter(|h| h.has(t)).count().max(1) as f32).ln())
+            .sum();
+        let mut out = self.scores_in(hay);
+        for s in &mut out {
+            *s = if whole > 0.0 { *s / whole } else { 0.0 };
+        }
+        out
+    }
+
     pub fn order(&self, lines: &[String]) -> Vec<usize> {
         let s = self.scores(lines);
         let mut at: Vec<usize> = (0..lines.len()).collect();

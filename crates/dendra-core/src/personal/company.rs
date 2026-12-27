@@ -470,6 +470,40 @@ impl Snapshot {
         Ok(have.into_iter().map(Option::unwrap_or_default).collect())
     }
 
+    pub fn read_once(
+        &self,
+        repo: &Path,
+        files: &[&Entry],
+        most: impl Fn(&str) -> usize,
+    ) -> Result<Vec<Option<Vec<u8>>>, String> {
+        if files.is_empty() || self.source == Source::Tree {
+            return Ok(vec![None; files.len()]);
+        }
+        let sizes = Snapshot::cat(repo, "--batch-check=%(objectsize)", files)?;
+        let sizes = String::from_utf8_lossy(&sizes);
+        let mut small = sizes
+            .lines()
+            .zip(files)
+            .map(|(n, e)| n.trim().parse::<usize>().is_ok_and(|n| n <= most(&e.path)));
+        let fits: Vec<bool> = files.iter().map(|_| small.next() == Some(true)).collect();
+        let picked: Vec<&Entry> = files
+            .iter()
+            .zip(&fits)
+            .filter(|(_, f)| **f)
+            .map(|(e, _)| *e)
+            .collect();
+        let mut got = if picked.is_empty() {
+            Vec::new()
+        } else {
+            Snapshot::read_git(repo, &picked)?
+        }
+        .into_iter();
+        Ok(fits
+            .into_iter()
+            .map(|f| f.then(|| got.next()).flatten())
+            .collect())
+    }
+
     fn cat(repo: &Path, how: &str, files: &[&Entry]) -> Result<Vec<u8>, String> {
         let mut input = String::new();
         for e in files {
@@ -526,7 +560,7 @@ impl Snapshot {
 
 const KEEP_BYTES: usize = 2 * 1024 * 1024;
 const KEEP_FILE: usize = 256 * 1024;
-const KEEP_LISTS: usize = 4;
+const KEEP_LISTS: usize = 12;
 
 #[derive(Default)]
 struct Kept {
@@ -958,11 +992,15 @@ mod kept_tests {
             assert_eq!(k.bytes, k.files.values().map(Vec::len).sum::<usize>());
             assert!(k.files.contains_key(&i.to_string()));
         }
-        for i in 0..10 {
+        for i in 0..KEEP_LISTS + 5 {
             k.keep_list(Path::new("가"), &i.to_string(), &[]);
         }
         assert_eq!(k.lists.len(), KEEP_LISTS);
-        assert!(k.list(Path::new("가"), "9").is_some());
+        assert!(
+            k.list(Path::new("가"), &(KEEP_LISTS + 4).to_string())
+                .is_some()
+        );
+        assert!(k.list(Path::new("가"), "0").is_none());
         assert!(k.list(Path::new("나"), "9").is_none());
     }
 }

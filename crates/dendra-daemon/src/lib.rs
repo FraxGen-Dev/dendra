@@ -16,6 +16,7 @@ mod in_turn;
 mod install;
 mod limits;
 mod look;
+mod papers;
 mod personal;
 #[cfg(all(test, windows))]
 #[path = "../../dendra-core/src/plain_token.rs"]
@@ -245,7 +246,22 @@ const WARM_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 fn keep_warm(sessions: Arc<Sessions>) {
     std::thread::spawn(move || {
         let mut done = None;
+        let mut papers_done = Vec::new();
         loop {
+            if let Ok(Some(repo)) = sessions.knowledge_repo() {
+                let all = sessions.store().services().unwrap_or_default();
+                let now: Vec<_> = all
+                    .into_iter()
+                    .map(|s| {
+                        let head = dendra_core::git::quick_head(std::path::Path::new(&s.repo));
+                        (s.name, s.repo, head)
+                    })
+                    .collect();
+                if now != papers_done {
+                    papers::warm(&sessions, &repo);
+                    papers_done = now;
+                }
+            }
             if let Ok(Some(repo)) = sessions.knowledge_repo()
                 && let Some(head) = dendra_core::git::quick_head(&repo)
             {
@@ -518,6 +534,17 @@ fn serve(
                 && matches!(r, Request::CardMove { .. } | Request::CardCheck { .. })
             {
                 sessions.notify_change();
+            }
+            resp
+        }
+        r @ Request::Find { words } => {
+            let mut resp = answer(r, sessions);
+            if let Response::CardFound { lines } = &mut resp
+                && (outside || !chain.is_empty())
+                && let Ok(Some(repo)) = sessions.knowledge_repo()
+            {
+                let node = chain.first().copied();
+                lines.extend(papers::lines(sessions, &repo, node, words));
             }
             resp
         }

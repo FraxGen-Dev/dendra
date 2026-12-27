@@ -783,8 +783,8 @@ fn propose_note(l: Lang, api: &LocalApi, tool: bool, card: u32) -> String {
     let tell = if api.web {
         t_in!(
             l,
-            "답에는 조건을 되풀이하지 않고(화면이 보인다) 끝에 이 말만 적는다(답의 말로): 결과가 괜찮으면 이 답 아래에서 \
-             끝내시면 됩니다."
+            "답에는 조건을 되풀이하지 않는다(화면이 보인다). 물은 것의 답을 다 적은 뒤 맨 끝에 이 말을 덧붙인다(답의 말로): 결과가 \
+             괜찮으면 이 답 아래에서 끝내시면 됩니다."
         )
     } else {
         t_in!(
@@ -796,7 +796,7 @@ fn propose_note(l: Lang, api: &LocalApi, tool: bool, card: u32) -> String {
     t_in!(
         l,
         "  맡긴 일을 하면서 완료 조건 2~4개(결과 파일이나 이 대화로 확인할 수 있는 짧은 문장. 사람만 확인하는 것은 뺀다)를 한 번에 \
-         올린다: {propose}. {tell} 사람이 받기 전에는 체크하지 않는다. 꼭 필요한 것을 되묻는 답이면 올리지 않는다.\n",
+         올린다: {propose}. {tell} 사람이 받기 전에는 체크하지 않는다. 묻기만 한 일(답을 읽으면 끝나고 만들거나 고친 파일이 없는 것)이나 꼭 필요한 것을 되묻는 답이면 올리지 않는다.\n",
         propose = cmd(
             l,
             tool,
@@ -1299,12 +1299,20 @@ pub fn places_note(l: Lang, services: &[(String, String)]) -> String {
         .take(8)
         .map(|(name, repo)| format!("{} `{repo}`", super::done::clean(name, 40)))
         .collect();
-    t_in!(
+    let mut s = t_in!(
         l,
-        "회사의 서비스 자료는 여기 없고 따로 있다: {list}. 묻지 않고 읽을 수 있다. 이 일에 필요한 기록이나 초안이 여기에 없으면 모른다고 \
-         하기 전에 거기를 찾는다.\n",
-        list = list.join(", ")
-    )
+        "회사의 서비스 자료는 여기 없고 따로 있다: {list}. 묻지 않고 읽을 수 있다. 이 일에 필요한 것이 여기에 없으면 폴더를 뒤지기 \
+         전에 {find}로 먼저 찾는다: 회사 지식과 이 자료의 문서를 한 번에 본다. 거기에도 없으면 모른다고 하기 전에 폴더를 찾는다.\n",
+        list = list.join(", "),
+        find = super::facts::FIND_MARK
+    );
+    if list.len() > 1 {
+        s += t_in!(
+            l,
+            "찾을 때는 폴더마다 따로 찾는다. 그 위의 폴더를 찾으면 사람에게 허락을 묻게 된다.\n"
+        );
+    }
+    s
 }
 
 fn persona_prompt(l: Lang, r: &crate::law::Role) -> String {

@@ -318,6 +318,53 @@ fn 밖과_비밀과_데이터_폴더는_지금처럼_묻는다() {
 }
 
 #[test]
+fn 찾기는_읽어도_되는_작업_폴더의_문서만_붙인다() {
+    let e = env("문서 찾기");
+    std::fs::create_dir_all(e.service.join("초안")).unwrap();
+    std::fs::write(
+        e.service.join("초안").join("배포 순서.md"),
+        "# 배포\n- 재고 마이너스 수정은 29일에 나간다\n",
+    )
+    .unwrap();
+    std::fs::write(e.service.join("계정.md"), "- 재고 마이너스 담당 암호\n").unwrap();
+    git(&e.service, &["add", "-A"]);
+    git(&e.service, &["commit", "-m", "문서"]);
+    let words = ["재고 마이너스".to_string()];
+    let look = |node| crate::papers::lines(&e.s, &e.knowledge, node, &words).join("\n");
+    let mine = look(Some(e.node));
+    assert!(mine.contains("초안/배포 순서.md"), "{mine}");
+    assert!(
+        mine.contains("재고 마이너스 수정은 29일에 나간다"),
+        "{mine}"
+    );
+    assert!(!mine.contains("계정"), "{mine}");
+    assert!(look(None).contains("29일에 나간다"));
+    let other =
+        e.s.store()
+            .add_node(&dendra_core::store::NewNode {
+                parent_id: None,
+                kind: "card".into(),
+                title: "다른 일".into(),
+            })
+            .unwrap();
+    assert_eq!(look(Some(other.id)), "");
+    std::fs::remove_file(e.service.join("초안").join("배포 순서.md")).unwrap();
+    assert_eq!(look(Some(e.node)), "");
+    git(&e.service, &["checkout", "--", "."]);
+    assert_ne!(look(Some(e.node)), "");
+    let settings = e.knowledge.join("company").join("session");
+    std::fs::write(
+        settings.join("claude-settings.json"),
+        r#"{"permissions":{"deny":["Read(//c/x/**)"]}}"#,
+    )
+    .unwrap();
+    git(&e.knowledge, &["add", "-A"]);
+    git(&e.knowledge, &["commit", "-m", "막음"]);
+    assert_eq!(look(Some(e.node)), "");
+    assert_eq!(look(None), "");
+}
+
+#[test]
 fn 다른_노드는_서비스_원본을_묻는다() {
     let e = env("다른 노드");
     let path = e.service.join("src").join("main.txt");

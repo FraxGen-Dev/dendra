@@ -10,6 +10,7 @@ pub const ARG: &str = "__finish-answer";
 const TIMEOUT_SECS: u64 = 5;
 const TOOLS_MIN: usize = 5;
 const SHORT_MAX: usize = 300;
+const HOLLOW_MAX: usize = 120;
 const INPUT_MAX: u64 = 4 * 1024 * 1024;
 const TAIL_MAX: u64 = 8 * 1024 * 1024;
 
@@ -69,7 +70,9 @@ fn answer(text: &str, l: Lang) -> Option<String> {
     {
         return None;
     }
-    if !unfinished(v["last_assistant_message"].as_str()?) {
+    let last = v["last_assistant_message"].as_str()?;
+    let hollow = hollow(last);
+    if !hollow && !unfinished(last) {
         return None;
     }
     let path = Path::new(v["transcript_path"].as_str()?);
@@ -78,8 +81,12 @@ fn answer(text: &str, l: Lang) -> Option<String> {
         return None;
     }
     let turn = Turn::read(&tail(path)?);
-    (turn.tools >= TOOLS_MIN && !turn.marked)
-        .then(|| json!({"decision": "block", "reason": reason(l)}).to_string())
+    let go = if hollow {
+        turn.said <= HOLLOW_MAX
+    } else {
+        turn.tools >= TOOLS_MIN && !turn.marked
+    };
+    go.then(|| json!({"decision": "block", "reason": reason(l)}).to_string())
 }
 
 fn reason(l: Lang) -> &'static str {
@@ -110,6 +117,29 @@ fn unfinished(last: &str) -> bool {
         .any(|w| end.contains(w))
 }
 
+fn hollow(last: &str) -> bool {
+    let body = shown(last);
+    [
+        "결과가 괜찮으면 이 답 아래에서",
+        "If the result is good, you can finish it below this answer",
+    ]
+    .iter()
+    .any(|w| body.starts_with(w))
+        && body.lines().count() == 1
+        && body.chars().count() <= HOLLOW_MAX
+}
+
+fn shown(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some((a, b)) = rest.split_once("<!--") {
+        out += a;
+        rest = b.split_once("-->").map_or("", |x| x.1);
+    }
+    out += rest;
+    out.trim().to_string()
+}
+
 fn marked(s: &str) -> bool {
     s.contains("```send")
         || s.split("<!--").skip(1).any(|c| {
@@ -133,6 +163,7 @@ pub fn tail(path: &Path) -> Option<String> {
 struct Turn {
     tools: usize,
     marked: bool,
+    said: usize,
 }
 
 impl Turn {
@@ -152,7 +183,11 @@ impl Turn {
                     for b in blocks {
                         match b["type"].as_str() {
                             Some("tool_use") => t.tools += 1,
-                            Some("text") => t.marked |= b["text"].as_str().is_some_and(marked),
+                            Some("text") => {
+                                let s = b["text"].as_str().unwrap_or_default();
+                                t.marked |= marked(s);
+                                t.said = t.said.max(shown(s).chars().count());
+                            }
                             _ => {}
                         }
                     }
