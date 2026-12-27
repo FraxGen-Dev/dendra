@@ -114,7 +114,7 @@ fn marked(s: &str) -> bool {
     s.contains("```send")
         || s.split("<!--").skip(1).any(|c| {
             let c = c.trim_start();
-            ["result", "ask", "no-role", "done"]
+            ["result", "ask", "no-role", "done", "needs-run"]
                 .iter()
                 .any(|m| c.starts_with(m))
         })

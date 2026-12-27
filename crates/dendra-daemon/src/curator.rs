@@ -5753,6 +5753,7 @@ pub fn view(sessions: &Sessions) -> Result<View, String> {
     let mut items = st.items.clone();
     items.reverse();
     if let Some(r) = &repo {
+        linked::fresh_products(sessions, r, &mut items);
         linked::tidy(r, &mut items);
     }
     for i in &mut items {

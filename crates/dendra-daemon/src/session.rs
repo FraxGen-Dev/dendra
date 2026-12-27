@@ -1244,6 +1244,13 @@ impl Sessions {
         let old = crate::cards::behind(self, node_id).map_or_else(String::new, |(at, n)| {
             dendra_core::personal::compose::original_note(l, &at, n)
         });
+        let papers = crate::curator::linked::papers_for(
+            self,
+            repo,
+            node_id,
+            (!mine.is_empty(), service.as_deref()),
+        );
+        let papers_mark = format!("~{}", facts::version(&papers));
         let pool = index::Scope {
             service,
             rules: Some(rules.clone()),
@@ -1324,8 +1331,21 @@ impl Sessions {
             &start.more,
             &start.toc,
         ]);
+        let mut told: std::collections::HashSet<i64> = seen
+            .iter()
+            .flat_map(|(_, marks, _)| marks)
+            .filter_map(|m| m.strip_prefix('%')?.parse().ok())
+            .collect();
+        let open = crate::cards::waiting_for(self, node_id, &asked.job, &told);
+        told.extend(open.iter().map(|(id, _)| *id));
+        let open: Vec<_> = open.into_iter().map(|(_, f)| f).collect();
+        let open = dendra_core::personal::done::waiting(l, &open);
+        let known = seen
+            .iter()
+            .any(|(_, marks, _)| marks.contains(&papers_mark));
+        let open = if known { open } else { join(&[&papers, &open]) };
         if agent != "claude" {
-            return (join(&[&block, &old]), None);
+            return (join(&[&block, &open, &old]), None);
         }
         let sent: Vec<String> = book_note
             .shown
@@ -1340,7 +1360,19 @@ impl Sessions {
             for n in [0].iter().chain(&finished_all) {
                 v.push_str(&format!(",#{n}"));
             }
+            let mut told: Vec<i64> = told.iter().copied().collect();
+            told.sort_unstable();
+            for n in &told[told.len().saturating_sub(200)..] {
+                v.push_str(&format!(",%{n}"));
+            }
+            if known || !papers.is_empty() {
+                v.push_str(&format!(",{papers_mark}"));
+            }
             if over {
+                let marks: Vec<&String> = marks
+                    .iter()
+                    .filter(|m| !m.starts_with(['%', '~']))
+                    .collect();
                 let from = marks.len().saturating_sub(2000);
                 for m in &marks[from..] {
                     v.push(',');
@@ -1360,16 +1392,19 @@ impl Sessions {
                     Default::default()
                 };
                 marks.extend(more.shown);
-                (join(&[&tell, &more.text, &old]), value(&marks, quiet + 1))
+                (
+                    join(&[&tell, &open, &more.text, &old]),
+                    value(&marks, quiet + 1),
+                )
             }
             Some((h, ..)) if block.is_empty() && h != now => {
-                (join(&[&facts::emptied(l), &old]), value(&[], 0))
+                (join(&[&facts::emptied(l), &open, &old]), value(&[], 0))
             }
             Some((h, ..)) if facts::parse(&facts_text).is_empty() && h != now => (
-                join(&[&format!("{}{block}", facts::emptied(l)), &old]),
+                join(&[&format!("{}{block}", facts::emptied(l)), &open, &old]),
                 value(&sent, 0),
             ),
-            _ => (join(&[&block, &tell, &old]), value(&sent, 0)),
+            _ => (join(&[&block, &tell, &open, &old]), value(&sent, 0)),
         }
     }
 

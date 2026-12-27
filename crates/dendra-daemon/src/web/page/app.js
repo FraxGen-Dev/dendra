@@ -2050,7 +2050,7 @@ function looksUnfinished(a) {
 const ANNOUNCE = /이제[^.]*(정리|답|보고|알려)|(정리|답|보고)(해\s?)?(합니다|하겠습니다|드립니다|드리겠습니다)\s*[.…]*$|(마쳤고|끝냈고|마쳤습니다\s*[.…]*$)|(?:\bI(?:['’]m| am)|^|[.,;]\s)\s*(?:now )?(?:writing|putting|pulling|summing|summari[sz]ing|preparing|compiling|wrapping)\b|\bI(?:['’]ll| will) (?:now\b|(?:write|put|sum|summari[sz]e|report)\b)/i;
 const TELLS = /(?:지금|이제|이어서|바로|곧)\s[^.]*(?:결과|답|알려)[^.]*(?:합니다|드립니다|있습니다|중입니다|하겠습니다|드리겠습니다|참입니다)$|드리려던 참입니다$/;
 function onlyAnnounced(a) {
-  if (!a.tools || a.texts.some(x => Work.drafts(x).length || /```|<!--\s*(result|ask|no-role|done)/.test(x))) return false;
+  if (!a.tools || a.texts.some(x => Work.drafts(x).length || /```|<!--\s*(result|ask|no-role|done|needs-run)/.test(x))) return false;
   if (a.texts.join('').length > 600) return false;
   const lines = Work.plainOf(a.texts[a.texts.length - 1] || '').split('\n').map(s => s.trim())
     .filter(s => s && !/복사하고 끝내기|Copy and finish|끝내시면 됩니다|finish it below this answer/i.test(s));
@@ -2067,9 +2067,51 @@ function shortAnswer(a) {
   return { say: t('답이 하겠다는 말로 끝나 아직 결과가 보이지 않습니다.'), label: t('마저 해 달라고 하기'), send: t('방금 하겠다고 한 것을 마저 하고 결과를 알려 주세요.') };
 }
 
+function runMark(text) {
+  const hidden = [];
+  mdNoComments(String(text || '').replace(/\r\n?/g, '\n'), hidden);
+  const mark = hidden.filter(h => RUN_MARK.test(h)).pop();
+  return mark ? mark.match(RUN_MARK)[1].replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+}
+
+function runnerFor(c, list) {
+  if (!c || !c.service || CLOSED.has(c.state)) return null;
+  const can = v => !!(v.effective && v.effective.run) && !NOT_CARD_ROLES.has(v.role) && v.role !== 'secretary';
+  if (list.some(v => v.role === c.role && can(v))) return null;
+  const able = list.filter(can);
+  return able.find(v => /개발|develop|engineer/i.test(v.role + ' ' + roleName(v.role))) || able[0] || null;
+}
+
+function runLeft(a, c) {
+  if (!c || waitsReply(a)) return null;
+  const what = runMark(a.texts[a.texts.length - 1]);
+  if (!what) return null;
+  if (!roleList) { loadRoles().then(renderFinish); return null; }
+  const who = runnerFor(c, roleList);
+  return who && { say: t('명령을 돌려야 하는 일이 남았습니다: {what}', { what }), label: t('{role}에게 이어서 맡기기', { role: roleName(who.role) }),
+    send: t('이제 명령을 쓸 수 있습니다. 앞에서 돌리지 못한 것을 이어서 돌리고 결과를 알려 주세요.'), role: who.role, card: c.number };
+}
+
 function moreButton(short) {
   const b = el('button', { type: 'button', class: 'primary fin-reply' }, short.label);
-  b.addEventListener('click', () => sendAsPerson(short.send));
+  if (!short.role) b.addEventListener('click', () => sendAsPerson(short.send));
+  else {
+    b.title = t('담당이 바뀝니다. 명령을 돌리기 전에는 지금처럼 묻습니다.');
+    b.addEventListener('click', async () => {
+      const node = chatNode;
+      b.disabled = true;
+      try {
+        const v = await post('/api/card/role', { number: short.card, role: short.role });
+        if (v.type === 'error') throw new Error(v.message);
+        await loadCards();
+        if (currentCard === short.card) await redrawCard(short.card);
+        if (!running.has(node)) sendTo(node, short.send);
+      } catch (e) {
+        b.disabled = false;
+        if (!(e instanceof Reopen)) toast(t('역할을 바꾸지 못했습니다: {why}', { why: e.message }), true);
+      }
+    });
+  }
   return b;
 }
 
@@ -2078,7 +2120,7 @@ function renderShort(c, node, kind) {
   const old = log.querySelector(':scope > li.short');
   const on = answer != null && answer.node === node && answer.li.isConnected && !running.has(node) && !sending.has(node)
     && !['finish', 'closed', 'stale', 'wait'].includes(kind) && !(c && cardOwns(c, node) && CLOSED.has(c.state));
-  const short = on ? shortAnswer(answer) : null;
+  const short = on ? shortAnswer(answer) || runLeft(answer, c && cardOwns(c, node) && !reviewOf.has(node) ? c : null) : null;
   const key = short ? node + ':' + answer.ledger + ':' + short.label : '';
   if (old && old.dataset.key === key) return;
   if (old) old.remove();
@@ -2416,7 +2458,7 @@ function finishBox(li, c, node, kind, msg) {
     if (codeWaits(done)) li.append(handInBox(c, done));
     return;
   }
-  const short = shortAnswer(answer);
+  const short = shortAnswer(answer) || runLeft(answer, c);
   if (short) {
     const more = moreButton(short);
     const end = quiet(t('그냥 끝내기'), () => finishCard(c, node, ledger, null, end.closest('li.finish'), msg, [more, end]));
@@ -2609,7 +2651,7 @@ function renderFinish() {
   const key = JSON.stringify([c.number, kind, (c.conditions || []).map(x => [x.text, !!x.checked]),
     answered ? [answer.ledger, !!answer.reading, answerDrafts(answer), waitsReply(answer), c.proposed || []] : 0,
     kind === 'wait' ? Split.waiting(c) : 0,
-    leftOf(c), answered ? fillState(node, answer.ledger).notes : 0]);
+    leftOf(c), answered ? fillState(node, answer.ledger).notes : 0, answered ? (runLeft(answer, c) || {}).label : 0]);
   if (old && old.dataset.card === key) { while (old.nextSibling) log.insertBefore(old.nextSibling, old); return; }
   const keep = old && kind === 'finish' ? old.querySelector(':scope > .fin-fill') : null;
   if (old && !keep) old.remove();
@@ -3251,6 +3293,7 @@ const ASK_MARK = /^<!--\s*ask\s*-->$/i;
 const RESULT_MARK = /^<!--\s*result[:：]([\s\S]*)-->$/i;
 const DONE_MARK = /^<!--\s*done[:：][\s\S]*-->$/i;
 const NO_ROLE_MARK = /^<!--\s*no-role[:：][\s\S]*-->$/i;
+const RUN_MARK = /^<!--\s*needs-run[:：]([\s\S]*)-->$/i;
 
 function mdKeptNote(hidden) {
   const kept = hidden.filter(h => RESULT_MARK.test(h)).pop();
@@ -3283,7 +3326,7 @@ function md(text) {
     const hidden = [];
     const bare = mdNoComments(s.replace(/\r\n?/g, '\n'), hidden);
     const box = mdBlocks(bare, 0);
-    const shown = hidden.filter(h => !ASK_MARK.test(h) && !RESULT_MARK.test(h) && !DONE_MARK.test(h) && !NO_ROLE_MARK.test(h));
+    const shown = hidden.filter(h => !ASK_MARK.test(h) && !RESULT_MARK.test(h) && !DONE_MARK.test(h) && !NO_ROLE_MARK.test(h) && !RUN_MARK.test(h));
     const kept = mdKeptNote(hidden);
     if (kept) box.append(kept);
     if (shown.length) box.append(mdHiddenNote(shown));

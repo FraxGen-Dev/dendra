@@ -91,13 +91,23 @@
     draft: t('초안에 남은 옛 말입니다 (초안은 저절로 바꾸지 않습니다)'),
     read: t('읽어 볼 곳'),
   };
-  function fixCard(it, own) {
-    const c = it.change || {};
+  function fixAsk(c, own, kind) {
     const places = [...new Set(own.map(r => r.place))].join(', ');
-    const what = c.type === 'links' ? c.old + ' → ' + c.new : own[0].old;
+    if (c.type !== 'links') return { title: t('{places}의 옛 말 고치기: {what}', { places, what: own[0].old }) };
+    const all = [...c.new];
+    const now = all.length > 40 ? all.slice(0, 40).join('').trimEnd() + '…' : c.new;
+    return {
+      title: t('{new} · {places}에 남은 옛 말 고치기', { new: now, places: kind === 'draft' ? t('초안') : places }),
+      body: [t('아래에 남은 옛 말을 새 말에 맞춰 줘. 옛 말: {old} / 새 말: {new}', { old: c.old, new: c.new }),
+        ...own.map(r => '- ' + r.place + ': ' + r.old)].join('\n'),
+    };
+  }
+  function fixCard(it, own, kind) {
+    const places = [...new Set(own.map(r => r.place))].join(', ');
     const open = el('button', { type: 'button' }, t('고칠 카드 만들기'));
-    open.addEventListener('click', () => openNewCard({ title: t('{places}의 옛 말 고치기: {what}', { places, what }), conditions: [], service: null }));
-    return el('p', { class: 'aask' }, el('span', {}, t('{places}에서 직접 고치거나 카드로 맡기십시오.', { places })), open);
+    open.addEventListener('click', () => openNewCard({ ...fixAsk(it.change || {}, own, kind), conditions: [], service: null }));
+    return el('p', { class: 'aask' }, el('span', {}, kind === 'draft' ? t('초안도 새 말에 맞추려면 카드로 맡기십시오.')
+      : t('{places}에서 직접 고치거나 카드로 맡기십시오.', { places })), open);
   }
 
   function lostRows(it) {
@@ -137,7 +147,8 @@
     for (const kind of ['apart', 'upper', 'locked', 'draft', 'read']) {
       const own = rows.filter(r => r.kind === kind || (kind === 'read' && r.kind === 'seen'));
       if (own.length) kids.push(el('p', { class: 'side-h' }, LINK_HEAD[kind]), el('ul', { class: 'facts-pick' }, ...own.map(still)));
-      if (own.length && kind === 'locked') kids.push(fixCard(it, own));
+      const linked = (it.change || {}).type === 'links';
+      if (own.length && (kind === 'locked' || (kind === 'draft' && linked))) kids.push(fixCard(it, own, kind));
     }
     return {
       el: kids.length ? el('div', { class: 'links' }, ...kids) : null,

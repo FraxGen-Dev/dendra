@@ -1387,6 +1387,14 @@ fn law_prompt(l: Lang, law: &NodeLaw, channel: bool) -> String {
              적는다. 사람이 기록한다.\n"
         ));
     }
+    if !law.grants.run && law.grants.write && !law.is_review() {
+        p.push_str(t_in!(
+            l,
+            "- 시험처럼 명령을 돌려야 하는 일이 남으면 사람에게 대신 돌려 달라고 하지 않는다. 돌리지 못했다고 한 줄로 밝히고 답의 \
+             끝, result 줄 앞에 <!-- needs-run: 돌릴 것 --> 를 적는다(화면이 돌릴 수 있는 담당에게 이어 맡기는 단추를 \
+             보인다).\n"
+        ));
+    }
     p
 }
 

@@ -495,6 +495,60 @@ fn 끝낸_일의_결과_줄이_카드와_다음_일에_닿는다() {
     );
     assert!(!news.contains("47판"), "{block}");
     assert!(!turn().contains(head));
+    let wait = "사람이 아직 끝내지 않은 다른 일";
+    let (moved, by) = open_card("배포 날짜 옮기기");
+    let said = |text: &str| {
+        let mut a = answer(by, "completed", false);
+        a.result_text = text.into();
+        s.store().add_ledger(&a).unwrap()
+    };
+    assert!(!turn().contains(wait));
+    said("옮겼습니다.\n<!-- result: 28일 배포를 29일로 옮김 -->");
+    let block = turn();
+    let (_, open) = block.split_once(wait).expect(&block);
+    assert!(
+        open.contains(&format!(
+            "- {moved:03} 배포 날짜 옮기기: 28일 배포를 29일로 옮김"
+        )),
+        "{block}"
+    );
+    assert!(!turn().contains(wait));
+    said("다시 옮겼습니다.\n<!-- result: 배포를 31일로 다시 옮김 -->");
+    assert!(turn().contains("배포를 31일로 다시 옮김"));
+    said("바꿨습니다.\n<!-- result: 관리자 비밀번호를 abcd1234로 바꿈 -->");
+    assert!(!turn().contains(wait));
+    assert!(!s.test_notebook(&repo, "claude", by).0.contains(wait));
+    let papers = "옛 값이 아직 남은 문서";
+    let put = |file: &str, text: &str| {
+        let p = repo.join(file);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    put("drafts/심의 메모.md", "# 메모\n\n최대 고객 비중 25% 이하\n");
+    put("drafts/점검_2020-11.md", "최대 고객 비중 25% 이하\n");
+    put("drafts/api_key.md", "최대 고객 비중 25% 이하\n");
+    put(
+        "company/changes.md",
+        "# 바뀐 기록\n\n- 2026-12-27 | 최대 고객 비중: 25% → 최대 고객 비중: 30% | 김 대표\n",
+    );
+    git(&repo, &["add", "company/changes.md"]);
+    git(&repo, &["commit", "-q", "-m", "바뀐 기록"]);
+    assert!(!turn().contains(papers));
+    let mut a = answer(kept, "completed", false);
+    a.result_text = "최대 고객 비중은 25%가 기준입니다.".into();
+    s.store().add_ledger(&a).unwrap();
+    let block = turn();
+    let (_, note) = block.split_once(papers).expect(&block);
+    assert!(
+        note.contains("- 최대 고객 비중: 25% → 최대 고객 비중: 30%"),
+        "{block}"
+    );
+    assert!(note.contains("`심의 메모.md` 3줄"), "{block}");
+    assert!(
+        !note.contains("2020-11") && !note.contains("api_key"),
+        "{block}"
+    );
+    assert!(!turn().contains(papers));
     let old_form = |s: &Sessions| {
         let v = s.test_notebook(&repo, "claude", kept).1.unwrap();
         let ver = v.split([',', ':']).next().unwrap().to_string();

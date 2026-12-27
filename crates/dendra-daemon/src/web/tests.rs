@@ -4215,7 +4215,7 @@ fn 삼차_녹화_qa의_화면_고침() {
     assert!(md.contains("const box = mdBlocks(bare, 0);") && md.contains("el('p', {}, s)"));
     assert!(js.contains("const DONE_MARK = /^<!--\\s*done[:：][\\s\\S]*-->$/i;"));
     assert!(
-        md.contains("const shown = hidden.filter(h => !ASK_MARK.test(h) && !RESULT_MARK.test(h) && !DONE_MARK.test(h) && !NO_ROLE_MARK.test(h));")
+        md.contains("const shown = hidden.filter(h => !ASK_MARK.test(h) && !RESULT_MARK.test(h) && !DONE_MARK.test(h) && !NO_ROLE_MARK.test(h) && !RUN_MARK.test(h));")
     );
     assert!(md.contains("if (shown.length) box.append(mdHiddenNote(shown));"));
     assert!(md.contains("if (kept) box.append(kept);"));
@@ -6287,6 +6287,74 @@ process.stdout.write(JSON.stringify([
 }
 
 #[test]
+fn 카드_198_돌리지_못한_시험을_이어_맡길_담당() {
+    let js = include_str!("page/app.js").replace("\r\n", "\n");
+    let cut = |from: &str| -> &str {
+        let at = js.find(from).unwrap_or_else(|| panic!("{from}가 없다"));
+        &js[at..at + js[at..].find("\n}\n").unwrap() + 3]
+    };
+    let line = |from: &str| -> &str {
+        let at = js.find(from).unwrap_or_else(|| panic!("{from}가 없다"));
+        &js[at..at + js[at..].find('\n').unwrap()]
+    };
+    let (mark, runner, strip) = (
+        cut("function runMark("),
+        cut("function runnerFor("),
+        cut("function mdNoComments("),
+    );
+    let cuts = cut("function mdCutComments(").to_string() + cut("function mdRuns(");
+    let quote = line("const MD_QUOTE = ");
+    let (re, fence, no) = (
+        line("const RUN_MARK = "),
+        line("const MD_FENCE = "),
+        line("const NOT_CARD_ROLES = "),
+    );
+    let script = format!(
+        r#"const CLOSED = new Set(['완료', '취소']);
+const roleName = r => r;
+{re}
+{fence}
+{quote}
+{cuts}
+{no}
+{strip}
+{mark}
+{runner}
+const r = (role, run) => ({{ role, effective: {{ run }} }});
+const all = [r('secretary', true), r('기획', false), r('테스트', true), r('개발', true)];
+const who = (c, list) => {{ const v = runnerFor(c, list); return v ? v.role : null; }};
+const c = {{ service: '먼지밀기', state: '진행', role: '기획' }};
+console.log(JSON.stringify([
+  who(c, all), who({{ ...c, role: '' }}, all), who({{ ...c, role: '개발' }}, all), who({{ ...c, service: '' }}, all),
+  who({{ ...c, state: '완료' }}, all), who(c, all.slice(0, 2)), who(c, all.slice(0, 3)), who(c, []),
+  runMark('고쳤습니다.\n<!-- needs-run: npm  test -->\n<!-- result: 고침 -->'), runMark('고쳤습니다.\n<!-- result: 고침 -->'),
+  runMark('```\n<!-- needs-run: 가 -->\n```'),
+]));"#
+    );
+    if let Some(v) = run_node(&script) {
+        assert_eq!(
+            v,
+            serde_json::json!([
+                "개발",
+                "개발",
+                null,
+                null,
+                null,
+                null,
+                "테스트",
+                null,
+                "npm test",
+                "",
+                ""
+            ])
+        );
+    }
+    let left = cut("function runLeft(");
+    let send = &left[left.find("send: ").unwrap()..];
+    assert!(!send.contains("what"), "{send}");
+}
+
+#[test]
 fn 카드_138_예고뿐인_답과_검토_역할과_이어받기() {
     let js = include_str!("page/app.js").replace("\r\n", "\n");
     let cut = |from: &str| -> &str {
@@ -6667,4 +6735,35 @@ fn 문서_넣기는_열쇠가_있어야_하고_모르는_칸은_거절한다() {
     }
     let big = format!(r#"{{"name":"a.txt","data":"{}"}}"#, "A".repeat(600 * 1024));
     assert_eq!(post("/api/curator/fill/add", &api, &big).status, 200);
+}
+
+#[test]
+fn 카드_200_고칠_카드의_제목은_짧고_남은_줄은_아래에_있다() {
+    let js = include_str!("page/curator.js").replace("\r\n", "\n");
+    let at = js.find("  function fixAsk(").unwrap();
+    let ask = &js[at..at + js[at..].find("\n  }\n").unwrap() + 5];
+    let script = format!(
+        r#"const t = (s, a) => s.replace(/\{{(\w+)\}}/g, (_, k) => a[k]);
+{ask}
+const c = {{ type: 'links', old: '한 판은 90초', new: '한 판은 60초 안에 끝나게 만든다. '.repeat(4) }};
+const own = [{{ place: '초안 "가 나"', old: '- 90초 안에' }}, {{ place: '초안 "다"', old: '- 90초 기준' }}];
+const d = fixAsk(c, own, 'draft');
+console.log(JSON.stringify([
+  d.title.startsWith('한 판은 60초') && d.title.endsWith('… · 초안에 남은 옛 말 고치기') && [...d.title].length < 70,
+  d.body.includes('옛 말: 한 판은 90초 / 새 말: ' + c.new) && d.body.endsWith('- 초안 "가 나": - 90초 안에\n- 초안 "다": - 90초 기준'),
+  fixAsk({{ ...c, new: '60초' }}, [own[1]], 'locked').title,
+  fixAsk({{ type: 'facts' }}, [own[1]], 'locked'),
+]));"#
+    );
+    if let Some(v) = run_node(&script) {
+        assert_eq!(
+            v,
+            serde_json::json!([
+                true,
+                true,
+                "60초 · 초안 \"다\"에 남은 옛 말 고치기",
+                {"title": "초안 \"다\"의 옛 말 고치기: - 90초 기준"}
+            ])
+        );
+    }
 }

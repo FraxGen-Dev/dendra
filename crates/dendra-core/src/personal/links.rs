@@ -1464,6 +1464,94 @@ pub fn past_changes(text: &str) -> Vec<Change> {
         .collect()
 }
 
+pub fn still_old(past: &[Change]) -> Vec<Change> {
+    let mut out: Vec<Change> = Vec::new();
+    for (i, c) in past.iter().enumerate() {
+        let mut now = &c.new;
+        for later in &past[i + 1..] {
+            if later.old == *now {
+                now = &later.new;
+            }
+        }
+        let c = Change {
+            path: String::new(),
+            old: c.old.clone(),
+            new: now.clone(),
+        };
+        let gone =
+            !value_delta(&c.old, &c.new).0.is_empty() || !colors(&c.old).is_subset(&colors(&c.new));
+        let covers = |a: &Change, b: &Change| {
+            let (a_old, b_old) = (value_delta(&a.old, &a.new).0, value_delta(&b.old, &b.new).0);
+            a.new == b.new
+                && colors(&b.old).is_subset(&colors(&a.old))
+                && b_old.iter().all(|v| a_old.iter().any(|w| w.same(v)))
+        };
+        if gone && !out.iter().any(|o| covers(o, &c)) {
+            out.retain(|o| !covers(&c, o));
+            out.push(c);
+        }
+    }
+    out
+}
+
+pub fn past_paper(file: &str, today: &str) -> bool {
+    let low = file.to_lowercase();
+    if low.contains("changelog") {
+        return true;
+    }
+    let digit = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let this = today.get(..7).unwrap_or("");
+    low.char_indices().any(|(i, _)| {
+        low.get(i..i + 7).is_some_and(|m| {
+            m.is_ascii()
+                && digit(&m[..4])
+                && m.as_bytes()[4] == b'-'
+                && digit(&m[5..])
+                && ("2000".."2100").contains(&&m[..4])
+                && ("01"..="12").contains(&&m[5..])
+                && !low[..i].ends_with(|c: char| c.is_ascii_digit())
+                && m < this
+        })
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paper {
+    pub place: String,
+    pub file: String,
+    pub lines: Vec<usize>,
+}
+
+pub fn papers_note(l: Lang, found: &[(Change, Vec<Paper>)]) -> String {
+    if found.iter().all(|(_, p)| p.is_empty()) {
+        return String::new();
+    }
+    let mut out = t_in!(
+        l,
+        "이 대화의 앞 답이 말한 값이 그 뒤 바뀌었고, 옛 값이 아직 남은 문서(글자만 보고 찾았다. 그때의 기록이거나 다른 뜻일 수 있다). \
+         물은 것의 답을 빠짐없이 먼저 쓴다. 그다음 이번 물음이 이 값과 이어질 때만, 열어 보고 정말 고칠 곳을 맨 끝에 한두 줄로 짚는다:\n"
+    )
+    .to_string();
+    for (c, papers) in found.iter().filter(|(_, p)| !p.is_empty()) {
+        out.push_str(&format!(
+            "- {} → {}\n",
+            super::done::clean(&c.old, 90),
+            super::done::clean(&c.new, 90)
+        ));
+        for p in papers {
+            let at: Vec<String> = p.lines.iter().map(usize::to_string).collect();
+            out.push_str(&t_in!(
+                l,
+                "  - {place} `{file}` {lines}줄\n",
+                place = p.place,
+                file = super::done::clean(&p.file, 160),
+                lines = at.join(", ")
+            ));
+        }
+    }
+    out
+}
+
 const MARK_MAX: usize = 60;
 
 pub fn mark(l: Lang, line: &str, past: &[Change]) -> Option<String> {

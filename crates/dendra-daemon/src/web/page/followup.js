@@ -17,6 +17,7 @@
     const asks = markedAsk(x.answer || '');
     if (why.includes('open') || asks || looksAsking(x.answer || '')) out.push(t('정할 것이 남은 일'));
     else if (looksUnfinished(a) || onlyAnnounced(a)) out.push(t('결과가 덜 온 일'));
+    if (runMark(x.answer || '')) out.push(t('명령을 돌릴 일이 남은 일'));
     if (why.includes('split')) out.push(t('나눠 맡긴 일'));
     return out;
   }

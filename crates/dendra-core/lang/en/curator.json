@@ -1,4 +1,5 @@
 {
+  "회사 초안": "Company drafts",
   "기본 규칙 글을 바꾸지": "replace the built-in rule texts",
   "이 일은 여기서 반영하지 않습니다.": "This is not applied here.",
   "그 사이 바뀌어 손대지 않았습니다. 화면을 다시 읽고 보십시오.": "Something changed in the meantime, so nothing was touched. Reload the screen and look again.",
@@ -356,6 +357,7 @@
  "바꾼 줄이 모두 그 뒤에 다시 고쳐져 되돌리지 않았습니다.": "Every changed line was edited again afterwards, so nothing was undone.",
  "직접 고침": "Edited by hand",
  "사람이 직접 고친 줄과 이어진 곳입니다": "These places are connected to a line a person edited by hand",
+ "{new} · {name}에 남은 옛 값 고치기": "{new} · update old values in {name}",
  "{name} 제품 파일에 남은 옛 값을 새 값에 맞춰 줘. 옛 말: {old} / 새 말: {new}": "Update the old value still in the {name} product files. Before: {old} / after: {new}",
   "(옛 값이 있는 파일: {files})": "(Files with the old value: {files})",
  "이것은 이어진 곳을 함께 바꾸는 일이 아닙니다.": "Connected places cannot be changed together with this.",

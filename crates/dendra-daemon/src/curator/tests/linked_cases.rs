@@ -1053,6 +1053,17 @@ fn 제품_파일의_줄은_에이전트의_턴에_주지_않는다() {
         seen.contains("환불 기한 7일 안에 신청") && seen.contains("안내.md"),
         "{seen}"
     );
+    let ask = view
+        .items
+        .iter()
+        .find_map(|i| match &i.change {
+            Change::Links { product, .. } => product.first().map(|p| p.request.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let (title, rest) = ask.split_once('\n').unwrap();
+    assert_eq!(title, "환불 기한: 14일 · 가나에 남은 옛 값 고치기");
+    assert!(rest.contains("옛 말: 환불 기한: 7일 / 새 말: 환불 기한: 14일"));
     let hidden = crate::without_product(Response::Curator { view });
     let hidden = serde_json::to_string(&hidden).unwrap();
     assert!(
@@ -1291,4 +1302,85 @@ fn 한쪽만_고친_줄은_묻지_않기를_허락했어도_사람이_본다() {
             assert_eq!(row.new.as_deref(), Some(now));
         }
     }
+}
+
+#[test]
+fn 다_고친_제품_알림은_걷고_남은_것만_보인다() {
+    let start = |name: &str| {
+        let e = env(name);
+        seed(&e);
+        let root = e.repo.parent().unwrap().join("가나 제품");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("안내.md"), "환불 기한 7일 안에 신청\n").unwrap();
+        std::fs::write(root.join("답.md"), "환불 기한 7일 뒤에는 어렵다\n").unwrap();
+        e.s.store()
+            .set_service("가나", &root.to_string_lossy())
+            .unwrap();
+        op(&e, CuratorOp::Status);
+        let t = read(&e, FACTS).replace("- 환불 기한: 7일", "- 환불 기한: 14일");
+        commit_file(&e, FACTS, &t, "손으로 고침");
+        op(&e, CuratorOp::Status);
+        (e, root)
+    };
+    let left = |e: &Env| {
+        let v = op(e, CuratorOp::Status);
+        v.items
+            .iter()
+            .find_map(|i| match &i.change {
+                Change::Links { product, .. } if i.state == "confirm" => product.first().cloned(),
+                _ => None,
+            })
+            .map(|p| (p.count, p.lines.len(), p.files.contains("답.md"), p.card))
+    };
+
+    let (e, root) = start("이어진 다 고침");
+    assert_eq!(left(&e), Some((2, 2, true, None)));
+    for f in ["안내.md", "답.md"] {
+        std::fs::write(root.join(f), "환불 기한 14일\n").unwrap();
+    }
+    assert_eq!(left(&e), None);
+
+    let (e, root) = start("이어진 덜 고침");
+    std::fs::write(root.join("안내.md"), "환불 기한 14일 안에 신청\n").unwrap();
+    assert_eq!(left(&e), Some((1, 1, true, None)));
+
+    let (e, root) = start("이어진 폴더 없음");
+    std::fs::rename(&root, root.with_file_name("옮긴 제품")).unwrap();
+    assert_eq!(left(&e), Some((2, 2, true, None)));
+}
+
+#[test]
+fn 저장된_초안_줄은_지금_기준으로_다시_가린다() {
+    let e = env("이어진 옛 초안");
+    seed(&e);
+    std::fs::create_dir_all(e.repo.join("drafts")).unwrap();
+    let old = "- 손님은 환불 기한 7일 안에 신청한다";
+    let other = "- D1 38%, D7 14%를 본다";
+    std::fs::write(
+        e.repo.join("drafts").join("1-안내.md"),
+        format!("# 안내\n\n{old}\n{other}\n"),
+    )
+    .unwrap();
+    op(&e, CuratorOp::Status);
+    let t = read(&e, FACTS).replace("- 환불 기한: 7일", "- 환불 기한: 14일");
+    commit_file(&e, FACTS, &t, "손으로 고침");
+    op(&e, CuratorOp::Status);
+    let mut st = load(&e.s).unwrap();
+    let rows = st
+        .items
+        .iter_mut()
+        .find_map(|i| match &mut i.change {
+            Change::Links { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .unwrap();
+    let mut wrong = rows.iter().find(|r| r.kind == "draft").unwrap().clone();
+    assert_eq!(wrong.was, old);
+    (wrong.was, wrong.line) = (other.into(), 4);
+    rows.push(wrong);
+    save(&e.s, &st).unwrap();
+    let v = op(&e, CuratorOp::Status);
+    let seen = serde_json::to_string(&v.items).unwrap();
+    assert!(seen.contains("7일 안에 신청한다"), "{seen}");
+    assert!(!seen.contains("D1 38%"), "{seen}");
 }

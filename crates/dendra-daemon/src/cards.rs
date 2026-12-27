@@ -805,6 +805,82 @@ pub(crate) fn finished_numbers(
     }
 }
 
+pub(crate) fn waiting_for(
+    sessions: &Sessions,
+    node: i64,
+    job: &dendra_core::personal::pick::Query,
+    told: &std::collections::HashSet<i64>,
+) -> Vec<(i64, dendra_core::personal::done::Finished)> {
+    use dendra_core::personal::{done, pick};
+    let Ok((board, _)) = open(sessions) else {
+        return Vec::new();
+    };
+    let own = own_cards(sessions, &board, node);
+    let mine: Vec<u32> = own.iter().map(|c| c.number).collect();
+    let service = own.into_iter().find_map(|c| c.service);
+    let seen = |s: &Option<String>| service.is_none() || s.is_none() || *s == service;
+    let Ok((cards, _)) = board.list() else {
+        return Vec::new();
+    };
+    let mut found: Vec<(i64, done::Finished)> = cards
+        .iter()
+        .filter(|c| c.state.is_some_and(|s| !s.is_closed()))
+        .filter(|c| !mine.contains(&c.number) && seen(&c.service))
+        .filter_map(|c| {
+            let (id, day, line) = last_result(sessions, c)?;
+            let f = done::Finished {
+                number: c.number,
+                title: c.title.clone(),
+                result: Some(line),
+                date: day,
+                service: c.service.clone(),
+                ..Default::default()
+            };
+            Some((id, f))
+        })
+        .collect();
+    if found.is_empty() {
+        return found;
+    }
+    found.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
+    let text = |f: &done::Finished| format!("{} {}", f.title, f.result.as_deref().unwrap_or(""));
+    let mut lines: Vec<String> = found.iter().map(|(_, f)| text(f)).collect();
+    lines.extend(
+        finished_cards(&board)
+            .unwrap_or_default()
+            .iter()
+            .map(|(_, f)| text(f)),
+    );
+    let score = job.scores(&lines);
+    let mut near: Vec<usize> = (0..found.len())
+        .filter(|i| score[*i] >= pick::MATCH)
+        .collect();
+    near.sort_by(|a, b| score[*b].total_cmp(&score[*a]));
+    near.truncate(NEWS_EACH);
+    let new = (0..found.len()).filter(|i| !near.contains(i));
+    let mut at: Vec<usize> = near.iter().copied().chain(new.take(2)).collect();
+    at.retain(|i| !told.contains(&found[*i].0));
+    let mut found: Vec<Option<_>> = found.into_iter().map(Some).collect();
+    at.into_iter().filter_map(|i| found[i].take()).collect()
+}
+
+fn last_result(sessions: &Sessions, card: &Card) -> Option<(i64, String, String)> {
+    let mut nodes: Vec<i64> = card.workers.iter().filter_map(|w| worker_node(w)).collect();
+    nodes.extend(card.node_id);
+    nodes.retain(|n| !card.reviewers.contains(n));
+    let store = sessions.store();
+    let last = nodes
+        .iter()
+        .filter_map(|n| store.ledger_list(Some(*n), Some(5)).ok())
+        .flat_map(|(rows, _)| rows)
+        .filter(|r| !r.is_error)
+        .max_by_key(|r| r.id)?;
+    let e = store.ledger_entry(last.id).ok().flatten()?;
+    let line = dendra_core::personal::done::result_line(&e.result_text)
+        .filter(|s| !crate::curator::facts::unfit_result(s))?;
+    Some((last.id, last.requested_at.chars().take(10).collect(), line))
+}
+
 const NEWS_EACH: usize = 3;
 
 pub(crate) enum Since {
@@ -3034,7 +3110,7 @@ pub(crate) fn lineage(sessions: &Sessions, id: i64) -> Result<Vec<i64>, String> 
     fork_lineage(sessions, id)
 }
 
-fn fork_lineage(sessions: &Sessions, id: i64) -> Result<Vec<i64>, String> {
+pub(crate) fn fork_lineage(sessions: &Sessions, id: i64) -> Result<Vec<i64>, String> {
     let st = sessions.store();
     let mut cur = st
         .get_node(id)?

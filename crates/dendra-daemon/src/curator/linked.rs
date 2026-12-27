@@ -937,6 +937,91 @@ fn replace_waiting(st: &mut State, n: &Item) {
     });
 }
 
+type Refound = (std::time::Instant, String, Option<ProductHit>);
+static REFOUND: Mutex<Vec<Refound>> = Mutex::new(Vec::new());
+const REFOUND_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
+pub(super) fn fresh_products(sessions: &Sessions, repo: &Path, items: &mut [Item]) {
+    let waits = |i: &Item| {
+        i.state == "confirm"
+            && matches!(&i.change, Change::Links { product, .. } if !product.is_empty())
+    };
+    if !items.iter().any(waits) {
+        return;
+    }
+    let Ok(services) = sessions.store().services() else {
+        return;
+    };
+    let until = std::time::Instant::now() + PRODUCT_TIME;
+    for i in items.iter_mut().filter(|i| waits(i)) {
+        let Change::Links {
+            path,
+            old,
+            new,
+            product,
+            ..
+        } = &mut i.change
+        else {
+            continue;
+        };
+        let c = Said {
+            path: path.clone(),
+            old: old.clone(),
+            new: new.clone(),
+        };
+        product.retain_mut(|p| {
+            let Some(s) = services.iter().find(|s| s.name == p.service) else {
+                return true;
+            };
+            let root = Path::new(&s.repo);
+            if !root.is_dir() || (!p.lines.is_empty() && p.lines.iter().all(|l| still(root, l))) {
+                return true;
+            }
+            if p.card.is_some_and(|n| finished(sessions, n)) {
+                return false;
+            }
+            let key = format!("{}|{}|{}|{}", repo.display(), s.name, c.old, c.new);
+            let known = {
+                let mut all = REFOUND.lock().unwrap_or_else(|e| e.into_inner());
+                all.retain(|(at, ..)| at.elapsed() < REFOUND_FOR);
+                all.iter()
+                    .find(|(_, k, _)| *k == key)
+                    .map(|(.., h)| h.clone())
+            };
+            let found = known.unwrap_or_else(|| {
+                let left = product_left(root, &c, until);
+                if std::time::Instant::now() >= until {
+                    return Some(p.clone());
+                }
+                let hit =
+                    (left.count > 0).then(|| product_hit(lang::repo(repo), &s.name, &c, left));
+                REFOUND.lock().unwrap_or_else(|e| e.into_inner()).push((
+                    std::time::Instant::now(),
+                    key,
+                    hit.clone(),
+                ));
+                hit
+            });
+            let Some(mut hit) = found else { return false };
+            hit.card = p.card;
+            *p = hit;
+            true
+        });
+    }
+}
+
+fn finished(sessions: &Sessions, card: u32) -> bool {
+    crate::cards::open(sessions)
+        .and_then(|(b, _)| b.get(card))
+        .is_ok_and(|c| c.state == Some(dendra_core::board::State::Done))
+}
+
+fn still(root: &Path, l: &ProductLine) -> bool {
+    let shown = l.text.trim_end_matches('…');
+    std::fs::read_to_string(native(root, &l.file))
+        .is_ok_and(|t| t.lines().any(|x| x.trim().starts_with(shown)))
+}
+
 pub(super) fn tidy(repo: &Path, items: &mut Vec<Item>) {
     let mut texts: std::collections::HashMap<String, Option<String>> = Default::default();
     let mut seen: Vec<(String, String)> = Vec::new();
@@ -945,6 +1030,7 @@ pub(super) fn tidy(repo: &Path, items: &mut Vec<Item>) {
             return true;
         }
         let Change::Links {
+            path,
             rows,
             product,
             old,
@@ -967,6 +1053,19 @@ pub(super) fn tidy(repo: &Path, items: &mut Vec<Item>) {
                 None => native(repo, &r.path).exists(),
             }
         });
+        if rows.iter().any(|r| r.kind == "draft") {
+            let now = draft_hits(
+                repo,
+                &Said {
+                    path: path.clone(),
+                    old: old.clone(),
+                    new: new.clone(),
+                },
+            );
+            rows.retain(|r| {
+                r.kind != "draft" || now.iter().any(|n| n.path == r.path && n.was == r.was)
+            });
+        }
         let left = !product.is_empty() || rows.iter().any(|r| r.kind != "apart");
         if left {
             seen.push(change);
@@ -1786,6 +1885,53 @@ pub(super) fn product_left(root: &Path, c: &Said, until: std::time::Instant) -> 
     if olds.is_empty() && links::colors(&c.old).is_subset(&links::colors(&c.new)) {
         return found;
     }
+    walk_text(root, until, &mut |file, text| {
+        for l in text.lines().filter(|l| l.chars().count() <= 400) {
+            if !links::stale_line(l, c) {
+                continue;
+            }
+            found.count += 1;
+            if found.files.len() < PRODUCT_NAMED && !found.files.iter().any(|f| f == file) {
+                found.files.push(file.to_string());
+            }
+            if found.lines.len() < PRODUCT_SHOWN && !secret_line(l) {
+                let l = l.trim();
+                let mut text: String = l.chars().take(PRODUCT_TEXT).collect();
+                if text.len() < l.len() {
+                    text.push('…');
+                }
+                found.lines.push(ProductLine {
+                    file: file.to_string(),
+                    text,
+                });
+            }
+        }
+    });
+    found
+}
+
+fn secret_file(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    [
+        "secret",
+        "credential",
+        "account",
+        "key",
+        "token",
+        "password",
+        ".env",
+        ".pem",
+        ".pfx",
+    ]
+    .iter()
+    .any(|w| name.contains(w))
+        || dendra_core::personal::scan::never_open(path)
+}
+
+fn walk_text(root: &Path, until: std::time::Instant, each: &mut dyn FnMut(&str, &str)) {
     let mut stack = vec![root.to_path_buf()];
     let (mut files, mut names) = (0usize, 0usize);
     while let Some(d) = stack.pop() {
@@ -1795,7 +1941,7 @@ pub(super) fn product_left(root: &Path, c: &Said, until: std::time::Instant) -> 
         for f in rd.flatten() {
             names += 1;
             if names > PRODUCT_NAMES || std::time::Instant::now() > until {
-                return found;
+                return;
             }
             let name = f.file_name().to_string_lossy().to_lowercase();
             let Ok(m) = f.path().symlink_metadata() else {
@@ -1810,26 +1956,12 @@ pub(super) fn product_left(root: &Path, c: &Said, until: std::time::Instant) -> 
                 }
                 continue;
             }
-            let secret = [
-                "secret",
-                "credential",
-                "account",
-                "key",
-                "token",
-                "password",
-                ".env",
-                ".pem",
-                ".pfx",
-            ]
-            .iter()
-            .any(|w| name.contains(w))
-                || dendra_core::personal::scan::never_open(&f.path());
-            if secret || m.len() > PRODUCT_BYTES {
+            if secret_file(&f.path()) || m.len() > PRODUCT_BYTES {
                 continue;
             }
             files += 1;
             if files > PRODUCT_FILES {
-                return found;
+                return;
             }
             let Ok(text) = std::fs::read_to_string(f.path()) else {
                 continue;
@@ -1837,31 +1969,120 @@ pub(super) fn product_left(root: &Path, c: &Said, until: std::time::Instant) -> 
             if text.contains('\0') {
                 continue;
             }
-            for l in text.lines().filter(|l| l.chars().count() <= 400) {
-                if !links::stale_line(l, c) {
-                    continue;
-                }
-                found.count += 1;
-                let file = f
-                    .path()
-                    .strip_prefix(root)
-                    .map(|p| p.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_default();
-                if found.files.len() < PRODUCT_NAMED && !found.files.contains(&file) {
-                    found.files.push(file.clone());
-                }
-                if found.lines.len() < PRODUCT_SHOWN && !secret_line(l) {
-                    let l = l.trim();
-                    let mut text: String = l.chars().take(PRODUCT_TEXT).collect();
-                    if text.len() < l.len() {
-                        text.push('…');
-                    }
-                    found.lines.push(ProductLine { file, text });
-                }
-            }
+            let file = f
+                .path()
+                .strip_prefix(root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            each(&file, &text);
         }
     }
-    found
+}
+
+const PAPER_CHANGES: usize = 3;
+const PAPERS: usize = 8;
+const PAPER_LINES: usize = 6;
+const PAPER_TIME: std::time::Duration = std::time::Duration::from_millis(800);
+const PAPER_ANSWERS: u32 = 5;
+
+pub(crate) fn papers_for(
+    sessions: &Sessions,
+    repo: &Path,
+    node: i64,
+    (carded, service): (bool, Option<&str>),
+) -> String {
+    use dendra_core::personal::facts;
+    let past = links::still_old(&links::past_changes(&facts::committed_at(
+        repo,
+        links::CHANGES_PATH,
+    )));
+    if past.is_empty() {
+        return String::new();
+    }
+    let line = crate::cards::fork_lineage(sessions, node).unwrap_or_else(|_| vec![node]);
+    let (said, services, today) = {
+        let store = sessions.store();
+        let mut ids: Vec<i64> = line
+            .iter()
+            .filter_map(|n| store.ledger_list(Some(*n), Some(PAPER_ANSWERS)).ok())
+            .flat_map(|(rows, _)| rows)
+            .map(|r| r.id)
+            .collect();
+        ids.sort_unstable();
+        let said: Vec<String> = ids
+            .into_iter()
+            .rev()
+            .take(PAPER_ANSWERS as usize)
+            .filter_map(|id| store.ledger_entry(id).ok().flatten())
+            .map(|e| e.result_text)
+            .collect();
+        (
+            said,
+            store.services().unwrap_or_default(),
+            store.today().unwrap_or_default(),
+        )
+    };
+    let near: Vec<&Said> = past
+        .iter()
+        .rev()
+        .filter(|c| {
+            said.iter()
+                .any(|t| t.lines().any(|l| links::stale_line(l, c)))
+        })
+        .take(PAPER_CHANGES)
+        .collect();
+    if near.is_empty() {
+        return String::new();
+    }
+    let l = lang::repo(repo);
+    let roots = services
+        .into_iter()
+        .filter(|s| carded && service.is_none_or(|w| w == s.name))
+        .take(5)
+        .map(|s| (format!("{} ({})", s.name, s.repo), PathBuf::from(s.repo)));
+    let until = std::time::Instant::now() + PAPER_TIME;
+    let mut found: Vec<(Said, Vec<links::Paper>)> =
+        near.into_iter().map(|c| (c.clone(), Vec::new())).collect();
+    let mut look = |place: &str, file: &str, text: &str| {
+        if links::past_paper(file, &today) {
+            return;
+        }
+        for (c, papers) in &mut found {
+            let lines: Vec<usize> = text
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| {
+                    l.chars().count() <= 400 && links::stale_line(l, c) && !secret_line(l)
+                })
+                .map(|(i, _)| i + 1)
+                .take(PAPER_LINES)
+                .collect();
+            if !lines.is_empty() {
+                papers.push(links::Paper {
+                    place: place.to_string(),
+                    file: file.to_string(),
+                    lines,
+                });
+            }
+        }
+    };
+    let place = t_in!(l, "회사 초안");
+    for (path, ..) in drafts(repo) {
+        let at = native(repo, &path);
+        if !secret_file(&at)
+            && let Ok(text) = std::fs::read_to_string(&at)
+        {
+            look(place, path.trim_start_matches("drafts/"), &text);
+        }
+    }
+    for (place, root) in roots {
+        walk_text(&root, until, &mut |file, text| look(&place, file, text));
+    }
+    for (_, papers) in &mut found {
+        papers.sort_by(|a, b| (&a.place, &a.file).cmp(&(&b.place, &b.file)));
+        papers.truncate(PAPERS);
+    }
+    links::papers_note(l, &found)
 }
 
 fn product_hits(sessions: &Sessions, repo: &Path, c: &Said) -> Vec<ProductHit> {
@@ -1878,26 +2099,41 @@ fn product_hits(sessions: &Sessions, repo: &Path, c: &Said) -> Vec<ProductHit> {
         .take(5)
         .filter_map(|s| {
             let left = product_left(Path::new(&s.repo), c, until);
-            (left.count > 0).then(|| ProductHit {
-                request: t_in!(
-                    l,
-                    "{name} 제품 파일에 남은 옛 값을 새 값에 맞춰 줘. 옛 말: {old} / 새 말: {new}",
-                    name = s.name,
-                    old = c.old,
-                    new = c.new
-                ),
-                service: s.name,
-                count: left.count,
-                card: None,
-                files: t_in!(
-                    l,
-                    "(옛 값이 있는 파일: {files})",
-                    files = left.files.join(", ")
-                ),
-                lines: left.lines,
-            })
+            (left.count > 0).then(|| product_hit(l, &s.name, c, left))
         })
         .collect()
+}
+
+fn product_hit(l: lang::Lang, name: &str, c: &Said, left: Left) -> ProductHit {
+    let mut new: String = c.new.chars().take(40).collect();
+    if new.len() < c.new.len() {
+        new = format!("{}…", new.trim_end());
+    }
+    let title = t_in!(
+        l,
+        "{new} · {name}에 남은 옛 값 고치기",
+        new = new,
+        name = name
+    );
+    let ask = t_in!(
+        l,
+        "{name} 제품 파일에 남은 옛 값을 새 값에 맞춰 줘. 옛 말: {old} / 새 말: {new}",
+        name = name,
+        old = c.old,
+        new = c.new
+    );
+    ProductHit {
+        request: format!("{title}\n{ask}"),
+        service: name.to_string(),
+        count: left.count,
+        card: None,
+        files: t_in!(
+            l,
+            "(옛 값이 있는 파일: {files})",
+            files = left.files.join(", ")
+        ),
+        lines: left.lines,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
