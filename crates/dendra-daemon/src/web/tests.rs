@@ -392,7 +392,7 @@ impl Source for Fake {
         node_id: i64,
         request_id: &str,
         allow: bool,
-        _always: bool,
+        _keep: crate::always::Keep,
     ) -> Result<bool, String> {
         self.permissions
             .lock()
@@ -3579,7 +3579,7 @@ impl Source for AskingSource {
         node_id: i64,
         request_id: &str,
         allow: bool,
-        _always: bool,
+        _keep: crate::always::Keep,
     ) -> Result<bool, String> {
         self.answers
             .lock()
@@ -6351,7 +6351,7 @@ const roleName = r => r;
 const r = (role, run) => ({{ role, effective: {{ run }} }});
 const all = [r('secretary', true), r('기획', false), r('테스트', true), r('개발', true)];
 const who = (c, list) => {{ const v = runnerFor(c, list); return v ? v.role : null; }};
-const c = {{ service: '먼지밀기', state: '진행', role: '기획' }};
+const c = {{ service: '퍼즐앱', state: '진행', role: '기획' }};
 console.log(JSON.stringify([
   who(c, all), who({{ ...c, role: '' }}, all), who({{ ...c, role: '개발' }}, all), who({{ ...c, service: '' }}, all),
   who({{ ...c, state: '완료' }}, all), who(c, all.slice(0, 2)), who(c, all.slice(0, 3)), who(c, []),
@@ -6833,5 +6833,46 @@ console.log(JSON.stringify(out));"#
     );
     if let Some(v) = run_node(&script) {
         assert_eq!(v, serde_json::json!([true, [0, false], [1, "가", true], 1]));
+    }
+}
+
+#[test]
+fn 카드_211_초안_이름은_데몬과_화면이_같다() {
+    let js = include_str!("page/work.js").replace("\r\n", "\n");
+    let at = js.find("  function draftTitle(").unwrap();
+    let part = &js[at..at + js[at..].find("\n  }\n").unwrap() + 5];
+    let stems: Vec<&str> = crate::words::DRAFTS.iter().map(|d| d.0).collect();
+    let script = format!(
+        "const t = (s, a) => a.name;\n{part}\nconsole.log(JSON.stringify({}.map(x => draftTitle('drafts/' + x + '.md'))));",
+        serde_json::to_string(&stems).unwrap()
+    );
+    if let Some(v) = run_node(&script) {
+        let want: Vec<String> = stems.iter().map(|s| crate::words::draft_name(s)).collect();
+        assert_eq!(v, serde_json::json!(want));
+    }
+}
+
+#[test]
+fn 카드_216_답하면_화면이_이어_간다() {
+    let js = include_str!("page/split.js").replace("\r\n", "\n");
+    let at = js.find("  const asksBack = ").unwrap();
+    let part = &js[at..at + js[at..].find("\n  }\n").unwrap() + 5];
+    let script = format!(
+        r#"let goes = true, stop = 5; const went = [];
+const views = new Map([[7, {{ stages: [{{ node: 5 }}, {{ node: 6 }}] }}]]), cards = [{{ number: 7 }}];
+const load = async () => ({{ goes }}), stoppedAt = () => stop, run = (c, plan) => went.push([c.number, plan]);
+{part}
+(async () => {{
+  await answered(5, '그게 무슨 뜻이야?');
+  await answered(6, '네가 권한 대로 해줘');
+  await answered(99, '네가 권한 대로 해줘');
+  goes = false; await answered(5, '네가 권한 대로 해줘');
+  const before = went.length;
+  goes = true; await answered(5, '네가 권한 대로 해줘');
+  console.log(JSON.stringify([before, went]));
+}})();"#
+    );
+    if let Some(v) = run_node(&script) {
+        assert_eq!(v, serde_json::json!([0, [[7, false]]]));
     }
 }

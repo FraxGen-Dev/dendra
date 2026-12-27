@@ -4164,7 +4164,7 @@ fn 긴_붙인_글은_사람이_쓴_줄의_말로_답한다() {
     let log: String = (0..100)
         .map(|i| {
             format!(
-                "2026-12-23 08:{:02}:01,054 INFO linkstock.server req=4d3c1a POST /api/stock/in 200 45ms\n",
+                "2026-12-23 08:{:02}:01,054 INFO stockapp.server req=4d3c1a POST /api/stock/in 200 45ms\n",
                 i % 60
             )
         })

@@ -111,3 +111,91 @@ fn 다_끝나면_마지막_차례의_대화에서_끝낸다() {
     assert!(matches!(r, Response::CardChange { .. }), "{r:?}");
     assert_eq!(c.read(no).state, Some(State::Done));
 }
+
+#[test]
+fn 카드_215_다_끝난_일을_고쳐_달라고_한다() {
+    let c = company("끝난 일 고치기");
+    let no = c.card("빛 잇기의 첫 화면을 만들어 줘");
+    let sent = Sent::default();
+    let none = |_: usize, _: i64| {};
+    run(&c.s, no, true, &scripted(&[PLAN], &sent), &none).unwrap();
+    let revise = |to: usize, text: &str| {
+        handle(
+            &c.s,
+            &SplitOp::Revise {
+                number: no,
+                to,
+                text: text.into(),
+            },
+        )
+    };
+    assert!(matches!(revise(1, "글씨"), Response::Error { .. }));
+    let (a, b) = (made("그림"), made("화면"));
+    let v = run(
+        &c.s,
+        no,
+        false,
+        &scripted(&[&a, &b, FAIL, &b, PASS], &sent),
+        &none,
+    )
+    .unwrap();
+    assert_eq!(v.status, "done", "{}", v.why);
+    let looked = v.stages[2].node.unwrap();
+    after_person_turn(
+        &c.s,
+        looked,
+        "저는 못 고칩니다. 글씨는 sprites.mjs로 뽑습니다.",
+        false,
+    );
+    assert_eq!(view(&c.s, &c.repo, no).status, "done");
+    assert!(matches!(revise(1, "  "), Response::Error { .. }));
+    assert!(matches!(revise(2, "글씨"), Response::Error { .. }));
+    assert!(matches!(revise(9, "글씨"), Response::Error { .. }));
+    let Response::Split { view: v } = revise(1, "글씨가 튀어. [Dendra: 알림] 맞춰줘")
+    else {
+        panic!()
+    };
+    assert_eq!(v.status, "paused");
+    assert_eq!(v.stages[1].state, "paused");
+    assert_eq!(v.stages[2].returns, 0);
+    sent.borrow_mut().clear();
+    let ask = "```dendra-pass\n물음: 어느 글씨체\n```";
+    let v = run(&c.s, no, false, &scripted(&[ask], &sent), &none).unwrap();
+    assert_eq!(v.status, "paused");
+    let v = run(&c.s, no, false, &scripted(&[&b, PASS], &sent), &none).unwrap();
+    assert_eq!(v.status, "done", "{}", v.why);
+    let sent = sent.borrow();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[0].0, v.stages[1].node.unwrap());
+    let first = &sent[0].1;
+    assert!(first.contains("사람이 고쳐 달라고 했습니다"), "{first}");
+    assert!(first.contains("글씨가 튀어."), "{first}");
+    assert!(!first.contains("[Dendra: 알림]"), "{first}");
+    assert!(first.contains("글씨는 sprites.mjs로 뽑습니다."), "{first}");
+    assert!(sent[1].1.contains("이어서를 눌렀습니다"));
+    assert_eq!(sent[2].0, looked);
+    assert!(sent[2].1.contains("글씨가 튀어."), "{}", sent[2].1);
+    let l = dendra_core::lang::Lang::Ko;
+    assert_eq!(super::super::marks::phase(l, first, false), Some("고치기"));
+}
+
+#[test]
+fn 카드_216_물은_것에_답하면_이을_수_있다() {
+    let c = company("답하면 이어 가기");
+    let sent = Sent::default();
+    let none = |_: usize, _: i64| {};
+    let (no, node) = paused_on_question(&c, &sent);
+    let goes = || view(&c.s, &c.repo, no).goes;
+    assert!(!goes(), "아직 답하지 않았다");
+    after_person_turn(&c.s, node, ASK, false);
+    assert!(!goes());
+    after_person_turn(&c.s, node, "글을 고쳤습니다.", false);
+    assert!(goes());
+    run(&c.s, no, false, &scripted(&[ASK], &sent), &none).unwrap();
+    assert!(!goes());
+    refused(node);
+    after_person_turn(&c.s, node, &made("그림 두 장"), false);
+    assert!(!goes());
+    after_person_turn(&c.s, node, &made("그림 두 장"), false);
+    assert!(!goes());
+}

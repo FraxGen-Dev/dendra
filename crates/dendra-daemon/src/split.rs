@@ -25,6 +25,9 @@ const STAGES_MAX: usize = 6;
 const RETURNS_MAX: u32 = 2;
 const FIX_MAX: usize = 8;
 const PASS_MAX: usize = 1500;
+const SAID_MAX: usize = 6000;
+const SAID_ALL: usize = 9000;
+const LOOKED_MAX: usize = 3000;
 const ASK_MAX: usize = 8000;
 const FILES_MAX: usize = 30;
 
@@ -47,6 +50,8 @@ struct Step {
     returns: u32,
     turns: u32,
     handover: String,
+    #[serde(default)]
+    said: Vec<String>,
     files: Vec<String>,
     answered: bool,
     over: bool,
@@ -71,6 +76,14 @@ struct Saved {
     solo: Option<String>,
     #[serde(default)]
     plan: Option<i64>,
+    #[serde(default)]
+    ask: Option<(usize, String)>,
+    #[serde(default)]
+    asked: String,
+    #[serde(default)]
+    asks: bool,
+    #[serde(default)]
+    goes: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -253,6 +266,7 @@ fn view(sessions: &Sessions, repo: &Path, number: u32) -> View {
             st.state = "paused".into();
         }
     }
+    v.goes = s.goes && s.status == "paused";
     v.status = s.status;
     v.why = s.why;
     v.cost_usd = s.cost;
@@ -319,6 +333,7 @@ pub(crate) fn handle(sessions: &Sessions, op: &SplitOp) -> Response {
                 stop(sessions, &repo, *number);
                 Ok(view(sessions, &repo, *number))
             }
+            SplitOp::Revise { number, to, text } => revise(sessions, &repo, *number, *to, text),
             SplitOp::Marks => Err(t!("나눠 맡기기는 웹 화면에서 시작하십시오.").into()),
             SplitOp::Run { .. } => Err(t!("나눠 맡기기는 웹 화면에서 시작하십시오.").into()),
         }
@@ -366,6 +381,53 @@ fn edit(
     }
     write_steps(sessions, repo, number, &s);
     Ok(view(sessions, repo, number))
+}
+
+fn revise(
+    sessions: &Sessions,
+    repo: &Path,
+    number: u32,
+    to: usize,
+    text: &str,
+) -> Result<View, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(t!("고칠 것을 적으십시오.").into());
+    }
+    open_card(sessions, number)?;
+    let mut s = load(sessions, repo, number)
+        .filter(|s| s.status == "done" && !has(&ACTIVE, &key(repo, number)))
+        .ok_or_else(|| String::from(t!("다 끝난 일만 고쳐 달라고 할 수 있습니다.")))?;
+    if !s
+        .stages
+        .get(to)
+        .is_some_and(|st| !st.check && st.node.is_some())
+    {
+        return Err(t!("만든 사람을 고르십시오.").into());
+    }
+    s.ask = Some((to, text.chars().take(ASK_MAX).collect()));
+    s.at = to;
+    s.fix = None;
+    s.met.clear();
+    s.unchecked.clear();
+    s.stages[to].state = "paused".into();
+    s.stages[to].answered = false;
+    redo_from(&mut s, to + 1);
+    s.status = "paused".into();
+    s.why = t!("고쳐 달라는 말을 받았습니다. 이어서를 누르면 시작합니다.").into();
+    save(sessions, repo, number, &s)?;
+    Ok(view(sessions, repo, number))
+}
+
+fn redo_from(s: &mut Saved, from: usize) {
+    for later in &mut s.stages[from..] {
+        later.state = "wait".into();
+        later.answered = false;
+        later.over = false;
+        later.returns = 0;
+        later.verdict = None;
+        later.redo = later.turns > 0;
+    }
 }
 
 fn stop(sessions: &Sessions, repo: &Path, number: u32) {
@@ -427,7 +489,9 @@ pub(crate) fn after_person_turn(sessions: &Sessions, node: i64, answer: &str, ch
     let st = &mut s.stages[at];
     st.turns += 1;
     if st.check {
+        text::keep(&mut st.said, answer);
         if past {
+            let _ = save(sessions, &repo, mark.n, &s);
             return;
         }
         st.answered = true;
@@ -442,20 +506,17 @@ pub(crate) fn after_person_turn(sessions: &Sessions, node: i64, answer: &str, ch
         return;
     }
     st.handover = handover(answer);
+    text::keep(&mut st.said, answer);
     st.answered = finished;
     if past {
         st.state = "paused".into();
         s.at = at;
         s.fix = None;
         s.met.clear();
-        for later in &mut s.stages[at + 1..] {
-            later.state = "wait".into();
-            later.answered = false;
-            later.over = false;
-            later.verdict = None;
-            later.redo = later.turns > 0;
-        }
+        redo_from(&mut s, at + 1);
     }
+    s.goes =
+        std::mem::replace(&mut s.asks, asked.is_some()) && !past && asked.is_none() && !refused;
     s.status = "paused".into();
     s.why = if let Some(q) = asked {
         asked_line(&q)
@@ -473,7 +534,7 @@ pub(crate) fn after_person_turn(sessions: &Sessions, node: i64, answer: &str, ch
 
 fn asked_line(q: &str) -> String {
     t!(
-        "사람에게 물었습니다: {q} 그 대화에 답한 뒤 이어서를 누르십시오.",
+        "사람에게 물었습니다: {q} 그 대화에 답하면 이어 갑니다.",
         q = q
     )
 }

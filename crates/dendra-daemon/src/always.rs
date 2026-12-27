@@ -73,7 +73,10 @@ pub(crate) fn simple(tool: &str, input: &Value) -> Option<String> {
         .iter()
         .find_map(|e| program.strip_suffix(e))
         .unwrap_or(&program);
-    let next = parts.next();
+    let mut next = parts.next();
+    if program.starts_with("python") && next == Some("-B") {
+        next = parts.next();
+    }
     if RUNNERS.iter().any(|r| {
         program
             .strip_prefix(r)
@@ -250,6 +253,301 @@ fn warned(text: &str) -> bool {
             .map(str::to_lowercase)
             .any(|w| WORDS.contains(&w.as_str()) || w == "drop")
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Keep {
+    #[default]
+    Once,
+    Rest,
+    Always,
+}
+
+impl From<bool> for Keep {
+    fn from(always: bool) -> Keep {
+        if always { Keep::Always } else { Keep::Once }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Said {
+    yes: u32,
+    no: bool,
+    rest: bool,
+}
+
+const TIRED: u32 = 2;
+
+impl Said {
+    pub(crate) fn answer(&mut self, allowed: bool, keep: Keep) {
+        if allowed {
+            self.yes = self.yes.saturating_add(1);
+            self.rest |= keep == Keep::Rest && !self.no;
+        } else {
+            self.no = true;
+            self.rest = false;
+        }
+    }
+    pub(crate) fn rest(&self) -> bool {
+        self.rest
+    }
+    pub(crate) fn tired(&self) -> bool {
+        !self.no && self.yes >= TIRED
+    }
+}
+
+pub(crate) fn this_turn(tool: &str, input: &Value) -> bool {
+    if !matches!(tool, "Bash" | "PowerShell") {
+        return false;
+    }
+    let Some(fields) = input.as_object() else {
+        return false;
+    };
+    if fields
+        .keys()
+        .any(|k| !["command", "description", "timeout"].contains(&k.as_str()))
+    {
+        return false;
+    }
+    let Some(command) = fields.get("command").and_then(Value::as_str) else {
+        return false;
+    };
+    let said = fields.get("description").and_then(Value::as_str);
+    if command.trim().is_empty() || warned(command) || said.is_some_and(warned) {
+        return false;
+    }
+    let low = command.to_lowercase();
+    if low.contains("\\\\")
+        || low.contains('`')
+        || SECRET_PLACES.iter().any(|s| low.contains(s))
+        || !low
+            .chars()
+            .all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
+    {
+        return false;
+    }
+    let words: Vec<&str> = low
+        .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+        .map(|w| w.trim_start_matches('-'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.iter().any(|w| ASK_STILL.contains(w)) {
+        return false;
+    }
+    !(words.iter().any(|w| PACKAGERS.contains(w)) && words.iter().any(|w| FETCHING.contains(w)))
+}
+
+const SECRET_PLACES: &[&str] = &[
+    ".env",
+    ".ssh",
+    ".aws",
+    ".claude",
+    ".codex",
+    ".npmrc",
+    ".netrc",
+    "id_rsa",
+    "id_ed25519",
+    "credential",
+    "password",
+    "secret",
+    "_account",
+];
+
+const PACKAGERS: &[&str] = &[
+    "npm", "pnpm", "yarn", "bun", "deno", "pip", "pip3", "uv", "cargo", "gem", "composer",
+];
+const FETCHING: &[&str] = &[
+    "i", "ci", "add", "update", "create", "init", "link", "sync", "x",
+];
+
+const ASK_STILL: &[&str] = &[
+    "git",
+    "gh",
+    "glab",
+    "dndr",
+    "svn",
+    "hg",
+    "http",
+    "https",
+    "ws",
+    "wss",
+    "curl",
+    "wget",
+    "iwr",
+    "irm",
+    "invoke-webrequest",
+    "invoke-restmethod",
+    "ssh",
+    "scp",
+    "sftp",
+    "ftp",
+    "nc",
+    "ncat",
+    "telnet",
+    "rsync",
+    "bitsadmin",
+    "start-bitstransfer",
+    "certutil",
+    "urllib",
+    "urlopen",
+    "requests",
+    "httpx",
+    "aiohttp",
+    "socket",
+    "smtplib",
+    "ftplib",
+    "sockets",
+    "webclient",
+    "httpclient",
+    "webrequest",
+    "tcpclient",
+    "udpclient",
+    "fetch",
+    "axios",
+    "comobject",
+    "xmlhttp",
+    "winhttprequest",
+    "undici",
+    "sendmail",
+    "send-mailmessage",
+    "test-netconnection",
+    "test-connection",
+    "resolve-dnsname",
+    "nslookup",
+    "ping",
+    "upload",
+    "download",
+    "net",
+    "dns",
+    "rd",
+    "erase",
+    "ri",
+    "rimraf",
+    "unlink",
+    "unlinksync",
+    "rmsync",
+    "rmtree",
+    "removedirs",
+    "remove",
+    "truncate",
+    "clear-content",
+    "clc",
+    "clear-item",
+    "clear-recyclebin",
+    "dd",
+    "shred",
+    "install",
+    "uninstall",
+    "upgrade",
+    "npx",
+    "dlx",
+    "bunx",
+    "uvx",
+    "winget",
+    "choco",
+    "scoop",
+    "apt",
+    "brew",
+    "add-type",
+    "install-module",
+    "import-module",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "bash",
+    "sh",
+    "zsh",
+    "wsl",
+    "iex",
+    "invoke-expression",
+    "invoke-command",
+    "icm",
+    "invoke-item",
+    "ii",
+    "encodedcommand",
+    "enc",
+    "eval",
+    "exec",
+    "xargs",
+    "source",
+    "start",
+    "start-process",
+    "start-job",
+    "saps",
+    "subprocess",
+    "popen",
+    "child_process",
+    "spawn",
+    "spawnsync",
+    "execsync",
+    "execfile",
+    "system",
+    "shellexecute",
+    "wscript",
+    "cscript",
+    "mshta",
+    "rundll32",
+    "regsvr32",
+    "msiexec",
+    "wmic",
+    "invoke-cimmethod",
+    "frombase64string",
+    "b64decode",
+    "atob",
+    "reg",
+    "regedit",
+    "schtasks",
+    "setx",
+    "shutdown",
+    "restart-computer",
+    "stop-computer",
+    "taskkill",
+    "stop-process",
+    "kill",
+    "spps",
+    "icacls",
+    "takeown",
+    "attrib",
+    "set-acl",
+    "chmod",
+    "chown",
+    "sudo",
+    "su",
+    "doas",
+    "runas",
+    "set-executionpolicy",
+    "set-itemproperty",
+    "netsh",
+    "new-service",
+    "stop-service",
+    "set-service",
+    "diskpart",
+    "format-volume",
+    "mklink",
+    "ln",
+    "docker",
+    "podman",
+    "kubectl",
+    "helm",
+    "terraform",
+    "pulumi",
+    "ansible-playbook",
+    "aws",
+    "gcloud",
+    "az",
+    "firebase",
+    "vercel",
+    "netlify",
+    "wrangler",
+    "fastlane",
+    "heroku",
+    "flyctl",
+    "psql",
+    "mysql",
+    "mongosh",
+    "redis-cli",
+    "migrate",
+    "release",
+];
 
 pub(crate) fn may_offer(asks: bool, by_person: bool, unattended: bool, low: bool) -> bool {
     asks && by_person && !unattended && low
@@ -435,6 +733,74 @@ mod tests {
             )
             .is_some()
         );
+    }
+
+    #[test]
+    fn 카드_210_이_답에서는_그만_묻기가_맡는_명령() {
+        let ok = |tool: &str, c: &str| this_turn(tool, &json!({ "command": c }));
+        for c in [
+            "python -B -m stockapp.seed ..\\prod.db | Out-Null; \"exit $LASTEXITCODE\"",
+            "python -B -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('select sum(qty) from stock').fetchone())\" $env:TEMP\\r\\a.db",
+            "New-Item -ItemType Directory $env:TEMP\\r\\old",
+            "Move-Item a.db b.db; Copy-Item c.db a.db; Get-ChildItem -Name",
+            "npm test",
+            "node --test test/rules.test.js",
+        ] {
+            assert!(ok("PowerShell", c), "{c}");
+        }
+        for c in [
+            "git push",
+            "npm test; git commit -m x",
+            "Remove-Item a.db",
+            "python -c \"import os; os.remove('a')\"",
+            "python -c \"import shutil; shutil.rmtree('a')\"",
+            "python -c \"import urllib.request as u; u.urlopen('x')\"",
+            "node -e \"fetch('x')\"",
+            "Invoke-WebRequest x",
+            "$a = New-Object -ComObject MSXML2.XMLHTTP",
+            "echo https://example.invalid/a",
+            "Copy-Item a \\\\server\\share",
+            "npm i left",
+            "npm ci",
+            "npx tool",
+            "pip install x",
+            "powershell -enc AAAA",
+            "cmd /c dir",
+            "Start-Process calc",
+            "Get-Content .env",
+            "type $HOME\\.ssh\\config",
+            "I`nvoke-X a",
+            "python deploy.py",
+            "taskkill /pid 1",
+            "",
+        ] {
+            assert!(!ok("PowerShell", c) && !ok("Bash", c), "{c}");
+        }
+        assert!(!ok("Write", "npm test"));
+        assert!(!this_turn(
+            "Bash",
+            &json!({ "command": "npm test", "run_in_background": true })
+        ));
+        assert!(!this_turn(
+            "Bash",
+            &json!({ "command": "npm run go", "description": "고객사에 보내기" })
+        ));
+    }
+
+    #[test]
+    fn 카드_210_두_번_허락한_뒤에만_거절하면_걷는다() {
+        let mut s = Said::default();
+        assert!(!s.tired());
+        s.answer(true, Keep::Once);
+        assert!(!s.tired());
+        s.answer(true, Keep::Once);
+        assert!(s.tired() && !s.rest());
+        s.answer(true, Keep::Rest);
+        assert!(s.rest());
+        s.answer(false, Keep::Once);
+        assert!(!s.rest() && !s.tired());
+        s.answer(true, Keep::Rest);
+        assert!(!s.rest());
     }
 
     #[test]

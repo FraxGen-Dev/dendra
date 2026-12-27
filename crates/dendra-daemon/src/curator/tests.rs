@@ -3915,7 +3915,7 @@ fn 뜻으로_말한_원칙은_받고_서비스_자리에_둔다() {
         &e,
         CuratorOp::RulePlace {
             id: it.id,
-            file: "services/먼지밀기/done.md".into(),
+            file: "services/퍼즐앱/done.md".into(),
         },
     );
     let id = item(&v, "rule_add").id;
@@ -3929,7 +3929,7 @@ fn 뜻으로_말한_원칙은_받고_서비스_자리에_둔다() {
             by: Some("이 수진".into()),
         },
     );
-    let t = read(&e, "services/먼지밀기/done.md");
+    let t = read(&e, "services/퍼즐앱/done.md");
     assert!(t.starts_with("---\nkind: rule"), "{t}");
     assert!(
         t.ends_with("- 코드에 레벨 번호를 직접 박지 않는다.\n"),
@@ -3940,7 +3940,7 @@ fn 뜻으로_말한_원칙은_받고_서비스_자리에_둔다() {
     assert!(
         set.rules
             .iter()
-            .any(|r| r.path == "services/먼지밀기/done.md")
+            .any(|r| r.path == "services/퍼즐앱/done.md")
     );
     let bad = op_err(
         &e,

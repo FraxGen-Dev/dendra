@@ -27,6 +27,9 @@ pub struct Asked {
     pub detail_cut: bool,
     pub wait_secs: u64,
     pub always: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub always_what: Option<String>,
+    pub rest: bool,
     pub scripts: Vec<crate::script_peek::Script>,
 }
 
@@ -88,6 +91,27 @@ pub fn shown_path(p: &str, cwd: &Path) -> String {
     p.to_string()
 }
 
+pub(crate) fn draft_name(stem: &str) -> String {
+    let at = stem
+        .find(|c: char| !(c.is_ascii_digit() || "-_ ".contains(c)))
+        .unwrap_or(0);
+    let numbered =
+        stem.starts_with(|c: char| c.is_ascii_digit()) && stem[..at].ends_with(['-', '_', ' ']);
+    stem[if numbered { at } else { 0 }..].replace(['-', '_'], " ")
+}
+
+#[cfg(test)]
+pub(crate) const DRAFTS: &[(&str, &str)] = &[
+    ("29일_배포_순서", "29일 배포 순서"),
+    ("1.8.1_팀_공유", "1.8.1 팀 공유"),
+    ("2026-12-27-심의-메모", "심의 메모"),
+    ("2026-12_27_심의", "심의"),
+    ("012_안내", "안내"),
+    ("3 표", "표"),
+    ("2026-12-27", "2026 12 27"),
+    ("안내-2", "안내 2"),
+];
+
 fn named_path(p: &str, cwd: &Path) -> String {
     let mut shown = shown_path(p, cwd);
     if shown == p
@@ -103,10 +127,7 @@ fn named_path(p: &str, cwd: &Path) -> String {
         .filter(|_| !outside)
         .and_then(|_| name.strip_suffix(".md"));
     if let Some(d) = draft {
-        let d = d
-            .trim_start_matches(|c: char| c.is_ascii_digit() || c == '-')
-            .replace(['-', '_'], " ");
-        return t!("초안 \"{name}\"", name = d);
+        return t!("초안 \"{name}\"", name = draft_name(d));
     }
     if outside {
         let mut up = norm.rsplit('/').skip(1);
@@ -524,6 +545,8 @@ pub fn asked(
         detail_cut,
         wait_secs,
         always: false,
+        always_what: None,
+        rest: false,
         scripts: Vec::new(),
     }
 }
@@ -590,6 +613,13 @@ mod tests {
             cwd,
         );
         assert_eq!(w.target.as_deref(), Some("초안 \"심의 메모\""));
+    }
+
+    #[test]
+    fn 카드_211_초안_이름의_수는_날짜와_차례_번호만_뺀다() {
+        for (stem, name) in DRAFTS {
+            assert_eq!(draft_name(stem), *name, "{stem}");
+        }
     }
 
     #[test]

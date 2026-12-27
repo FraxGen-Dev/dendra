@@ -320,7 +320,8 @@ const Work = (() => {
     const left = el('span', { class: 'wait' }, icon('i-clock'), t('{wait} 뒤 거절', { wait: waitText(v.wait_secs) }));
     left.title = t('{wait} 안에 답하지 않으면 거절합니다.', { wait: waitText(v.wait_secs) });
     const always = v.always ? el('button', { type: 'button' }, t('이 서비스에서 이 명령은 앞으로 묻지 않기')) : null;
-    const foot = el('div', { class: 'ask-foot' }, left, el('span', { class: 'btns' }, deny, always, allow));
+    const rest = v.rest ? el('button', { type: 'button' }, t('이 답에서는 그만 묻기')) : null;
+    const foot = el('div', { class: 'ask-foot' }, left, el('span', { class: 'btns' }, deny, rest || always, allow));
     const scripts = el('div', { class: 'ask-scripts' });
     const showScripts = list => scripts.replaceChildren(...(list || []).map(s => el('details', { class: 'ask-more' },
       el('summary', {}, t('{name}의 내용 보기', { name: s.name })),
@@ -337,28 +338,30 @@ const Work = (() => {
         scripts, moved,
         irreversible(v) ? el('p', { class: 'ask-warn' }, t('허락하면 되돌릴 수 없습니다(밖으로 보내기, 지우기, 배포, 돈이 드는 일).')) : null,
         v.detail ? el('details', { class: 'ask-more' }, el('summary', {}, v.detail_cut ? t('자세히 · 잘림') : t('자세히')), el('code', { translate: 'no' }, v.detail)) : null,
-        always ? el('p', { class: 'ask-always' }, t('"앞으로 묻지 않기"를 누르면 이번도 허락하고, 이 서비스의 작업 폴더에서 똑같은 명령은 부르는 파일이 바뀌어도 묻지 않고 실행합니다. 개인 설정에서 지웁니다.')) : null,
+        rest ? el('p', { class: 'ask-always' }, t('"이 답에서는 그만 묻기"를 누르면 이 답이 끝날 때까지 명령을 묻지 않고 실행합니다. 창을 닫아도 이어집니다. 지우기, 인터넷, 설치, git은 그래도 묻습니다. 명령이 부르는 파일 안의 일까지는 가리지 못합니다.')) : null,
+        always && !rest ? el('p', { class: 'ask-always' }, t('"앞으로 묻지 않기"를 누르면 이번도 허락하고, 이 서비스의 작업 폴더에서 똑같은 명령은 부르는 파일이 바뀌어도 묻지 않고 실행합니다. 개인 설정에서 지웁니다.')) : null,
+        always && !rest && v.always_what ? el('p', { class: 'ask-always' }, t('묻지 않을 명령:'), ' ', el('code', { translate: 'no' }, v.always_what)) : null,
         foot));
     const a = { id, node, card, foot, timer: null, tool: v.tool_use_id };
     asks.set(id, a);
     if (a.tool) asked.add(a.tool);
     a.timer = setTimeout(() => { if (asks.has(id)) settle(a, t('답이 없어 거절했습니다'), 'no'); }, v.wait_secs * 1000 + 1500);
-    const answer = async (ok, keep) => {
+    const answer = async (ok, keep, stop) => {
       a.answering = true;
       deny.disabled = true;
       allow.disabled = true;
-      if (always) always.disabled = true;
+      for (const b of [always, rest]) if (b) b.disabled = true;
       if (!ok && a.tool) denied.add(a.tool);
       try {
-        const r = await post('/api/session/permission', { node_id: node, request_id: id, allow: ok, always: !!keep });
+        const r = await post('/api/session/permission', { node_id: node, request_id: id, allow: ok, always: !!keep, rest: !!stop });
         if (r.type === 'changed') {
           showScripts(r.scripts);
           moved.hidden = false;
           a.answering = false;
-          for (const b of [deny, allow, always]) if (b) b.disabled = false;
+          for (const b of [deny, allow, always, rest]) if (b) b.disabled = false;
           return;
         }
-        settle(a, r.allow ? (keep ? t('허락했습니다. 이 명령은 앞으로 묻지 않습니다') : t('허락했습니다')) : t('거절했습니다'), r.allow ? 'ok' : 'no');
+        settle(a, r.allow ? (stop ? t('허락했습니다. 이 답에서는 더 묻지 않습니다') : keep ? t('허락했습니다. 이 명령은 앞으로 묻지 않습니다') : t('허락했습니다')) : t('거절했습니다'), r.allow ? 'ok' : 'no');
       } catch (e) {
         if (e instanceof Reopen) return;
         settle(a, webText(e.message), 'no');
@@ -367,6 +370,7 @@ const Work = (() => {
     deny.addEventListener('click', () => answer(false));
     allow.addEventListener('click', () => answer(true));
     if (always) always.addEventListener('click', () => answer(true, true));
+    if (rest) rest.addEventListener('click', () => answer(true, false, true));
     addLog(node, card);
     if (live) addLog(node, live);
     const askMark = t('(허락)') + ' ';
@@ -739,7 +743,7 @@ const Work = (() => {
     const m = /^drafts[\\/](.+)\.md$/i.exec(path);
     if (!m) return null;
     const head = text && /^\uFEFF?# +(.+)$/m.exec(text);
-    const name = head ? head[1].trim() : m[1].replace(/^[\d-]+/, '').replace(/[-_]/g, ' ');
+    const name = head ? head[1].trim() : m[1].replace(/^\d[\d\-_ ]*[-_ ](?=[^\d\-_ ])/, '').replace(/[-_]/g, ' ');
     return t('초안 "{name}"', { name });
   }
   const named = p => draftTitle(p) || String(p).replace(/\.md$/i, '');

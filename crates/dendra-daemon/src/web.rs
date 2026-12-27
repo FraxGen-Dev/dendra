@@ -76,7 +76,7 @@ pub trait Source: Send + Sync + 'static {
         _node_id: i64,
         _request_id: &str,
         _allow: bool,
-        _always: bool,
+        _keep: crate::always::Keep,
     ) -> Result<bool, String> {
         Err(t!("이미 답했거나 끝난 허락 요청입니다.").into())
     }
@@ -325,9 +325,9 @@ impl Source for crate::session::Sessions {
         node_id: i64,
         request_id: &str,
         allow: bool,
-        always: bool,
+        keep: crate::always::Keep,
     ) -> Result<bool, String> {
-        crate::session::Sessions::answer_permission(self, node_id, request_id, allow, always)
+        crate::session::Sessions::answer_permission(self, node_id, request_id, allow, keep)
     }
 
     fn always_list(&self) -> Result<Vec<crate::always::Saved>, String> {
@@ -1320,9 +1320,13 @@ impl Server {
                 }
             }
         }
+        let keep = match (b.rest, b.always) {
+            (true, _) => crate::always::Keep::Rest,
+            (_, always) => always.into(),
+        };
         let v = match self
             .source
-            .answer_permission(b.node_id, &b.request_id, b.allow, b.always)
+            .answer_permission(b.node_id, &b.request_id, b.allow, keep)
         {
             Ok(allowed) => serde_json::json!({ "type": "answered", "allow": allowed }),
             Err(message) => serde_json::json!({ "type": "error", "message": message }),
@@ -2525,6 +2529,13 @@ pub fn write_request(path: &str, body: &[u8]) -> Option<Result<Request, String>>
                 remove: b.remove,
             },
         }),
+        "/api/split/revise" => parse::<SplitReviseBody>(body).map(|b| Request::Split {
+            op: dendra_core::proto::split::SplitOp::Revise {
+                number: b.number,
+                to: b.to,
+                text: b.text,
+            },
+        }),
         "/api/split/stop" => parse::<CardBody>(body).map(|b| Request::Split {
             op: dendra_core::proto::split::SplitOp::Stop { number: b.number },
         }),
@@ -2999,6 +3010,14 @@ struct SplitEditBody {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SplitReviseBody {
+    number: u32,
+    to: usize,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SplitRunBody {
     number: u32,
     #[serde(default)]
@@ -3074,6 +3093,8 @@ struct PermissionBody {
     allow: bool,
     #[serde(default)]
     always: bool,
+    #[serde(default)]
+    rest: bool,
 }
 
 #[derive(Deserialize)]

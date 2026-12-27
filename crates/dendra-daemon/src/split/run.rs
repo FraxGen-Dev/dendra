@@ -8,9 +8,9 @@ use dendra_core::store::NewNode;
 use dendra_core::{t, t_in};
 
 use super::text::{
-    Planned, block, check_plan, clean, fix_message, full_message, handover, name_of, plan_ask,
-    plan_message, plan_standing, question, recheck_message, redo_message, resume_message, summary,
-    team, verdict, verdict_again, write_steps,
+    Planned, block, check_plan, clean, fix_message, full_message, handover, keep, name_of,
+    plan_ask, plan_message, plan_standing, question, recheck_message, redo_message, resume_message,
+    revise_message, summary, team, verdict, verdict_again, write_steps,
 };
 use super::{
     Ask, FILES_MAX, Mark, PASS_MAX, REFUSED, RETURNS_MAX, STOPPING, Saved, Verdict, asked_line,
@@ -237,6 +237,7 @@ pub(super) fn go(
     let resuming = s.status != "ready";
     s.status = "running".into();
     s.why = String::new();
+    (s.asks, s.goes) = (false, false);
     if resuming {
         accept(&mut s);
     }
@@ -287,8 +288,12 @@ pub(super) fn go(
         }
         let st = &s.stages[at];
         let fix = s.fix.as_ref().filter(|(m, _)| *m == at).map(|f| &f.1);
+        let ask = s.ask.as_ref().filter(|(m, _)| *m == at).map(|a| &a.1);
+        let own = ask.is_some();
         let message = if st.turns == 0 {
             full_message(l, repo, &card, &s, at)
+        } else if let Some(text) = ask {
+            revise_message(l, repo, &s, at, text)
         } else if asked_again {
             verdict_again(l)
         } else if let Some(f) = fix {
@@ -333,6 +338,10 @@ pub(super) fn go(
                 text = clean(&report.text, 200)
             ));
         }
+        keep(&mut s.stages[at].said, &report.text);
+        if own {
+            s.asked = s.ask.take().map(|a| a.1).unwrap_or_default();
+        }
         if take(&REFUSED, &node) {
             if !s.stages[at].check {
                 s.stages[at].handover = handover(&report.text);
@@ -342,6 +351,7 @@ pub(super) fn go(
         if !s.stages[at].check {
             s.stages[at].handover = handover(&report.text);
             if let Some(q) = question(&report.text) {
+                s.asks = true;
                 break Some(asked_line(&q));
             }
             s.stages[at].state = "done".into();

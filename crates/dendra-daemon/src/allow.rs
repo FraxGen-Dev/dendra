@@ -170,6 +170,19 @@ pub(crate) fn top_write(
     }
 }
 
+fn own_temp(data: Option<&Path>, cwd: &Path) -> Option<PathBuf> {
+    use dendra_core::{isolate::LOW_TMP, paths};
+    let data = paths::final_path(data?).ok()?;
+    let cwd = paths::final_path(cwd).ok()?;
+    let rel = cwd
+        .strip_prefix(data.join(dendra_core::isolate::WORKTREES))
+        .ok()?;
+    if rel.components().count() != 2 {
+        return None;
+    }
+    paths::final_path(&data.join(LOW_TMP).join(rel)).ok()
+}
+
 pub(crate) fn auto_read(
     sessions: &Sessions,
     node: i64,
@@ -198,6 +211,20 @@ pub(crate) fn auto_read(
     {
         scope.drafts = finished_drafts(sessions, &data);
         if !scope.drafts.is_empty() && scope.tool(tool, input, cwd).is_ok() {
+            return Auto::Allow;
+        }
+    }
+    if tool == "Read"
+        && let Some(own) = own_temp(scope.data.as_deref(), cwd)
+    {
+        let own = Scope {
+            roots: Vec::new(),
+            work: None,
+            cards: vec![own],
+            data: scope.data.clone(),
+            drafts: Vec::new(),
+        };
+        if own.tool(tool, input, cwd).is_ok() {
             return Auto::Allow;
         }
     }

@@ -24,6 +24,59 @@ const Split = (() => {
 
   const why = c => views.get(c.number)?.why || '';
   const resume = c => run(c, false);
+  const asks = new Map();
+  const checking = node => !!stageOf(node)?.check;
+  function reviseBox(c) {
+    const v = views.get(c.number);
+    const list = v && v.status === 'done' ? v.stages.map((s, i) => ({ i, name: s.name, ok: !s.check && s.node != null })).filter(s => s.ok) : [];
+    if (!list.length) return null;
+    const a = asks.get(c.number) || { open: false, text: '', to: list[list.length - 1].i };
+    asks.set(c.number, a);
+    const text = el('textarea', { rows: '3', maxlength: '8000', 'aria-label': t('고칠 것'), placeholder: t('어디를 어떻게 고칠까요?') });
+    text.value = a.text;
+    text.addEventListener('input', () => { a.text = text.value; go.disabled = !a.text.trim(); });
+    const who = el('select', { 'aria-label': t('고칠 사람') }, ...list.map(s => el('option', { value: String(s.i) }, s.name)));
+    who.value = String(a.to);
+    who.addEventListener('change', () => { a.to = Number(who.value); });
+    const go = el('button', { type: 'button', class: 'primary' }, t('고쳐 달라고 보내기'));
+    go.disabled = !a.text.trim();
+    const box = el('div', { class: 'fin-revise', hidden: !a.open }, text,
+      el('p', { class: 'fin-sub' }, t('만든 사람이 고치고, 확인하는 사람이 다시 봅니다.')),
+      el('div', { class: 'fin-row' }, list.length > 1 ? el('label', { class: 'fin-who' }, t('고칠 사람'), ' ', who) : null, go));
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      try {
+        views.set(c.number, (await post('/api/split/revise', { number: c.number, to: a.to, text: a.text })).view);
+      } catch (e) {
+        toast(e.message, true);
+        go.disabled = false;
+        return;
+      }
+      asks.delete(c.number);
+      run(c, false);
+    });
+    box.openWith = words => {
+      a.open = true;
+      box.hidden = false;
+      if (words && !text.value.trim()) { a.text = text.value = words; go.disabled = false; }
+      text.focus();
+      box.scrollIntoView({ block: 'center' });
+    };
+    return box;
+  }
+  const stoppedAt = c => {
+    const v = c && views.get(c.number);
+    return v && v.status === 'paused' ? v.stages.find(s => s.state === 'paused')?.node ?? null : null;
+  };
+
+  const asksBack = text => /[?？]["')\]]*$/.test(text.trim());
+  async function answered(node, text) {
+    if (asksBack(text)) return;
+    const hit = [...views].find(([, v]) => v.stages.some(s => s.node === node));
+    const c = hit && cards.find(x => x.number === hit[0]);
+    const v = c && await load(c.number);
+    if (v && v.goes && stoppedAt(c) === node) run(c, false);
+  }
 
   function stale(c, node) {
     return (views.get(c.number)?.stale || []).includes(node);
@@ -36,6 +89,8 @@ const Split = (() => {
       views.set(number, v);
       if (!before || before.status !== v.status || before.why !== v.why) renderFinish();
       if (!before && currentCard === number && v.stages.some(x => x.node != null)) { drawChatPick(); redrawCard(number); }
+      const c = cards.find(x => x.number === number), at = stoppedAt(c);
+      if (!before && currentCard === number && at != null && chatNode === workNode(c) && chatNode !== at && nodeById.has(at)) openChat(at);
       return v;
     } catch (e) {
       return null;
@@ -253,5 +308,5 @@ const Split = (() => {
     return made.status !== 'none';
   }
 
-  return { section, plan, why, resume, waiting, stale, takes, nameOf, roleOf, chats, refresh, hidden, label, lookNode, quiet };
+  return { section, plan, why, resume, answered, reviseBox, checking, stoppedAt, waiting, stale, takes, nameOf, roleOf, chats, refresh, hidden, label, lookNode, quiet };
 })();

@@ -113,6 +113,10 @@ pub(super) fn phase(l: Lang, request: &str, check: bool) -> Option<&'static str>
         Some(dendra_core::ko!("이어서"))
     } else if starts(t_in!(
         l,
+        "[Dendra: 사람이 고쳐 달라고 했습니다] 이 일의 결과를 사람의 말대로 고칩니다.\n{asked}",
+        asked = ""
+    )) || starts(t_in!(
+        l,
         "[Dendra: 앞 차례의 결과가 바뀌었습니다] 새 결과로 당신의 일을 다시 맞춥니다.\n{before}",
         before = ""
     )) {

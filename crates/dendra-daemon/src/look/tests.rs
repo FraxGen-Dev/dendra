@@ -65,6 +65,101 @@ fn 보기만_하는_명령을_이은_줄은_받는다() {
 }
 
 #[test]
+fn 카드_212_시험을_돌리고_결과를_보는_줄에서_명령을_알아본다() {
+    let run = |tool: &str, c: &str| one(tool, &json!({ "command": c })).map(|x| x.0);
+    let unit = r"C:\work\python.exe -m unittest discover -s tests -t .";
+    for (line, command) in [
+        (
+            "node --test | Select-Object -Last 60; git status --short",
+            "node --test",
+        ),
+        (
+            r#"node --test; "exit=$LASTEXITCODE"; git status --short"#,
+            "node --test",
+        ),
+        (
+            "git diff 989247f HEAD -- src test CHANGELOG.md; npm test | Select-Object -Last 15",
+            "npm test",
+        ),
+        (
+            r"& C:\work\python.exe -m unittest discover -s tests -t .",
+            unit,
+        ),
+        (
+            r#"& "C:\work\python.exe" -m unittest discover -s tests -t . 2>&1 | Out-String; "exit=$LASTEXITCODE"; git status --short"#,
+            unit,
+        ),
+        ("npm test; npm test", "npm test"),
+        (
+            r"C:\work\python.exe -B -m unittest -v; git status --short",
+            r"C:\work\python.exe -B -m unittest -v",
+        ),
+        ("npm test\nexit 0", "npm test"),
+    ] {
+        assert_eq!(run("PowerShell", line).as_deref(), Some(command), "{line}");
+    }
+    assert_eq!(
+        run(
+            "Bash",
+            "npm test 2>&1 | tail -20 && git status --short; echo \"exit=$?\""
+        )
+        .as_deref(),
+        Some("npm test")
+    );
+    for no in [
+        "git status --short",
+        "npm test; node b.js",
+        "npm test; Remove-Item a",
+        "npm test; git commit -m x",
+        "npm test | Set-Content a.txt",
+        "npm test > a.txt",
+        "npm test 2> a.txt",
+        "npm test & node b.js",
+        "npm test && git status",
+        "npm test; $a",
+        r#"npm test; "$(node b.js)""#,
+        r#"npm test; "a$LASTEXITCODE$b""#,
+        "npm test; Get-Content a.txt; Get-Content env:X",
+        "& $p -m unittest",
+        "& { npm test }",
+        "npm test; foreach($a in 'b'){ $a }",
+        "npm test `\n; node b.js",
+        "git push; npm test",
+        "npm install; git status",
+        "python -B -c 'a'; git status",
+        "python -B; git status",
+        "node -B -m a; git status",
+        "npm test; 'a",
+    ] {
+        assert_eq!(run("PowerShell", no), None, "{no}");
+    }
+    assert_eq!(run("Bash", "npm test; echo \"$HOME\""), None);
+    let said = json!({ "command": "npm test; git status", "description": "고객사에 보내기" });
+    assert_eq!(one("PowerShell", &said), None);
+}
+
+#[test]
+fn 카드_212_더_알아보는_보기만_하는_꼴() {
+    let s = sees(
+        "PowerShell",
+        "$OutputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-ChildItem -Recurse -Name src,test; Get-ChildItem -Name",
+    )
+    .unwrap();
+    assert_eq!(
+        (s.deep.join("|"), s.folders.join("|")),
+        ("src|test".into(), ".".into())
+    );
+    assert!(sees("PowerShell", "node --version; npm --version").is_some());
+    for no in [
+        "node --version x",
+        "$OutputEncoding=$a; Get-Location",
+        "Get-ChildItem -Recurse -Filter a",
+    ] {
+        assert!(sees("PowerShell", no).is_none(), "{no}");
+    }
+}
+
+#[test]
 fn 파일과_폴더와_바뀐_줄은_볼_자리를_알려_준다() {
     let s = sees(
         "PowerShell",
@@ -261,7 +356,7 @@ fn 하나라도_모르면_묻는다() {
         "Get-Content a -Stream x",
         "Get-Content ~/x",
         "Get-Content",
-        "Get-ChildItem -Recurse",
+        "Get-ChildItem -Recurse | Remove-Item",
         "[Console]::OutputEncoding=[x]::y; git log",
         "[Console]::OutputEncoding=[Text.Encoding]::UTF8;",
         r#"git log 'a" --output=x "b'"#,

@@ -24,6 +24,7 @@ struct Word {
 struct Sees {
     files: Vec<String>,
     folders: Vec<String>,
+    deep: Vec<String>,
     patch: bool,
     git: bool,
 }
@@ -35,10 +36,143 @@ pub(crate) fn only_looks(
     input: &Value,
     cwd: &Path,
 ) -> bool {
-    let Some(sees) = parse(tool, input) else {
-        return false;
+    parse(tool, input).is_some_and(|sees| allowed(sessions, node, &sees, cwd))
+}
+
+pub(crate) fn runs_one(
+    sessions: &Sessions,
+    node: i64,
+    tool: &str,
+    input: &Value,
+    cwd: &Path,
+) -> Option<String> {
+    let (run, sees) = one(tool, input)?;
+    allowed(sessions, node, &sees, cwd).then_some(run)
+}
+
+fn one(tool: &str, input: &Value) -> Option<(String, Sees)> {
+    let shell = match tool {
+        "Bash" => Shell::Bash,
+        "PowerShell" => Shell::PowerShell,
+        _ => return None,
     };
-    if sees == Sees::default() {
+    let ask = |command: &str| {
+        let mut i = input.clone();
+        i["command"] = command.into();
+        crate::always::simple(tool, &i)
+    };
+    let command = input.get("command")?.as_str()?.trim();
+    if command.chars().count() > LONGEST {
+        return None;
+    }
+    let mut run: Option<String> = None;
+    let mut sees = Sees::default();
+    for line in raw(utf8_head(command, shell), shell)? {
+        let (first, filters) = line.split_first()?;
+        let first = first.trim();
+        let ended = match shell {
+            Shell::PowerShell => first
+                .strip_prefix('"')
+                .and_then(|t| t.strip_suffix("$LASTEXITCODE\"")),
+            Shell::Bash => first
+                .strip_prefix("echo \"")
+                .and_then(|t| t.strip_suffix("$?\"")),
+        };
+        let looks = |sees: &mut Sees| {
+            let lines = split(first, shell)?;
+            let [pipe] = lines.as_slice() else {
+                return None;
+            };
+            let [words] = pipe.as_slice() else {
+                return None;
+            };
+            source(words, shell, sees)
+        };
+        if ended.is_some_and(|t| {
+            t.chars()
+                .all(|c| c.is_ascii_alphabetic() || " =:".contains(c))
+        }) || first == "exit 0"
+        {
+        } else if looks(&mut sees).is_none() {
+            let mut c = first.strip_suffix(" 2>&1").unwrap_or(first).trim_end();
+            let called = c.strip_prefix("& ").filter(|_| shell == Shell::PowerShell);
+            let text;
+            if let Some(rest) = called {
+                c = rest.trim_start();
+                if let Some((path, tail)) = c.strip_prefix('"').and_then(|t| t.split_once('"'))
+                    && !path.contains(' ')
+                    && (tail.is_empty() || tail.starts_with(' '))
+                {
+                    text = format!("{path}{tail}");
+                    c = &text;
+                }
+            }
+            let c = ask(c)?;
+            if run.as_ref().is_some_and(|r| *r != c) {
+                return None;
+            }
+            run = Some(c);
+        }
+        for f in filters {
+            let lines = split(f.trim(), shell)?;
+            let [pipe] = lines.as_slice() else {
+                return None;
+            };
+            let [words] = pipe.as_slice() else {
+                return None;
+            };
+            filter(words, shell)?;
+        }
+    }
+    Some((run?, sees))
+}
+
+fn raw(command: &str, shell: Shell) -> Option<Vec<Vec<String>>> {
+    let mut lines = vec![vec![String::new()]];
+    let mut quote: Option<char> = None;
+    let mut it = command.chars().peekable();
+    while let Some(c) = it.next() {
+        if strange(c) && !(quote.is_none() && matches!(c, '\n' | '\r' | '\t'))
+            || "`(){}@".contains(c)
+            || shell == Shell::Bash && c == '\\'
+        {
+            return None;
+        }
+        let twice = it.peek() == Some(&c);
+        match (quote, c) {
+            (Some(q), _) if q == c => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, ';' | '\n') => {
+                lines.push(vec![String::new()]);
+                continue;
+            }
+            (None, '\r') => continue,
+            (None, '&' | '|') if twice => {
+                if shell != Shell::Bash {
+                    return None;
+                }
+                it.next();
+                lines.push(vec![String::new()]);
+                continue;
+            }
+            (None, '|') => {
+                lines.last_mut()?.push(String::new());
+                continue;
+            }
+            _ => {}
+        }
+        lines.last_mut()?.last_mut()?.push(c);
+    }
+    if quote.is_some() {
+        return None;
+    }
+    lines.retain(|l| l.len() > 1 || !l[0].trim().is_empty());
+    (!lines.is_empty()).then_some(lines)
+}
+
+fn allowed(sessions: &Sessions, node: i64, sees: &Sees, cwd: &Path) -> bool {
+    if *sees == Sees::default() {
         return true;
     }
     let Some(mut scope) = crate::allow::company_scope(sessions, node, false) else {
@@ -58,6 +192,11 @@ pub(crate) fn only_looks(
             .folders
             .iter()
             .all(|f| scope.check(&at(f), &work).is_ok())
+        && sees.deep.iter().all(|f| {
+            scope
+                .tool("Glob", &json!({"pattern": "**/*", "path": at(f)}), &work)
+                .is_ok()
+        })
         && (!sees.patch || scope.tool("Glob", &json!({"pattern": "*"}), &work).is_ok())
 }
 
@@ -112,14 +251,7 @@ fn parse(tool: &str, input: &Value) -> Option<Sees> {
     if command.chars().count() > LONGEST {
         return None;
     }
-    if shell == Shell::PowerShell {
-        const UTF8: &str = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
-        if let (Some(head), Some(rest)) = (command.get(..UTF8.len()), command.get(UTF8.len()..))
-            && head.eq_ignore_ascii_case(UTF8)
-        {
-            command = rest;
-        }
-    }
+    command = utf8_head(command, shell);
     let lines = split(command, shell)?;
     if lines.is_empty() {
         return None;
@@ -133,6 +265,24 @@ fn parse(tool: &str, input: &Value) -> Option<Sees> {
         }
     }
     Some(sees)
+}
+
+fn utf8_head(command: &str, shell: Shell) -> &str {
+    const HEADS: [&str; 3] = [
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8;",
+        "$OutputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8;",
+        "$OutputEncoding=New-Object System.Text.UTF8Encoding($false); [Console]::OutputEncoding=$OutputEncoding;",
+    ];
+    if shell != Shell::PowerShell {
+        return command;
+    }
+    HEADS
+        .iter()
+        .find_map(|h| {
+            let (head, rest) = (command.get(..h.len())?, command.get(h.len()..)?);
+            head.eq_ignore_ascii_case(h).then_some(rest)
+        })
+        .unwrap_or(command)
 }
 
 fn split(command: &str, shell: Shell) -> Option<Vec<Vec<Vec<Word>>>> {
@@ -319,10 +469,14 @@ fn source(words: &[Word], shell: Shell, sees: &mut Sees) -> Option<()> {
     if is(shell, name, here) {
         return args.is_empty().then_some(());
     }
+    if ["node", "npm", "python"].contains(&name) && args.len() == 1 {
+        return (args[0].text == "--version").then_some(());
+    }
     let reads = is(shell, name, cat);
     if !reads && !is(shell, name, list) {
         return None;
     }
+    let mut deep = false;
     let mut paths = Vec::new();
     let mut add = |w: &Word| -> Option<()> {
         for p in items(w)? {
@@ -355,6 +509,7 @@ fn source(words: &[Word], shell: Shell, sees: &mut Sees) -> Option<()> {
                     .filter(|e| is(shell, &e.text, &["SilentlyContinue", "Stop"]))?;
             }
             (Shell::PowerShell, false) if is(shell, f, &["-Name", "-File", "-Directory"]) => {}
+            (Shell::PowerShell, false) if is(shell, f, &["-Recurse"]) => deep = true,
             _ => return None,
         }
     }
@@ -364,7 +519,11 @@ fn source(words: &[Word], shell: Shell, sees: &mut Sees) -> Option<()> {
         if paths.is_empty() {
             paths.push(".".into());
         }
-        sees.folders.extend(paths);
+        if deep {
+            sees.deep.extend(paths);
+        } else {
+            sees.folders.extend(paths);
+        }
         Some(())
     }
 }

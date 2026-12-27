@@ -993,6 +993,11 @@ ul.cond.proposed li + li::before { left: 14px; }
 .finish .fin-handin { margin-top: 12px; }
 .finish .fin-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .finish .fin-pick[hidden] { display: none; }
+.finish .fin-revise { margin-top: 12px; }
+.finish .fin-revise[hidden] { display: none; }
+.finish .fin-revise textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13.5px; }
+.finish .fin-revise .fin-who select, .finish .fin-revise .fin-row button { margin: 0; }
+.finish .fin-revise .fin-who { margin: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--label2); }
 .finish .fin-more { margin-top: 10px; font-size: 13px; }
 .finish .fin-more summary { cursor: pointer; font-size: 12px; color: var(--label2); width: max-content; max-width: 100%; }
 .finish .fin-more .fin-cond { margin: 8px 0; }

@@ -982,6 +982,184 @@ fn 앞으로_묻지_않기를_누른_명령만_다시_묻지_않는다() {
 }
 
 #[test]
+fn 카드_212_이_카드의_임시_폴더는_읽어도_묻지_않는다() {
+    let e = env("임시 폴더");
+    let data = final_path(&e.data).unwrap();
+    let rel = final_path(&e.work)
+        .unwrap()
+        .strip_prefix(data.join("worktrees"))
+        .unwrap()
+        .to_path_buf();
+    let own = data.join("low-tmp").join(&rel);
+    let other = own.with_file_name("999-다른-카드");
+    for d in [&own, &other] {
+        std::fs::create_dir_all(d.join("찍음")).unwrap();
+        std::fs::write(d.join("찍음").join("a.png"), "x").unwrap();
+        std::fs::write(d.join(".env"), "x").unwrap();
+    }
+    let read = |p: PathBuf| {
+        e.ask("Read", json!({ "file_path": p.to_str().unwrap() }))
+            .0
+            .is_none()
+    };
+    assert!(read(own.join("찍음").join("a.png")));
+    assert!(!read(own.join(".env")));
+    assert!(!read(other.join("찍음").join("a.png")));
+    assert!(!read(
+        own.join("..")
+            .join("999-다른-카드")
+            .join("찍음")
+            .join("a.png")
+    ));
+    assert!(!read(data.join("dendra.db")));
+}
+
+#[test]
+fn 카드_212_이어_붙인_시험_줄도_앞으로_묻지_않는다() {
+    let e = env("이어 붙인 시험");
+    let go = |command: &str, keep: bool| {
+        e.state.answers.lock().unwrap().clear();
+        let control: Arc<dyn Control> = Arc::new(Ctl(Arc::clone(&e.state)));
+        let asked = Mutex::new(None);
+        e.s.ask_person(
+            e.node,
+            &control,
+            PermissionAsk {
+                request_id: "req-1".into(),
+                tool: "PowerShell".into(),
+                input: json!({ "command": command }),
+                tool_use_id: None,
+                description: None,
+            },
+            true,
+            (&e.work, Some("가게"), &[]),
+            &|p| {
+                if let Progress::Permission(a) = p {
+                    e.s.answer_permission(e.node, &a.id, true, keep).unwrap();
+                    *asked.lock().unwrap() = Some(a.always_what.clone());
+                }
+            },
+        );
+        asked.into_inner().unwrap()
+    };
+    let test = Some(Some("npm test".to_string()));
+    assert_eq!(
+        go(
+            "npm test | Select-Object -Last 15; git status --short",
+            true
+        ),
+        test
+    );
+    for quiet in [
+        "npm test",
+        "npm test 2>&1 | Out-String; \"exit=$LASTEXITCODE\"",
+        "git log --oneline -3; npm test",
+    ] {
+        assert_eq!(go(quiet, false), None, "{quiet}");
+    }
+    for asks in [
+        "npm test -u; git status --short",
+        "npm test; Set-Content a b",
+        r"npm test; Get-Content C:\Windows\win.ini",
+    ] {
+        assert!(go(asks, false).is_some(), "{asks}");
+    }
+}
+
+#[test]
+fn 카드_210_이_답에서는_그만_묻기() {
+    use crate::always::Keep;
+    let e = env("그만 묻기");
+    let go = |command: &str, service: Option<&str>, allow: bool, keep: Keep| {
+        e.state.answers.lock().unwrap().clear();
+        let control: Arc<dyn Control> = Arc::new(Ctl(Arc::clone(&e.state)));
+        let asked = Mutex::new(None);
+        e.s.ask_person(
+            e.node,
+            &control,
+            PermissionAsk {
+                request_id: "req-1".into(),
+                tool: "PowerShell".into(),
+                input: json!({ "command": command }),
+                tool_use_id: None,
+                description: None,
+            },
+            true,
+            (&e.work, service, &[]),
+            &|p| {
+                if let Progress::Permission(a) = p {
+                    e.s.answer_permission(e.node, &a.id, allow, keep).unwrap();
+                    *asked.lock().unwrap() = Some(a.rest);
+                }
+            },
+        );
+        let answer = e.state.answers.lock().unwrap()[0].clone();
+        (
+            asked.into_inner().unwrap(),
+            matches!(answer, PermissionAnswer::Allow { .. }),
+        )
+    };
+    let shop = Some("가게");
+    e.s.test_running(e.node, true);
+    assert_eq!(
+        go("node a.js; node b.js", shop, true, Keep::Rest),
+        (Some(false), true)
+    );
+    assert_eq!(
+        go("node b.js; node c.js", shop, true, Keep::Once),
+        (Some(false), true)
+    );
+    assert_eq!(
+        go("Remove-Item a", shop, true, Keep::Rest),
+        (Some(false), true)
+    );
+    assert_eq!(
+        go("node c.js; node d.js", None, true, Keep::Rest),
+        (Some(false), true)
+    );
+    assert_eq!(
+        go("node c.js; node d.js", shop, true, Keep::Rest),
+        (Some(true), true)
+    );
+    assert_eq!(
+        go("node d.js; node e.js", shop, false, Keep::Once),
+        (None, true)
+    );
+    for command in [
+        "Remove-Item a".to_string(),
+        "git push".to_string(),
+        format!("node a.js {}", "가 ".repeat(9000)),
+    ] {
+        let (asked, _) = go(&command, shop, true, Keep::Once);
+        assert!(asked.is_some(), "{}", command.len());
+    }
+    e.s.test_left(e.node);
+    assert_eq!(
+        go("node f.js; node g.js", shop, true, Keep::Once),
+        (None, true)
+    );
+    assert_eq!(go("git push", shop, true, Keep::Once), (None, false));
+    e.s.test_running(e.node, false);
+    e.s.test_running(e.node, true);
+    for allow in [true, true, false, true] {
+        let (asked, _) = go("node f.js; node g.js", shop, allow, Keep::Once);
+        assert!(asked.is_some());
+    }
+    assert_eq!(
+        go("node f.js; node g.js", shop, true, Keep::Rest),
+        (Some(false), true)
+    );
+    e.s.test_running(e.node, false);
+    assert!(
+        e.log()
+            .iter()
+            .any(|l| l.to_string().contains("이 답에서는 그만 묻기로 한 명령")),
+        "{:?}",
+        e.log()
+    );
+}
+
+#[test]
 fn 지식_저장소_전체_검색은_묻지_않는다() {
     let e = env("전체 검색");
     assert!(e.knowledge.join("roles").join("secretary").is_dir());

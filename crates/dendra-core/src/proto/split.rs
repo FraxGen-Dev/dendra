@@ -14,6 +14,11 @@ pub enum SplitOp {
         #[serde(default)]
         remove: bool,
     },
+    Revise {
+        number: u32,
+        to: usize,
+        text: String,
+    },
     Marks,
     Stop {
         number: u32,
@@ -62,6 +67,8 @@ pub struct View {
     pub solo: Option<String>,
     #[serde(default)]
     pub plan_node: Option<i64>,
+    #[serde(default)]
+    pub goes: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

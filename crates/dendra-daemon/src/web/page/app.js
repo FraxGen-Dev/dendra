@@ -2419,8 +2419,14 @@ function looksAsking(text) {
 function waitBox(li, c, node, msg) {
   li.append(el('p', { class: 'fin-h' }, t('다음 차례가 남아 있습니다.')));
   if (Split.waiting(c) === 'paused') {
-    const why = Split.why(c);
+    const why = Split.why(c), at = Split.stoppedAt(c);
     if (why) li.append(el('p', { class: 'aask', dir: 'auto' }, why));
+    if (at != null && at !== node && nodeById.has(at)) {
+      const open = el('button', { type: 'button', class: 'primary' }, t('멈춘 대화 열기({name})', { name: Split.nameOf(at) }));
+      open.addEventListener('click', () => { openChat(at); showCard(c.number); });
+      li.append(el('div', { class: 'fin-row' }, open), msg);
+      return;
+    }
     const go = el('button', { type: 'button', class: 'primary' }, t('이어서'));
     const end = el('button', { type: 'button', class: 'link' }, t('그냥 끝내기'));
     go.addEventListener('click', () => { go.disabled = end.disabled = true; Split.resume(c); });
@@ -2473,8 +2479,15 @@ function finishBox(li, c, node, kind, msg) {
     addProposed(li, c, msg);
     return;
   }
+  const fixer = kind === 'finish' && typeof Split !== 'undefined' ? Split.reviseBox(c) : null;
   if (waitsReply(answer)) {
-    const reply = el('button', { type: 'button', class: 'primary fin-reply' }, t('답하기'));
+    const pass = fixer && Split.checking(node) ? el('button', { type: 'button', class: 'primary' }, t('만든 사람에게 고쳐 달라고 하기')) : null;
+    if (pass) pass.addEventListener('click', () => {
+      const mine = [...$('log').querySelectorAll(':scope > li.me')].pop();
+      pass.hidden = true;
+      fixer.openWith(mine ? mine.querySelector('.text').textContent.trim() : '');
+    });
+    const reply = el('button', { type: 'button', class: (pass ? '' : 'primary ') + 'fin-reply' }, t('답하기'));
     reply.addEventListener('click', () => $('chat-input').focus());
     const end = quiet(t('그냥 끝내기'), () => finishCard(c, node, ledger, null, end.closest('li.finish'), msg, [reply, end]));
     end.disabled = !!answer.reading;
@@ -2483,7 +2496,7 @@ function finishBox(li, c, node, kind, msg) {
       : null;
     if (earlier) earlier.disabled = !!answer.reading;
     li.append(el('p', { class: 'fin-h' }, t('답을 기다리고 있습니다. 아래 칸에 답을 적어 보내십시오.')),
-      el('div', { class: 'fin-row' }, reply, end, earlier), msg);
+      el('div', { class: 'fin-row' }, pass, reply, end, earlier), ...[pass && fixer, msg].filter(Boolean));
     addProposed(li, c, msg);
     return;
   }
@@ -2503,7 +2516,7 @@ function finishBox(li, c, node, kind, msg) {
     return b;
   };
   const row = el('div', { class: 'fin-row' });
-  const more = quiet(t('고쳐 달라고 하기'), () => $('chat-input').focus());
+  const more = quiet(t('고쳐 달라고 하기'), () => fixer ? fixer.openWith('') : $('chat-input').focus());
   li.append(el('p', { class: 'fin-h' }, t('결과가 괜찮으면 여기서 끝내십시오. {name}님이 확인한 것으로 적힙니다.', { name: myName() || t('내') })));
   if (blanks && !answer.reading) li.append(fillBox(drafts, node, ledger));
   if (codeWaits(left)) li.append(el('p', { class: 'fin-h' }, t('이 일에서 바꾼 것은 아직 회사 자료에 들어가지 않았습니다. 여기서 끝내도 회사 자료는 바뀌지 않습니다.')));
@@ -2537,7 +2550,7 @@ function finishBox(li, c, node, kind, msg) {
     row.append(primary(label, drafts.length ? drafts[0] : null), more);
     li.append(row);
   }
-  li.append(msg);
+  li.append(...[fixer, msg].filter(Boolean));
   addProposed(li, c, msg);
   const conds = c.conditions || [];
   if (conds.length) {
@@ -2656,7 +2669,7 @@ function renderFinish() {
   const answered = kind === 'finish' || kind === 'closed';
   const key = JSON.stringify([c.number, kind, (c.conditions || []).map(x => [x.text, !!x.checked]),
     answered ? [answer.ledger, !!answer.reading, answerDrafts(answer), waitsReply(answer), c.proposed || []] : 0,
-    kind === 'wait' ? [Split.waiting(c), Split.why(c)] : 0,
+    kind === 'wait' ? [Split.waiting(c), Split.why(c), Split.stoppedAt(c)] : 0,
     leftOf(c), answered ? fillState(node, answer.ledger).notes : 0, answered ? (runLeft(answer, c) || {}).label : 0]);
   if (old && old.dataset.card === key) { while (old.nextSibling) log.insertBefore(old.nextSibling, old); return; }
   const keep = old && kind === 'finish' ? old.querySelector(':scope > .fin-fill') : null;
@@ -3881,6 +3894,7 @@ async function sendTo(node, text) {
       if (currentCard != null) await showCard(currentCard);
       Agents.chat();
       if (chatNode === node) replyExtras(node, lastAgent);
+      Split.answered(node, text);
     });
   }
 }

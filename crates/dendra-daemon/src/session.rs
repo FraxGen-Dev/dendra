@@ -122,6 +122,7 @@ struct Pending {
     tool: String,
     asked: words::Asked,
     offer: Option<(String, String, String)>,
+    rest: bool,
     scripts: Vec<crate::script_peek::Seen>,
     _wake: std::sync::mpsc::Sender<()>,
 }
@@ -363,6 +364,7 @@ struct Run {
     closed: bool,
     left: bool,
     refused: Vec<String>,
+    said: crate::always::Said,
     seq: u64,
     asked: Option<String>,
 }
@@ -1686,6 +1688,7 @@ impl Sessions {
             review: None,
             left: false,
             refused: Vec::new(),
+            said: Default::default(),
             seq: run_seq(),
             asked: None,
         };
@@ -1694,7 +1697,9 @@ impl Sessions {
 
     #[cfg(test)]
     pub(crate) fn test_left(&self, node_id: i64) {
-        self.test_running(node_id, true);
+        if !self.is_running(node_id) {
+            self.test_running(node_id, true);
+        }
         if let Some(r) = self.runs().get_mut(&node_id) {
             r.left = true;
         }
@@ -1803,6 +1808,7 @@ impl Sessions {
                 review: None,
                 left: false,
                 refused: Vec::new(),
+                said: Default::default(),
                 tree: by.tree,
                 seq: run_seq(),
                 asked: None,
@@ -2266,6 +2272,7 @@ impl Sessions {
                     review: None,
                     left: false,
                     refused: Vec::new(),
+                    said: Default::default(),
                     seq: run_seq(),
                     asked: by.person_written().then(|| message.to_string()),
                 },
@@ -3156,7 +3163,8 @@ impl Sessions {
             return;
         }
         let offer = always.and_then(|service| {
-            let command = crate::always::simple(&p.tool, &p.input)?;
+            let command = crate::always::simple(&p.tool, &p.input)
+                .or_else(|| crate::look::runs_one(self, node_id, &p.tool, &p.input, cwd))?;
             Some((service.to_string(), p.tool.clone(), command))
         });
         if let Some((service, tool, command)) = &offer
@@ -3179,12 +3187,40 @@ impl Sessions {
             );
             return;
         }
+        let said = self
+            .runs()
+            .get(&node_id)
+            .map(|r| r.said)
+            .unwrap_or_default();
+        let covered =
+            always.is_some() && !asked.detail_cut && crate::always::this_turn(&p.tool, &p.input);
+        if covered && said.rest() {
+            let sent = control.answer_permission(
+                &p.request_id,
+                &PermissionAnswer::Allow {
+                    input: p.input.clone(),
+                },
+            );
+            record_answer(
+                self.data.as_deref(),
+                node_id,
+                &p.tool,
+                &asked,
+                sent.is_ok(),
+                "이 답에서는 그만 묻기로 한 명령",
+                "Dendra",
+            );
+            return;
+        }
         if self.runs().get(&node_id).is_some_and(|r| r.left) {
             self.count_left(node_id, std::slice::from_ref(&p.tool));
             refuse(dendra_core::lang::text(rl, LEFT_DENIED), "창이 닫힘");
             return;
         }
         asked.always = offer.is_some();
+        asked.always_what = offer.as_ref().map(|o| o.2.clone());
+        asked.rest = covered && said.tired();
+        let rest = asked.rest;
         let seen = crate::script_peek::peek(self, node_id, &p.tool, &p.input, cwd, written);
         asked.scripts = seen.iter().map(|s| s.script.clone()).collect();
         let id = p.request_id.clone();
@@ -3198,6 +3234,7 @@ impl Sessions {
                 tool: p.tool,
                 asked: asked.clone(),
                 offer,
+                rest,
                 scripts: seen,
                 _wake: wake,
             },
@@ -3269,8 +3306,9 @@ impl Sessions {
         node_id: i64,
         request_id: &str,
         allow: bool,
-        always: bool,
+        keep: impl Into<crate::always::Keep>,
     ) -> Result<bool, String> {
+        use crate::always::Keep;
         let p = {
             let mut t = lock(&self.asks);
             match t.get(request_id) {
@@ -3295,13 +3333,25 @@ impl Sessions {
         if !allow {
             crate::split::refused(node_id);
         }
+        let keep = match keep.into() {
+            Keep::Rest if !p.rest => Keep::Once,
+            Keep::Always if p.offer.is_none() => Keep::Once,
+            k => k,
+        };
+        if let Some(r) = self.runs().get_mut(&node_id) {
+            r.said.answer(allow, keep);
+        }
         let sent = p.control.answer_permission(request_id, &answer);
         let allowed = allow && sent.is_ok();
         let mut kept = Ok(());
         let mut why = "사람이 누름";
-        if let Some((service, tool, command)) = p.offer.as_ref().filter(|_| allowed && always) {
+        if let Some((service, tool, command)) =
+            p.offer.as_ref().filter(|_| allowed && keep == Keep::Always)
+        {
             kept = crate::always::add(&self.store(), service, tool, command);
             why = "사람이 누름(앞으로 묻지 않기)";
+        } else if keep == Keep::Rest {
+            why = "사람이 누름(이 답에서는 그만 묻기)";
         }
         record_answer(
             self.data.as_deref(),
@@ -5556,6 +5606,7 @@ mod tests {
             review: None,
             left: false,
             refused: Vec::new(),
+            said: Default::default(),
             seq: run_seq(),
             asked: None,
         };
