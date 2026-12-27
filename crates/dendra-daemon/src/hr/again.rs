@@ -126,13 +126,17 @@ impl Note {
                     .about
                     .parse()
                     .ok()
-                    .and_then(|n| crate::cards::no_role_note(sessions, n).ok().flatten())
+                    .and_then(|n| crate::cards::no_role_said(sessions, n))
+                    .map(|s| role_text(&s))
                     .unwrap_or_default();
+                if family.trim().is_empty() {
+                    return t_in!(l, "카드 {no}: 맡을 역할이 없는 일", no = self.about);
+                }
                 t_in!(
                     l,
                     "카드 {no}: 맡을 역할이 없는 일({said})",
                     no = self.about,
-                    said = dendra_core::lang::quotes(l, &format!("「{}」", role_text(&family)))
+                    said = dendra_core::lang::quotes(l, &format!("「{family}」"))
                 )
             }
             Why::Returned => t_in!(

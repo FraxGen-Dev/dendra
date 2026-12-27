@@ -22,6 +22,9 @@ const Split = (() => {
     return v && ['ready', 'running', 'paused'].includes(v.status) && v.stages.some(s => s.state !== 'done') ? v.status : null;
   }
 
+  const why = c => views.get(c.number)?.why || '';
+  const resume = c => run(c, false);
+
   function stale(c, node) {
     return (views.get(c.number)?.stale || []).includes(node);
   }
@@ -31,7 +34,7 @@ const Split = (() => {
       const v = (await api('/api/split?n=' + number)).view;
       const before = views.get(number);
       views.set(number, v);
-      if (!before || before.status !== v.status) renderFinish();
+      if (!before || before.status !== v.status || before.why !== v.why) renderFinish();
       if (!before && currentCard === number && v.stages.some(x => x.node != null)) { drawChatPick(); redrawCard(number); }
       return v;
     } catch (e) {
@@ -110,6 +113,19 @@ const Split = (() => {
       parts.push(why);
     }
     box.replaceChildren(...parts);
+    if (currentCard === c.number && chatNode == null) renderEmpty();
+  }
+
+  function plan(c) {
+    const v = views.get(c.number);
+    if (!v || v.status !== 'ready' || !v.stages.length) return null;
+    if (busy.has(c.number)) return [el('p', { class: 'muted starting', role: 'status' }, el('span', { class: 'setup-spin', 'aria-hidden': 'true' }), t('시작하는 중'))];
+    const go = el('button', { type: 'button', class: 'primary' }, t('시작'));
+    go.addEventListener('click', () => run(c, false));
+    return [el('h2', {}, t('두리가 맡을 사람을 정했습니다')),
+      el('p', { class: 'muted', dir: 'auto' }, v.stages.map(s => s.name + ' (' + (s.check ? t('보는 사람') : t('만들기')) + ')').join(' → ')),
+      el('p', { class: 'muted' }, t('무엇을 하는지는 오른쪽 차례에서 보고 고칠 수 있습니다.')),
+      el('div', { class: 'actions' }, go)];
   }
 
   function row(box, c, v, s, i) {
@@ -237,5 +253,5 @@ const Split = (() => {
     return made.status !== 'none';
   }
 
-  return { section, waiting, stale, takes, nameOf, roleOf, chats, refresh, hidden, label, lookNode, quiet };
+  return { section, plan, why, resume, waiting, stale, takes, nameOf, roleOf, chats, refresh, hidden, label, lookNode, quiet };
 })();

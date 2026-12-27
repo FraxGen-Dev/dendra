@@ -306,6 +306,13 @@ fn 겹치면_먼저_넣은_일을_말한다() {
     assert_eq!(v["conflicts"], serde_json::json!(["안내 글.md"]));
     assert_eq!(v["overlap"][0]["number"], first, "{v}");
     assert_eq!(v["overlap"][0]["title"], "먼저");
+    let (third, w3) = change("그다음", "그다음\n");
+    t.done(third);
+    assert_eq!(t.s.import_card(&w3), None);
+    ok(&t.put(third, &t.view(third)));
+    let v = t.view(second);
+    assert_eq!(v["overlap"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["overlap"][0]["number"], third, "{v}");
 }
 
 #[test]

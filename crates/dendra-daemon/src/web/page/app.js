@@ -751,6 +751,8 @@ function renderEmpty() {
   const mark = el('span', { class: 'mark' }, icon(cardData ? 'i-chat' : 'i-board'));
   if (cardData && starting.has(cardData.number)) {
     box.replaceChildren(mark, el('p', { class: 'muted starting', role: 'status' }, el('span', { class: 'setup-spin', 'aria-hidden': 'true' }), t('시작하는 중')));
+  } else if (cardData && !CLOSED.has(cardData.state) && Split.plan(cardData)) {
+    box.replaceChildren(mark, ...Split.plan(cardData));
   } else if (cardData && !CLOSED.has(cardData.state)) {
     const c = cardData;
     const work = el('button', { type: 'button', class: 'primary' }, t('이 카드로 일하기'));
@@ -2417,9 +2419,13 @@ function looksAsking(text) {
 function waitBox(li, c, node, msg) {
   li.append(el('p', { class: 'fin-h' }, t('다음 차례가 남아 있습니다.')));
   if (Split.waiting(c) === 'paused') {
+    const why = Split.why(c);
+    if (why) li.append(el('p', { class: 'aask', dir: 'auto' }, why));
+    const go = el('button', { type: 'button', class: 'primary' }, t('이어서'));
     const end = el('button', { type: 'button', class: 'link' }, t('그냥 끝내기'));
-    end.addEventListener('click', () => finishCard(c, node, answer.ledger, null, end.closest('li.finish'), msg, [end]));
-    li.append(el('div', { class: 'fin-row' }, end));
+    go.addEventListener('click', () => { go.disabled = end.disabled = true; Split.resume(c); });
+    end.addEventListener('click', () => finishCard(c, node, answer.ledger, null, end.closest('li.finish'), msg, [go, end]));
+    li.append(el('div', { class: 'fin-row' }, go, end));
   }
   li.append(msg);
 }
@@ -2650,7 +2656,7 @@ function renderFinish() {
   const answered = kind === 'finish' || kind === 'closed';
   const key = JSON.stringify([c.number, kind, (c.conditions || []).map(x => [x.text, !!x.checked]),
     answered ? [answer.ledger, !!answer.reading, answerDrafts(answer), waitsReply(answer), c.proposed || []] : 0,
-    kind === 'wait' ? Split.waiting(c) : 0,
+    kind === 'wait' ? [Split.waiting(c), Split.why(c)] : 0,
     leftOf(c), answered ? fillState(node, answer.ledger).notes : 0, answered ? (runLeft(answer, c) || {}).label : 0]);
   if (old && old.dataset.card === key) { while (old.nextSibling) log.insertBefore(old.nextSibling, old); return; }
   const keep = old && kind === 'finish' ? old.querySelector(':scope > .fin-fill') : null;

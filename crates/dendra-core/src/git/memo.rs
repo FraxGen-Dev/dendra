@@ -21,7 +21,7 @@ struct Key {
 
 #[derive(Default)]
 struct Kept {
-    answers: HashMap<Key, Vec<u8>>,
+    answers: HashMap<Key, (i32, Vec<u8>)>,
     order: VecDeque<Key>,
     bytes: usize,
 }
@@ -31,18 +31,18 @@ fn size(k: &Key, v: &[u8]) -> usize {
 }
 
 impl Kept {
-    fn put(&mut self, key: Key, answer: Vec<u8>) {
+    fn put(&mut self, key: Key, code: i32, answer: Vec<u8>) {
         if answer.len() > ONE || self.answers.contains_key(&key) {
             return;
         }
         self.bytes += size(&key, &answer);
         self.order.push_back(key.clone());
-        self.answers.insert(key, answer);
+        self.answers.insert(key, (code, answer));
         while self.bytes > ALL {
             let Some(old) = self.order.pop_front() else {
                 break;
             };
-            if let Some(v) = self.answers.remove(&old) {
+            if let Some((_, v)) = self.answers.remove(&old) {
                 self.bytes -= size(&old, &v);
             }
         }
@@ -130,9 +130,6 @@ fn question(repo: &Repo, args: &[&str]) -> Option<Vec<String>> {
         ["rev-parse", "--verify", "--quiet", spec]
         | ["rev-parse", "--verify", "--quiet", "--end-of-options", spec] => {
             let name = spec.strip_suffix("^{commit}")?;
-            if name != "HEAD" && !repo.oid(name) {
-                return None;
-            }
             *out.last_mut()? = format!("{}^{{commit}}", id(name)?);
         }
         ["ls-tree", rest @ ..] => {
@@ -143,13 +140,22 @@ fn question(repo: &Repo, args: &[&str]) -> Option<Vec<String>> {
             }
             out[at + 1] = id(rest[at])?;
         }
+        ["merge-base", "--is-ancestor", a, b] => {
+            out[2] = id(a)?;
+            out[3] = id(b)?;
+        }
+        ["rev-list", "--count", a, "--not", b, "--"] => {
+            out[2] = id(a)?;
+            out[4] = id(b)?;
+        }
         _ => return None,
     }
     Some(out)
 }
 
 fn keyed(dir: &Path, args: &[&str], opts: &Opts<'_>) -> Option<(Key, Vec<String>)> {
-    if opts.max_stdout.is_some() || !matches!(args.first(), Some(&"rev-parse" | &"ls-tree")) {
+    let asks = ["rev-parse", "ls-tree", "merge-base", "rev-list"];
+    if opts.max_stdout.is_some() || !args.first().is_some_and(|a| asks.contains(a)) {
         return None;
     }
     let repo = peeking(dir, opts)?;
@@ -172,10 +178,10 @@ pub fn run_kept(dir: &Path, args: &[&str], opts: &Opts<'_>) -> Result<Out, Fail>
     let Some((key, asked)) = keyed(dir, args, opts) else {
         return run(dir, args, opts);
     };
-    if let Some(stdout) = kept().answers.get(&key).cloned() {
+    if let Some((code, stdout)) = kept().answers.get(&key).cloned() {
         return Ok(Out {
-            success: true,
-            code: Some(0),
+            success: code == 0,
+            code: Some(code),
             stdout,
             stderr: Vec::new(),
             cut: false,
@@ -183,8 +189,9 @@ pub fn run_kept(dir: &Path, args: &[&str], opts: &Opts<'_>) -> Result<Out, Fail>
     }
     let asked: Vec<&str> = asked.iter().map(String::as_str).collect();
     let out = run(dir, &asked, opts)?;
-    if out.success && !out.cut {
-        kept().put(key, out.stdout.clone());
+    let no = out.code == Some(1) && asked.first() == Some(&"merge-base");
+    if (out.success || no) && !out.cut {
+        kept().put(key, i32::from(no), out.stdout.clone());
     }
     Ok(out)
 }

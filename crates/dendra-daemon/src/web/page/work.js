@@ -653,7 +653,7 @@ const Work = (() => {
     (async () => {
       let v;
       try {
-        v = await api('/api/changes?node=' + node);
+        v = await changesOf(node);
       } catch (e) {
         if (!(e instanceof Reopen)) body.replaceChildren(el('p', { class: 'muted chg-note' }, t('읽지 못했습니다: {why}', { why: webText(e.message) })));
         return;
@@ -758,10 +758,18 @@ const Work = (() => {
     return box;
   }
 
+  const listing = new Map();
+  function changesOf(node) {
+    if (!listing.has(node)) {
+      listing.set(node, api('/api/changes?node=' + node).finally(() => listing.delete(node)));
+    }
+    return listing.get(node);
+  }
+
   async function replyFiles(node, anchor) {
     let v;
     try {
-      v = await api('/api/changes?node=' + node);
+      v = await changesOf(node);
     } catch (e) {
       return;
     }

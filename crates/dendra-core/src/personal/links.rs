@@ -31,7 +31,8 @@ pub fn level_of(path: &str) -> Option<(Level, Option<String>)> {
         return None;
     }
     match parts.as_slice() {
-        ["company", "tried.md"] | ["company", "changes.md"] => None,
+        ["company", "tried.md"] => None,
+        _ if own_log(&p) => None,
         ["company", d, ..] if *d == "decisions" || *d == "session" => None,
         ["company", ..] => Some((Level::Company, None)),
         ["services", "_template", ..] | ["roles", "_template", ..] => None,
@@ -1593,6 +1594,10 @@ pub const ASK_CHARS: usize = 6_000;
 // ---------------------------------------------------------------------------------------------
 
 pub const CHANGES_PATH: &str = "company/changes.md";
+
+pub fn own_log(path: &str) -> bool {
+    path == CHANGES_PATH || path == super::suspect::CHECKED_PATH
+}
 
 pub fn changes_head(l: Lang) -> &'static str {
     t_in!(

@@ -96,6 +96,7 @@ pub struct Index {
     marks: Vec<String>,
     refs: Vec<Vec<usize>>,
     old: HashMap<usize, Option<usize>>,
+    earlier: HashMap<usize, Vec<u32>>,
     pub changed: Vec<suspect::Pair>,
     pub both: HashSet<(u64, u64)>,
     rare: Vec<Vec<String>>,
@@ -441,6 +442,27 @@ fn finish(
             x.mark = links::mark(l, &x.text, &past);
         }
     }
+    let mut again: HashMap<(String, Option<&str>), Vec<usize>> = HashMap::new();
+    for (i, x) in items.iter().enumerate() {
+        if x.kind == Kind::Done
+            && !x.date.is_empty()
+            && !x.name.ends_with('…')
+            && let Some(k) = done::repeat_key(&x.name)
+        {
+            again.entry((k, x.service.as_deref())).or_default().push(i);
+        }
+    }
+    let mut earlier: HashMap<usize, Vec<u32>> = HashMap::new();
+    for mut v in again.into_values().filter(|v| v.len() > 1) {
+        v.sort_by_key(|i| (&items[*i].date, items[*i].card));
+        if let Some(last) = v.pop() {
+            old.extend(v.iter().map(|i| (*i, Some(last))));
+            earlier.insert(
+                last,
+                v.iter().rev().filter_map(|i| items[*i].card).collect(),
+            );
+        }
+    }
     marks.resize(items.len(), String::new());
     for (m, x) in marks.iter_mut().zip(&items) {
         if m.is_empty() {
@@ -513,6 +535,7 @@ fn finish(
         marks,
         refs,
         old,
+        earlier,
         changed,
         both,
         rare,
@@ -1183,6 +1206,16 @@ impl Index {
             }
             if !x.date.is_empty() {
                 place = format!("{}, {place}", x.date);
+            }
+            if let Some(v) = self.earlier.get(i) {
+                let n: Vec<String> = v.iter().take(3).map(|n| format!("{n:03}")).collect();
+                place = t_in!(
+                    l,
+                    "{place}, 마지막 답. 같은 일의 옛 답 {n}개: {cards}",
+                    place = place,
+                    n = v.len(),
+                    cards = n.join(", ")
+                );
             }
             let waiting = self.changed.iter().any(|p| p.waiting && p.old == *i);
             let now = if x.mark.is_some() && !waiting {

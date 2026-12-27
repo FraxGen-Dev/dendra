@@ -247,7 +247,6 @@ fn key(p: &str) -> String {
 
 fn list(node: i64, cwd: Option<&Path>, files: &[(String, bool)]) -> Value {
     let cwd = cwd.filter(|c| c.is_dir());
-    let git_ok = cwd.is_some_and(is_git);
     let ok: Vec<bool> = files
         .iter()
         .map(|(p, _)| cwd.map_or_else(|| inside(p), |c| safe(c, p)))
@@ -261,7 +260,8 @@ fn list(node: i64, cwd: Option<&Path>, files: &[(String, bool)]) -> Value {
     let mut counts: std::collections::HashMap<String, (Option<u64>, Option<u64>)> =
         Default::default();
     let mut tracked: HashSet<String> = HashSet::new();
-    if let (true, Some(cwd)) = (git_ok && !rels.is_empty(), cwd) {
+    let mut git_ok = false;
+    if let (false, Some(cwd)) = (rels.is_empty(), cwd) {
         let mut a = vec![
             "--literal-pathspecs",
             "diff",
@@ -274,7 +274,9 @@ fn list(node: i64, cwd: Option<&Path>, files: &[(String, bool)]) -> Value {
             "--",
         ];
         a.extend(rels.iter().map(String::as_str));
-        if let Some(out) = git(cwd, &a) {
+        let diff = git(cwd, &a);
+        git_ok = diff.is_some() || is_git(cwd);
+        if let Some(out) = diff {
             for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
                 let t = String::from_utf8_lossy(rec);
                 let mut it = t.splitn(3, '\t');
@@ -286,7 +288,8 @@ fn list(node: i64, cwd: Option<&Path>, files: &[(String, bool)]) -> Value {
         }
         let mut a = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
         a.extend(rels.iter().map(String::as_str));
-        if let Some(out) = git(cwd, &a) {
+        let rest = git_ok && rels.iter().any(|r| !counts.contains_key(r));
+        if let Some(out) = rest.then(|| git(cwd, &a)).flatten() {
             for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
                 tracked.insert(key(&String::from_utf8_lossy(rec)));
             }
@@ -403,8 +406,9 @@ fn preview(cwd: &Path, path: &str) -> Result<Value, Fail> {
     }
     let full = cwd.join(path);
     let rel = path.replace('\\', "/");
-    if is_git(cwd) {
-        let base = [
+    let diff = git_out(
+        cwd,
+        &[
             "--literal-pathspecs",
             "diff",
             "--no-color",
@@ -415,8 +419,11 @@ fn preview(cwd: &Path, path: &str) -> Result<Value, Fail> {
             "HEAD",
             "--",
             rel.as_str(),
-        ];
-        if let Some((out, cut_off)) = git_out(cwd, &base).filter(|(o, _)| !o.is_empty()) {
+        ],
+    );
+    let git_ok = diff.is_some() || is_git(cwd);
+    if git_ok {
+        if let Some((out, cut_off)) = diff.filter(|(o, _)| !o.is_empty()) {
             let (lines, binary, truncated) = diff_lines(&String::from_utf8_lossy(&out));
             let truncated = truncated || cut_off;
             if binary {
@@ -480,7 +487,6 @@ fn preview(cwd: &Path, path: &str) -> Result<Value, Fail> {
             Some(t!("지금은 없는 파일입니다.")),
         ));
     }
-    let git_ok = is_git(cwd);
     match read_text(&full) {
         Ok(text) => {
             let mut lines = Vec::new();

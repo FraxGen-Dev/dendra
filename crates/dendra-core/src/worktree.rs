@@ -38,6 +38,13 @@ fn look_repo(repo: &Path, args: &[&str]) -> Result<String, String> {
     in_repo(repo, args, LOOK, true, false)
 }
 
+fn look_kept(repo: &Path, args: &[&str]) -> Result<String, String> {
+    let o = Opts::new(LOOK)
+        .env(crate::isolate::repo_env(repo, false)?)
+        .read_only();
+    git::text_kept(repo, args, &o)
+}
+
 fn write_repo(repo: &Path, args: &[&str]) -> Result<String, String> {
     in_repo(repo, args, WRITE, false, false)
 }
@@ -194,20 +201,27 @@ pub fn repo_top(path: &Path) -> Result<PathBuf, String> {
     if !path.is_dir() {
         return Err(t!("저장소 폴더가 없습니다: {path}", path = path.display()));
     }
-    let inside = look(path, &["rev-parse", "--is-inside-work-tree"]).map_err(|e| {
-        t!(
-            "git 작업 트리가 아닙니다: {path}. 코드 저장소의 폴더를 주십시오. ({e})",
-            path = path.display(),
-            e = e
-        )
-    })?;
-    if inside.trim() != "true" {
-        return Err(t!(
-            "git 작업 트리가 아닙니다(bare 저장소이거나 .git 폴더 안입니다): {path}",
-            path = path.display()
-        ));
-    }
-    let p = rev_parse_paths(path, &["--show-toplevel", "--git-dir", "--git-common-dir"])?;
+    let at_once = look(
+        path,
+        &[
+            "rev-parse",
+            "--is-inside-work-tree",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-dir",
+            "--git-common-dir",
+        ],
+    )
+    .ok()
+    .and_then(|out| {
+        let mut l = out.lines().map(str::trim);
+        (l.next() == Some("true")).then(|| l.map(PathBuf::from).collect::<Vec<_>>())
+    })
+    .filter(|p| p.len() == 3);
+    let p = match at_once {
+        Some(p) => p,
+        None => top_paths(path)?,
+    };
     let [top, git_dir, common] = p.as_slice() else {
         return Err(t!(
             "저장소 정보를 읽을 수 없습니다: {path}",
@@ -230,6 +244,23 @@ pub fn repo_top(path: &Path) -> Result<PathBuf, String> {
     })
 }
 
+fn top_paths(path: &Path) -> Result<Vec<PathBuf>, String> {
+    let inside = look(path, &["rev-parse", "--is-inside-work-tree"]).map_err(|e| {
+        t!(
+            "git 작업 트리가 아닙니다: {path}. 코드 저장소의 폴더를 주십시오. ({e})",
+            path = path.display(),
+            e = e
+        )
+    })?;
+    if inside.trim() != "true" {
+        return Err(t!(
+            "git 작업 트리가 아닙니다(bare 저장소이거나 .git 폴더 안입니다): {path}",
+            path = path.display()
+        ));
+    }
+    rev_parse_paths(path, &["--show-toplevel", "--git-dir", "--git-common-dir"])
+}
+
 fn common_dir(dir: &Path) -> Result<PathBuf, String> {
     rev_parse_paths(dir, &["--git-common-dir"])?
         .into_iter()
@@ -238,7 +269,7 @@ fn common_dir(dir: &Path) -> Result<PathBuf, String> {
 }
 
 fn ref_exists(repo: &Path, full_ref: &str) -> bool {
-    look_repo(
+    look_kept(
         repo,
         &[
             "rev-parse",
@@ -630,7 +661,7 @@ fn ahead(repo: &Path, id: &str, base: &str) -> Result<Option<u64>, String> {
     if !ref_exists(repo, base) {
         return Ok(None);
     }
-    let n = look_repo(repo, &["rev-list", "--count", id, "--not", base, "--"])?;
+    let n = look_kept(repo, &["rev-list", "--count", id, "--not", base, "--"])?;
     n.trim()
         .parse()
         .map(Some)
@@ -711,7 +742,7 @@ pub fn branch_commits(
 }
 
 fn branch_id(repo: &Path, branch_ref: &str) -> Option<String> {
-    look_repo(
+    look_kept(
         repo,
         &[
             "rev-parse",

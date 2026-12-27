@@ -122,6 +122,24 @@ fn git_env(repo: &Path) -> Result<Vec<(String, OsString)>, String> {
     Ok(env)
 }
 
+thread_local! {
+    static SHARED: std::cell::RefCell<Option<Vec<(PathBuf, Repo)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub fn sharing<T>(look: impl FnOnce() -> T) -> T {
+    struct Close;
+    impl Drop for Close {
+        fn drop(&mut self) {
+            SHARED.set(None);
+        }
+    }
+    SHARED.set(Some(Vec::new()));
+    let _close = Close;
+    look()
+}
+
+#[derive(Clone)]
 struct Repo {
     top: PathBuf,
     git_dir: PathBuf,
@@ -130,6 +148,23 @@ struct Repo {
 
 impl Repo {
     fn open(repo: &Path) -> Result<Repo, String> {
+        let known = SHARED.with_borrow(|s| {
+            let (_, r) = s.as_ref()?.iter().find(|(p, _)| p == repo)?;
+            Some(r.clone())
+        });
+        if let Some(r) = known {
+            return Ok(r);
+        }
+        let r = Repo::check(repo)?;
+        SHARED.with_borrow_mut(|s| {
+            if let Some(s) = s {
+                s.push((repo.to_path_buf(), r.clone()));
+            }
+        });
+        Ok(r)
+    }
+
+    fn check(repo: &Path) -> Result<Repo, String> {
         git_new_enough()?;
         let top = super::repo_top(repo)?;
         if !super::same_dir(&top, repo) {
@@ -199,7 +234,8 @@ impl Repo {
         if let Some(id) = git::peek_ref(&self.top, name, &self.looking()) {
             return Some(id);
         }
-        self.text(&["rev-parse", "--verify", "--quiet", "--end-of-options", name])
+        let args = ["rev-parse", "--verify", "--quiet", "--end-of-options", name];
+        git::text_kept(&self.top, &args, &self.looking())
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -210,7 +246,9 @@ impl Repo {
     }
 
     fn is_ancestor(&self, a: &str, b: &str) -> Result<bool, String> {
-        let out = self.run(&["merge-base", "--is-ancestor", a, b], None, false)?;
+        let args = ["merge-base", "--is-ancestor", a, b];
+        let out = git::run_kept(&self.top, &args, &self.looking())
+            .map_err(|_| t!("git을 실행하지 못했습니다.").to_string())?;
         match out.code {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
@@ -458,8 +496,8 @@ fn look_in(r: &Repo, base_ref: &str, branch: &str) -> Result<Look, String> {
     if r.is_ancestor(&tip, &base_id)? {
         return Ok(Look::Nothing);
     }
-    let commits = r
-        .text(&["rev-list", "--count", &tip, "--not", &base_id, "--"])?
+    let count = ["rev-list", "--count", &tip, "--not", &base_id, "--"];
+    let commits = git::text_kept(&r.top, &count, &r.looking())?
         .trim()
         .parse()
         .map_err(|_| t!("git이 실패했습니다: {e}", e = "rev-list"))?;
@@ -513,15 +551,7 @@ fn look_in(r: &Repo, base_ref: &str, branch: &str) -> Result<Look, String> {
         ));
     }
 
-    let empty = r
-        .run(
-            &["hash-object", "-t", "tree", "--stdin"],
-            Some(Vec::new()),
-            false,
-        )?
-        .stdout_text()
-        .trim()
-        .to_string();
+    let empty = crate::isolate::empty_tree(&r.git_dir).to_string();
     let merged = r.run_with(
         &[
             "merge-tree",
@@ -1211,6 +1241,14 @@ pub fn contains(repo: &Path, base_ref: &str, commit: &str) -> bool {
     Repo::open(repo)
         .and_then(|r| r.is_ancestor(commit, base_ref))
         .unwrap_or(false)
+}
+
+pub fn only_in(repo: &Path, base: &str, mine: &str) -> Result<Vec<String>, String> {
+    let out = super::look_repo(
+        repo,
+        &["rev-list", "--topo-order", base, &format!("^{mine}"), "--"],
+    )?;
+    Ok(out.lines().map(|l| l.trim().to_string()).collect())
 }
 
 pub fn not_in(repo: &Path, base: &str) -> Result<HashSet<String>, String> {

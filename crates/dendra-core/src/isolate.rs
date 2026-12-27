@@ -698,6 +698,32 @@ pub fn worktree_config_on(common: &Path) -> bool {
     repo_format(common).worktree_config
 }
 
+fn extensions(all: &str) -> RepoFormat {
+    let last = |name: &str| {
+        all.split('\0')
+            .map(|r| r.trim_start_matches('\n'))
+            .filter_map(|r| match r.split_once('\n') {
+                Some((k, v)) => (k == name).then_some(Some(v)),
+                None => (r == name).then_some(None),
+            })
+            .next_back()
+    };
+    let no = |v: &str| {
+        ["false", "no", "off", "0", ""]
+            .iter()
+            .any(|n| v.eq_ignore_ascii_case(n))
+    };
+    RepoFormat {
+        worktree_config: match last("extensions.worktreeconfig") {
+            Some(Some(v)) => !no(v),
+            Some(None) => true,
+            None => false,
+        },
+        sha256: matches!(last("extensions.objectformat"), Some(Some(v)) if v.eq_ignore_ascii_case("sha256")),
+        ref_store: matches!(last("extensions.refstorage"), Some(Some(v)) if v.starts_with("files://")),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct RepoFormat {
     worktree_config: bool,
@@ -730,26 +756,9 @@ fn repo_format(common: &Path) -> RepoFormat {
     {
         return *f;
     }
-    let worktree_config = match config_file_get(
-        &file,
-        &["--type=bool", "--get", "extensions.worktreeConfig"],
-    ) {
-        Some(Some(v)) => v != "false",
-        Some(None) => false,
-        None => true,
-    };
-    let sha256 = matches!(
-        config_file_get(&file, &["--get", "extensions.objectFormat"]),
-        Some(Some(v)) if v.eq_ignore_ascii_case("sha256")
-    );
-    let ref_store = matches!(
-        config_file_get(&file, &["--get", "extensions.refStorage"]),
-        Some(Some(v)) if v.starts_with("files://")
-    );
-    let f = RepoFormat {
-        worktree_config,
-        sha256,
-        ref_store,
+    let f = match config_file_get(&file, &["-z", "--get-regexp", r"^extensions\."]) {
+        Some(all) => extensions(&all.unwrap_or_default()),
+        None => CLOSED,
     };
     let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
     c.retain(|(p, _, _)| *p != file);
@@ -840,7 +849,7 @@ pub(crate) fn is_sha256(common: &Path) -> bool {
     repo_format(common).sha256
 }
 
-fn empty_tree(common: &Path) -> &'static str {
+pub(crate) fn empty_tree(common: &Path) -> &'static str {
     if repo_format(common).sha256 {
         "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
     } else {

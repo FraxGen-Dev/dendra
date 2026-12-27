@@ -140,6 +140,7 @@
     for (const node of asking) out.push({ key: 'perm:' + node, job: 0, make: () => askingItem(node) });
     for (const s of desk.stopped || []) out.push({ key: 'stop:' + s.number + s.why, job: 0, make: () => stoppedItem(s) });
     for (const x of window.Answered ? window.Answered.old() : []) out.push({ key: 'old:' + x.old + ':' + x.new, job: 0, make: () => window.Answered.oldItem(x) });
+    for (const x of desk.turned || []) out.push({ key: 'turned:' + x.line, job: 0, make: () => turnedItem(x) });
     if (desk.suggest) out.push({ key: 'team:suggest', job: 0, make: () => suggestItem(desk.suggest) });
     for (const s of desk.starts || []) out.push({ key: 'start:' + s.scope + s.lines.join('|') + running, job: s.job, make: () => startItem(s) });
     for (const p of (qv && qv.pending) || []) out.push({ key: 'ask:' + p.no + p.value, job: 0, make: () => confirmItem(p) });
@@ -170,6 +171,36 @@
       el('ul', { class: 'desk-why' }, ...s.lines.map(l => el('li', {}, l))),
       el('p', { class: 'muted' }, t('누르면 AI 사용량이 들고 몇 분 걸릴 수 있습니다. 창을 닫아도 끝까지 합니다.')),
       el('div', { class: 'actions' }, go));
+  }
+
+  function turnedItem(x) {
+    const go = el('button', { type: 'button', class: 'primary' }, t('새 값으로 바꾸기'));
+    const no = el('button', { type: 'button' }, t('그대로 두기'));
+    const press = (send, said) => async () => {
+      go.disabled = no.disabled = true;
+      try {
+        await send();
+        desk.turned = (desk.turned || []).filter(y => y.line !== x.line);
+        toast(said, 'note');
+        deskChanged();
+        if (window.loadCurator) window.loadCurator();
+      } catch (e) {
+        go.disabled = no.disabled = false;
+        toast(e.message, true);
+      }
+    };
+    go.addEventListener('click', press(() => post('/api/facts/edit', { old: x.line, name: x.name, value: x.value }), t('수첩에 적었습니다.')));
+    no.addEventListener('click', press(() => post('/api/team/keepline', { line: x.line }), t('알겠습니다. 다시 묻지 않겠습니다.')));
+    return el('article', { class: 'grp aitem', 'aria-label': t('{name}: 바꿀 때가 되었습니다', { name: x.name }) },
+      el('p', { class: 'ameta' }, t('회사 수첩')),
+      el('h3', { class: 'atitle', dir: 'auto' }, t('{name}: 바꿀 때가 되었습니다', { name: x.name })),
+      el('div', { class: 'rpair' },
+        el('p', { class: 'side-h' }, t('지금 값')),
+        el('p', { class: 'rline old', dir: 'auto' }, x.now),
+        el('p', { class: 'side-h' }, t('{when}부터의 값', { when: x.when })),
+        el('p', { class: 'rline', dir: 'auto' }, x.value)),
+      el('p', { class: 'muted' }, t('바꾸면 이 값을 적은 다른 곳도 찾아 보여 드립니다.')),
+      el('div', { class: 'actions' }, go, no));
   }
 
   function suggestItem(done) {

@@ -90,6 +90,7 @@ curl -fsSL https://github.com/FraxGen-Dev/dendra/releases/latest/download/instal
 
 - **说法不同也找得到。** 用英语问“When can a customer get their money back?”，它也能找出“Refund period”。比较词义用的表就在程序里，查找时不调用模型，也不联网查询。目前支持英语和韩语。
 - **有出入会先告诉你。** 请求和公司定下的事不一致时，它会提醒你。涉及钱、发给客人的文字、安全的事，会让 AI 动手之前先问。
+- **消息会传开。** 在一个对话里说过“款到了”“截止日期推迟了”，在别的对话里问也能答上来。
 - **过时的值会筛掉。** 值变了就用现在这一行，不用旧的；两行对不上时，会问你哪一行才对。
 - **用了什么，看得见。** 点开答案下方的“用到了 4 条公司知识”（英语界面是 **Company knowledge used: 4**），就能看到是谁在什么时候写的。
 

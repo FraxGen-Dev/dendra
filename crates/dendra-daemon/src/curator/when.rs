@@ -1,5 +1,5 @@
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Day {
+pub(crate) struct Day {
     pub year: i32,
     pub month: u32,
     pub day: u32,
@@ -239,15 +239,205 @@ pub(super) fn keep_current(old: &str, new: &str, today: Day) -> Option<String> {
         return None;
     }
     Some(if new.contains("부터") {
+        let when = if when.contains('년') {
+            when
+        } else {
+            format!("{year}년 {when}")
+        };
         format!("{head} ({when}부터 {core})")
     } else {
         format!("{head} (from {when}: {core})")
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Turned {
+    pub now: String,
+    pub new: String,
+    pub when: String,
+}
+
+const NOT_VALUE: [&str; 9] = [
+    "적용",
+    "시행",
+    "유효",
+    "사용",
+    "변경",
+    "예정",
+    "바뀜",
+    "바뀐",
+    "그대로",
+];
+
+fn date_head(s: &str) -> Option<(Option<i32>, u32, Option<u32>, &str)> {
+    let mut rest = s.trim();
+    let mut take = |mark: char| -> Option<u32> {
+        let n = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        let digits = &rest[..rest.len() - n.len()];
+        let after = n.strip_prefix(mark)?;
+        let v = digits.parse().ok()?;
+        rest = after.trim_start();
+        Some(v)
+    };
+    let year = take('년');
+    let month = take('월');
+    let day = month.and_then(|_| take('일'));
+    let month = month.or(year.map(|_| 1))?;
+    ((1..=12).contains(&month) && day.is_none_or(|d| (1..=31).contains(&d))).then_some((
+        year.map(|y| y as i32),
+        month,
+        day,
+        rest,
+    ))
+}
+
+fn reached(year: Option<i32>, month: u32, day: u32, today: Day) -> bool {
+    match year {
+        Some(y) => (y, month, day) <= (today.year, today.month, today.day),
+        None => match (today.month + 12 - month) % 12 {
+            0 => day <= today.day,
+            n => n <= 2,
+        },
+    }
+}
+
+pub(crate) fn turned(value: &str, today: Day) -> Option<Turned> {
+    if recurring(&value.to_ascii_lowercase()) || value.contains("까지") {
+        return None;
+    }
+    let now = value[..value.find('(')?].trim();
+    if now.is_empty() {
+        return None;
+    }
+    let mut at = 0;
+    while let Some(a) = value[at..].find('(').map(|i| at + i) {
+        let b = a + value[a..].find(')')?;
+        at = b + 1;
+        let Some((when, scope, due, body)) = later(&value[a + 1..b], today) else {
+            continue;
+        };
+        if !due {
+            return None;
+        }
+        let (core, note) = body
+            .split_once(", ")
+            .map_or((body, ""), |(c, n)| (c.trim(), n.trim()));
+        if core.is_empty() || core == now || NOT_VALUE.iter().any(|w| core.starts_with(w)) {
+            return None;
+        }
+        let mut new = core.to_string();
+        if scope {
+            new.push_str(&format!(" ({when}부터)"));
+        }
+        if !note.is_empty() {
+            new.push_str(&format!(" ({note})"));
+        }
+        for other in [value[now.len()..a].trim(), value[at..].trim()] {
+            if !other.is_empty() {
+                new.push(' ');
+                new.push_str(other);
+            }
+        }
+        return Some(Turned {
+            now: now.to_string(),
+            new,
+            when,
+        });
+    }
+    None
+}
+
+fn later(inside: &str, today: Day) -> Option<(String, bool, bool, &str)> {
+    if let Some((w, body)) = inside.split_once("부터") {
+        let (year, month, day, scope) = date_head(w)?;
+        if scope.contains([',', '.', ';', ':']) || scope.chars().count() > 12 {
+            return None;
+        }
+        return Some((
+            w.trim().to_string(),
+            !scope.is_empty(),
+            reached(year, month, day.unwrap_or(1), today),
+            body.trim(),
+        ));
+    }
+    let (start, end, when, year, month, day) = since(inside, today)?;
+    if start != 0 {
+        return None;
+    }
+    let body = inside[end..].trim_start_matches([':', ',', ' ']).trim();
+    let year = when.chars().any(|c| c.is_ascii_digit()).then_some(year);
+    Some((when, false, reached(year, month, day, today), body))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 때가_된_값을_새_값으로_쓴다() {
+        let day = |s| Day::parse(s).unwrap();
+        for (value, today, new) in [
+            (
+                "25일 (2027년 1월부터 20일, 12월 마감은 그대로 25일)",
+                "2027-01-01",
+                Some("20일 (12월 마감은 그대로 25일)"),
+            ),
+            (
+                "1000만원 (2027년 1월 견적부터 1,100만원) (이미 나간 견적은 그대로)",
+                "2027-01-04",
+                Some("1,100만원 (2027년 1월 견적부터) (이미 나간 견적은 그대로)"),
+            ),
+            ("38% (2월부터 40%)", "2027-02-01", Some("40%")),
+            ("38% (2월부터 40%)", "2027-04-30", Some("40%")),
+            (
+                "월세 (임대) (2027년부터 전세)",
+                "2027-01-01",
+                Some("전세 (임대)"),
+            ),
+            (
+                "25th (from January 2027: month end)",
+                "2027-01-02",
+                Some("month end"),
+            ),
+            ("$30 (from March: $40)", "2027-03-01", Some("$40")),
+            ("38% (2월부터 40%)", "2026-12-27", None),
+            ("$30 (from March: $40)", "2026-12-27", None),
+            ("25일 (2027년 1월부터 20일)", "2026-12-31", None),
+            ("25일 (2027년 1월 15일부터 20일)", "2027-01-14", None),
+            ("38% (2월부터 40%)", "2027-06-01", None),
+            ("9만원 (2027년 1월부터 적용)", "2027-02-01", None),
+            ("1,100만원 (2027년 1월 견적부터)", "2027-02-01", None),
+            ("10시 (3월부터 10월까지 9시)", "2027-03-02", None),
+            ("10시 (매년 3월부터 9시)", "2027-03-02", None),
+            ("2027년 1월 5일(화)부터 격주 화요일", "2027-02-01", None),
+            (
+                "1100만원 (단가와 따로이며, 처음부터 1,100만원)",
+                "2027-02-01",
+                None,
+            ),
+            ("7일", "2027-02-01", None),
+        ] {
+            assert_eq!(
+                turned(value, day(today)).map(|t| t.new).as_deref(),
+                new,
+                "{value} {today}"
+            );
+        }
+        let once = turned(
+            "1000만원 (2027년 1월 견적부터 1,100만원)",
+            day("2027-01-04"),
+        )
+        .unwrap();
+        assert_eq!(
+            (once.now.as_str(), once.when.as_str()),
+            ("1000만원", "2027년 1월 견적")
+        );
+        assert_eq!(turned(&once.new, day("2027-01-04")), None);
+        assert_eq!(
+            keep_current("38%", "2월부터 40%", DAY).as_deref(),
+            Some("38% (2027년 2월부터 40%)")
+        );
+    }
 
     const DAY: Day = Day {
         year: 2026,

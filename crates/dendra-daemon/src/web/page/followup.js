@@ -162,6 +162,7 @@
   let names = [];
   let touched = false;
   let filled = '';
+  let held = null;
 
   async function services() {
     names = (await loadServices()) || names;
@@ -170,6 +171,7 @@
 
   const hint = () => $('nc-svc-hint');
   function say(...parts) {
+    held = null;
     const p = hint();
     p.replaceChildren(...parts);
     p.hidden = !parts.length;
@@ -189,6 +191,14 @@
 
   const wants = () => !touched && names.length > 1 && CODE.test($('nc-title').value) && (!$('nc-svc').value || $('nc-svc').value === filled);
   function guess(name) {
+    if (held && !$('nc-svc').value) {
+      if (!names.includes(name)) return;
+      const again = held;
+      $('nc-svc').value = filled = name;
+      say();
+      again();
+      return;
+    }
     if (!wants() || (name || '') === filled) return;
     const box = $('nc-svc');
     if (!names.includes(name)) { box.value = filled = ''; say(); return; }
@@ -218,6 +228,7 @@
     say(el('span', {}, t('코드 일 같습니다. 어느 서비스인지 고르십시오.')), ' ',
       ...names.map(n => pick(n, n)), pick('', t('서비스 없이')));
     hint().querySelector('button').focus();
+    held = again;
     return true;
   }
 

@@ -142,6 +142,10 @@ fn confirmed_by_agent(card: &Card) -> bool {
 }
 
 pub(crate) fn view(sessions: &Sessions, number: u32) -> Result<Value, String> {
+    putin::sharing(|| view_once(sessions, number))
+}
+
+fn view_once(sessions: &Sessions, number: u32) -> Result<Value, String> {
     let _g = board_lock();
     let (board, _) = open(sessions)?;
     let card = board.get(number)?;
@@ -238,27 +242,23 @@ fn overlapping(
         return Vec::new();
     };
     let mine = format!("refs/heads/{}", p.branch);
-    let put: Vec<(&Card, Record)> = cards
+    let Ok(news) = putin::only_in(&p.repo, &p.base, &mine) else {
+        return Vec::new();
+    };
+    let mut put: Vec<(usize, &Card, Record)> = cards
         .iter()
         .filter(|c| c.number != card.number)
         .filter_map(|c| Some((c, record_of(sessions, c.node_id?)?)))
         .filter(|(_, r)| r.service == p.service && r.base == p.base)
-        .filter(|(_, r)| putin::contains(&p.repo, &r.base, &r.merge))
-        .filter(|(_, r)| !putin::contains(&p.repo, &mine, &r.merge))
+        .filter_map(|(c, r)| Some((news.iter().position(|n| *n == r.merge)?, c, r)))
         .collect();
+    put.sort_by_key(|(at, ..)| *at);
     let mut found: Vec<&Card> = Vec::new();
     for file in files {
         let last = put
             .iter()
-            .filter(|(_, r)| r.files.iter().any(|f| &f.path == file))
-            .reduce(|a, b| {
-                if putin::contains(&p.repo, &b.1.merge, &a.1.merge) {
-                    b
-                } else {
-                    a
-                }
-            });
-        if let Some((c, _)) = last
+            .find(|(_, _, r)| r.files.iter().any(|f| &f.path == file));
+        if let Some((_, c, _)) = last
             && !found.iter().any(|x| x.number == c.number)
         {
             found.push(c);

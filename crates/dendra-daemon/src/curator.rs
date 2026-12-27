@@ -5,7 +5,7 @@ pub(crate) mod linked;
 mod rules;
 mod said;
 mod shorter;
-mod when;
+pub(crate) mod when;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -291,7 +291,7 @@ fn changed_since(repo: &Path, base: &str) -> (bool, Vec<String>) {
         let f = line.trim();
         if f.is_empty()
             || mine
-            || f == dendra_core::personal::links::CHANGES_PATH
+            || dendra_core::personal::links::own_log(f)
             || f.starts_with("board/cards/")
             || f.starts_with(&format!("{ARCHIVE_DIR}/"))
         {
@@ -331,7 +331,7 @@ fn knowledge_files(repo: &Path) -> Vec<String> {
                 walk(&e.path(), &r, depth + 1, out);
             } else if ft.is_file()
                 && name.ends_with(".md")
-                && r != dendra_core::personal::links::CHANGES_PATH
+                && !dendra_core::personal::links::own_log(&r)
             {
                 out.push(r);
             }
@@ -4226,7 +4226,7 @@ fn locate_rule(repo: &Path, claim: &str) -> Option<(String, String)> {
         let low = fold(&f);
         let company = low.starts_with("company/")
             && low.ends_with(".md")
-            && low != dendra_core::personal::links::CHANGES_PATH;
+            && !dendra_core::personal::links::own_log(&low);
         let intro = role_intro(&f).is_some();
         if !company && !intro && service_of_rule(&f).is_none() && team::role_of(&f).is_none() {
             continue;

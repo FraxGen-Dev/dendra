@@ -58,6 +58,15 @@ pub struct Finished {
     pub told: Option<String>,
 }
 
+pub fn repeat_key(title: &str) -> Option<String> {
+    let k: String = title
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    (k.chars().count() >= 8).then_some(k)
+}
+
 const TOLD_MAX: usize = 150;
 const TOLD_REQUEST: usize = 600;
 

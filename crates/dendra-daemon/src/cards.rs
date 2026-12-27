@@ -812,6 +812,17 @@ pub(crate) fn finished_numbers(
             .map(|(_, f)| f.number)
             .collect();
         fresh.retain(|n| !(again && numbers.contains(n)));
+        let mut titles = std::collections::HashSet::new();
+        let repeats: Vec<u32> = open_to
+            .iter()
+            .filter(|(_, f)| f.result.is_some())
+            .filter(|(_, f)| {
+                dendra_core::personal::done::repeat_key(&f.title)
+                    .is_some_and(|k| !titles.insert((k, f.service.clone())))
+            })
+            .map(|(_, f)| f.number)
+            .collect();
+        fresh.retain(|n| !repeats.contains(n));
         news.extend(ranked.iter().filter(|n| fresh.contains(n)).take(NEWS_EACH));
         for n in &fresh {
             if news.len() >= NEWS_EACH * 2 {
@@ -1113,6 +1124,11 @@ pub(crate) fn no_role_of(sessions: &Sessions, card: &Card) -> Option<String> {
         dendra_core::personal::done::no_role_line(t)
             .filter(|s| !crate::curator::facts::unfit_result(s))
     })
+}
+
+pub(crate) fn no_role_said(sessions: &Sessions, number: u32) -> Option<String> {
+    let (board, _) = open(sessions).ok()?;
+    no_role_of(sessions, &board.get(number).ok()?)
 }
 
 fn no_role_key(repo: &Path, number: u32) -> String {

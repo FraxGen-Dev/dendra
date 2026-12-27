@@ -4304,6 +4304,9 @@ most) fitted to this company: `Responsible for`, `Good work` (criteria that can 
 never only feelings such as \"looks finished\", \"looks nice\" or \"clean\"), `Hand-offs` (whom it receives \
 from and hands to), `Checks before handing over`. Do not mention permissions, approval, sending or money. The person sees them \
 in the team screen and can edit or undo.\n\
+- Company and service rules already reach every role. Do not copy their numbers, weekdays, times or deadlines into these lines \
+(when the rule changes, the copy stays old). If a policy changed but the role's work did not, there is nothing to change. \
+Where a copied value already stands, take it out and point to it, as in \"within the reply deadline in the company rules\".\n\
 - `reason` is one line saying why the role is needed. In `basis` list what you judged from: `intro` (introduction and \
 products), `jobs` (recent jobs), `search` (looked-up job families).\n\
 - For each change, write in `opinion` one line on whether it widens permissions and why. It is attached to changes \
@@ -4451,6 +4454,9 @@ Dendra가 합니다. 사람에게 묻지 말고 이 응답에서 끝내십시오
 자리에서 맞다 틀리다를 가를 수 있는 기준. \"완성돼 보인다\", \"보기 좋다\", \"깔끔하다\"처럼 느낌만 적지 않고 무엇을 열어 \
 무엇이 되어야 하는지 적습니다), `받고 넘기기`(누구에게서 받아 누구에게 넘기는지), `넘기기 전 확인`. 권한, 승인, 보내기, \
 돈 이야기는 쓰지 않습니다. 사람이 \"우리 팀\"에서 보고 고치거나 되돌립니다.\n\
+- 회사 규칙과 서비스 규칙은 모든 역할에 이미 실립니다. 거기 있는 숫자, 요일, 시각, 기한은 소개에 옮겨 적지 않습니다(규칙이 \
+바뀌면 소개가 옛 값으로 남습니다). 방침이 바뀌어도 맡는 일이 그대로면 바꿀 것이 없습니다. 소개에 이미 옮겨 적힌 값은 빼고 \
+\"회사 규칙의 답글 기한 안에\"처럼 가리킵니다.\n\
 - `reason`은 그 역할이 왜 필요한지 한 줄입니다. `basis`에 무엇을 보고 정했는지 `intro`(소개와 제품), `jobs`(최근 맡긴 \
 일), `search`(찾아본 직군) 가운데 적습니다.\n\
 - 변경마다 `opinion`에 그 변경이 권한을 넓히는지와 그 까닭을 한 줄로 적습니다. 승인을 기다리는 변경에 붙어 승인자가 \

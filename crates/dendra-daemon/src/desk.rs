@@ -5,8 +5,10 @@ use std::time::{Duration, Instant};
 use dendra_core::board::State;
 use dendra_core::lang;
 use dendra_core::personal::team;
-use dendra_core::proto::team::{Desk, Job, Start};
+use dendra_core::proto::curator::FactRow;
+use dendra_core::proto::team::{Desk, Job, Start, Turned};
 
+use crate::curator::when::{self, Day};
 use crate::hr::again;
 use crate::session::Sessions;
 
@@ -56,7 +58,8 @@ pub(crate) fn view(sessions: &Sessions) -> Result<Desk, String> {
             }),
         }
     }
-    let proposals = proposals(sessions)?;
+    let curator = crate::curator::view(sessions)?;
+    let proposals = proposals(&curator);
     let mut jobs: Vec<Job> = again::jobs(sessions, &repo)
         .iter()
         .filter(|j| !j.closed || !j.changed.is_empty())
@@ -70,6 +73,11 @@ pub(crate) fn view(sessions: &Sessions) -> Result<Desk, String> {
     };
     Ok(Desk {
         suggest,
+        turned: turned(
+            sessions,
+            &repo,
+            curator.facts.as_deref().unwrap_or_default(),
+        )?,
         starts,
         jobs,
         stopped: crate::split::stopped(sessions, &repo),
@@ -104,10 +112,8 @@ fn suggest(sessions: &Sessions, repo: &Path) -> Result<Option<u32>, String> {
     Ok((done >= SUGGEST_AFTER).then_some(done as u32))
 }
 
-fn proposals(sessions: &Sessions) -> Result<Vec<(u32, Vec<String>)>, String> {
-    let view = crate::curator::view(sessions)?;
-    Ok(view
-        .items
+fn proposals(view: &dendra_core::proto::curator::View) -> Vec<(u32, Vec<String>)> {
+    view.items
         .iter()
         .filter(|i| matches!(i.state.as_str(), "waiting" | "confirm"))
         .map(|i| {
@@ -116,7 +122,39 @@ fn proposals(sessions: &Sessions) -> Result<Vec<(u32, Vec<String>)>, String> {
             walk(&v, &mut marks);
             (i.id, marks)
         })
-        .collect())
+        .collect()
+}
+
+fn keep_key(repo: &Path, line: &str) -> String {
+    format!("turned_keep:{}:{}", repo.display(), again::line_mark(line))
+}
+
+pub(crate) fn keep_line(sessions: &Sessions, repo: &Path, line: &str) -> Result<(), String> {
+    sessions.store().set_setting(&keep_key(repo, line), "1")
+}
+
+fn turned(sessions: &Sessions, repo: &Path, facts: &[FactRow]) -> Result<Vec<Turned>, String> {
+    let Some(today) = Day::parse(&sessions.store().today()?) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for f in facts {
+        let Some(t) = when::turned(&f.value, today) else {
+            continue;
+        };
+        let line = format!("{}: {}", f.name, f.value);
+        if sessions.store().setting(&keep_key(repo, &line))?.is_some() {
+            continue;
+        }
+        out.push(Turned {
+            line,
+            name: f.name.clone(),
+            now: t.now,
+            value: t.new,
+            when: t.when,
+        });
+    }
+    Ok(out)
 }
 
 fn walk(v: &serde_json::Value, marks: &mut Vec<String>) {

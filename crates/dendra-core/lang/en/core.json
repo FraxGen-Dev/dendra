@@ -893,6 +893,7 @@
  " [원본에 넣었다가 {at}에 뺌. 지금 원본에 없음]": " [put into the original, then taken out on {at}; not there now]",
  " [사람이 이 일에서 한 말: \"{told}\"]": " [What the person said in this job: \"{told}\"]",
  "사람의 말": "the person said",
+  "{place}, 마지막 답. 같은 일의 옛 답 {n}개: {cards}": "{place}, the latest answer; {n} older answers to the same job: {cards}",
  " [사람이 확인함: {seen}]": " [checked by a person: {seen}]",
   "초안 \"{name}\"": "Draft \"{name}\"",
   "우리의 목표": "Our goals",

@@ -90,6 +90,7 @@ Once you have a thousand lines, or ten thousand, you can't make the AI read them
 
 - **Different words still find it.** Ask "When can a customer get their money back?" and it can find "Refund period". The table it compares meanings with is inside the program, so searching calls no model and asks nothing online. It works in English and Korean for now.
 - **It speaks up first.** If a request goes against something the company decided, it says so. When money, text for customers or safety is involved, it is told to ask before making anything.
+- **News gets around.** Tell one conversation that a payment came in or that a deadline moved, and the others know it when you ask.
 - **Old values step aside.** When a value changes, the current line is used instead of the old one. If two lines disagree, Dendra asks which is right.
 - **You see what was used.** Press the note under an answer to see which company knowledge went into it, who wrote it and when.
 

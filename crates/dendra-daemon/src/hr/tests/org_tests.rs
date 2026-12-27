@@ -216,3 +216,35 @@ fn 저장소가_그대로면_다시_훑지_않고_바뀌면_바로_훑는다() {
     append(&e.repo, "company/rules/work.md", "- 새 방침");
     assert_eq!(crate::desk::view(&e.s).unwrap().starts.len(), 1);
 }
+
+#[test]
+fn 때가_된_수첩의_값을_몽글이_알린다() {
+    let e = team("때가 된 값");
+    commit(
+        &e.repo,
+        "company/facts.md",
+        "# 수첩\n\n- 마감일: 25일 (2020년 1월부터 20일)\n- 단가: 9만원 (2020년 3월부터 10만원)\n- 환불 기한: 7일 (2999년 1월부터 14일)\n",
+    );
+    let seen = || crate::desk::view(&e.s).unwrap().turned;
+    let t = seen();
+    assert_eq!(t.len(), 2, "{t:?}");
+    assert_eq!(t[0].line, "마감일: 25일 (2020년 1월부터 20일)");
+    assert_eq!((t[0].now.as_str(), t[0].value.as_str()), ("25일", "20일"));
+    assert_eq!(t[0].when, "2020년 1월");
+    assert!(matches!(
+        crate::team::handle(
+            &e.s,
+            &TeamOp::KeepLine {
+                line: t[0].line.clone()
+            }
+        ),
+        Response::Team { .. }
+    ));
+    assert_eq!(seen().len(), 1);
+    commit(
+        &e.repo,
+        "company/facts.md",
+        "# 수첩\n\n- 마감일: 25일 (2020년 1월부터 22일)\n",
+    );
+    assert_eq!(seen()[0].value, "22일");
+}

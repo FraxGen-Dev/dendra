@@ -3720,12 +3720,14 @@ fn 질문함_화면은_정한_길로만_쓰고_글은_textcontent로_넣는다()
     let js = include_str!("page/questions.js");
     assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML"));
     let posts: Vec<&str> = js.lines().filter(|l| l.contains("post(")).collect();
-    assert_eq!(posts.len(), 4, "{posts:?}");
+    assert_eq!(posts.len(), 6, "{posts:?}");
     for l in &posts {
         assert!(
             l.contains("post('/api/questions'")
                 || l.contains("post('/api/chain'")
-                || l.contains("post('/api/team/nosuggest'"),
+                || l.contains("post('/api/team/nosuggest'")
+                || l.contains("post('/api/facts/edit'")
+                || l.contains("post('/api/team/keepline'"),
             "{l}"
         );
         assert!(!l.contains("by:"), "{l}");
@@ -5749,6 +5751,32 @@ fn run_node(script: &str) -> Option<serde_json::Value> {
 }
 
 #[test]
+fn 화면_스크립트가_모두_읽힌다() {
+    let html = super::page("/").unwrap().1;
+    let files: Vec<(&str, &str)> = html
+        .split("<script src=\"")
+        .skip(1)
+        .filter_map(|x| x.split('"').next())
+        .map(|p| (p, super::page(p).unwrap_or_else(|| panic!("{p}")).1))
+        .collect();
+    assert!(
+        files.iter().any(|(p, _)| *p == "/work.js"),
+        "{}",
+        files.len()
+    );
+    let script = format!(
+        "const vm = require('vm'); const files = {};\n\
+         for (const [name, text] of files) new vm.Script(text, {{ filename: name }});\n\
+         new vm.Script(files.map(f => f[1]).join('\\n;\\n'), {{ filename: 'all' }});\n\
+         console.log(JSON.stringify({{ n: files.length }}));",
+        serde_json::to_string(&files).unwrap()
+    );
+    if let Some(v) = run_node(&script) {
+        assert_eq!(v["n"], files.len());
+    }
+}
+
+#[test]
 fn 카드_097_낱개_체크의_이름과_여러_줄_체크_되돌리기() {
     let js = include_str!("page/app.js");
     let cur = include_str!("page/curator.js");
@@ -6765,5 +6793,45 @@ console.log(JSON.stringify([
                 {"title": "초안 \"다\"의 옛 말 고치기: - 90초 기준"}
             ])
         );
+    }
+}
+
+#[test]
+fn 카드_208_짐작보다_먼저_눌러도_보낸다() {
+    let js = include_str!("page/followup.js").replace("\r\n", "\n");
+    let part = |from: &str| {
+        let at = js.find(from).unwrap();
+        &js[at..at + js[at..].find("\n  }\n").unwrap() + 5]
+    };
+    let at = js.find("  const wants = ").unwrap();
+    let wants = &js[at..at + js[at..].find('\n').unwrap()];
+    let (say, guess, pick) = (
+        part("  function say("),
+        part("  function guess("),
+        part("  function mustPick("),
+    );
+    let script = format!(
+        r#"const t = (s, a) => s; const CODE = /배포/;
+const mk = () => ({{ value: '', hidden: true, kids: [], replaceChildren(...k) {{ this.kids = k; }}, querySelector: () => ({{ focus() {{}} }}), addEventListener() {{}} }});
+const box = {{ 'nc-svc': mk(), 'nc-title': mk(), 'nc-svc-hint': mk() }};
+const $ = id => box[id]; const el = () => mk(); const hint = () => $('nc-svc-hint');
+let names = ['가', '나'], touched = false, filled = '', held = null, sent = 0;
+{say}
+{wants}
+{guess}
+{pick}
+const out = [];
+$('nc-title').value = '화요일 배포 차례';
+out.push(mustPick('화요일 배포 차례', () => {{ sent += 1; }}));
+guess(null);
+out.push([sent, hint().hidden]);
+guess('가');
+out.push([sent, $('nc-svc').value, hint().hidden]);
+guess('가');
+out.push(sent);
+console.log(JSON.stringify(out));"#
+    );
+    if let Some(v) = run_node(&script) {
+        assert_eq!(v, serde_json::json!([true, [0, false], [1, "가", true], 1]));
     }
 }

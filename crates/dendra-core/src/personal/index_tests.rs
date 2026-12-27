@@ -663,3 +663,57 @@ fn service_is_guessed_only_when_the_near_lines_agree() {
     assert_eq!(x.service_for("견적서 화면과 재고 이동 견적서"), None);
     assert_eq!(x.service_for(""), None);
 }
+
+#[test]
+fn a_repeated_job_gives_only_its_latest_answer() {
+    let long = "새로 온 회사의 자료를 읽고 우리 투자 기준에 맞는지 하나씩 보고 메모를 써줘";
+    let card = |n: u32, title: &str, service: &str, day: &str, result: &str| {
+        let log = if result.is_empty() {
+            "- 2026-12-09: 끝냄".to_string()
+        } else {
+            format!("- {day}: 결과 한 줄: {result}")
+        };
+        (
+            format!("board/cards/{n:03}-a.md"),
+            format!("# {n:03} {title}\n\n- 상태: 완료\n- 서비스: {service}\n\n## 기록\n\n{log}\n"),
+        )
+    };
+    let week = "이번 주에 먼저 챙길 것 세 가지";
+    let x = index::build(
+        Lang::Ko,
+        &[
+            card(1, week, "", "2026-12-01", "첫째는 배포 점검"),
+            card(2, week, "", "2026-12-08", "첫째는 리뷰 답글"),
+            card(3, week, "", "2026-12-08", "첫째는 견적 메일"),
+            card(4, week, "", "", ""),
+            card(5, week, "shop", "2026-12-02", "첫째는 가격표"),
+            card(6, "고쳐줘", "", "2026-12-01", "창 크기 고침"),
+            card(7, "고쳐줘", "", "2026-12-02", "단추 색 고침"),
+            card(8, &format!("{long} 가나"), "", "2026-12-01", "가나 메모"),
+            card(9, &format!("{long} 다라"), "", "2026-12-02", "다라 메모"),
+        ],
+        &[],
+    );
+    let now: Vec<u32> = (0..x.items.len())
+        .filter(|i| x.current(*i))
+        .filter_map(|i| x.items[i].card)
+        .collect();
+    assert_eq!(now, [3, 4, 5, 6, 7, 8, 9]);
+    let found = x
+        .find(Lang::Ko, &["이번 주에 먼저 챙길 것".to_string()])
+        .join("\n");
+    assert!(found.contains("견적 메일"), "{found}");
+    assert!(
+        found.contains("마지막 답. 같은 일의 옛 답 2개: 002, 001"),
+        "{found}"
+    );
+    assert!(
+        !found.contains("리뷰 답글") && !found.contains("배포 점검"),
+        "{found}"
+    );
+    let all = x.find(Lang::Ko, &[]).join("\n");
+    assert!(
+        all.contains("리뷰 답글") && all.contains("배포 점검"),
+        "{all}"
+    );
+}

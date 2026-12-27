@@ -1413,3 +1413,45 @@ fn 역할_소개에_말로_쓴_옛_기한을_알린다() {
         "{seen:?}"
     );
 }
+
+#[test]
+fn 때가_된_값을_바꾸면_이어진_줄에_두_값이_겹치지_않는다() {
+    let e = env("때가 된 이어진 줄");
+    commit_file(
+        &e,
+        FACTS,
+        "# 수첩\n\n- 마감일: 25일 (2027년 1월부터 20일)\n",
+        "뼈대",
+    );
+    commit_file(
+        &e,
+        WORK,
+        "---\nkind: rule\n---\n# 일하는 기준\n\n- 마감일은 25일이다\n- 마감일은 25일이고 늦지 않는다(2027년 1월부터 20일)\n",
+        "뼈대",
+    );
+    commit_file(
+        &e,
+        dendra_core::personal::suspect::CHECKED_PATH,
+        "# 가려 본 것\n\n- 2026-12-27 | both #b6612d06023cf547 #124a6ba15ac4f2b3 | 마감일은 25일이다\n",
+        "큐레이터: 가려 본 것",
+    );
+    answer(
+        &e,
+        r#"{"lines":[{"n":1,"verdict":"change","text":"마감일은 20일이다"},{"n":2,"verdict":"change","text":"마감일은 20일이고 늦지 않는다"}]}"#,
+    );
+    edit_fact(&e, "마감일: 25일 (2027년 1월부터 20일)", "20일");
+    let v = settled(&e);
+    assert!(links_of(&v).links.iter().all(|l| !l.old.contains("both #")));
+    let mut new: Vec<_> = links_of(&v)
+        .links
+        .iter()
+        .filter_map(|l| l.new.clone())
+        .collect();
+    new.sort();
+    assert_eq!(
+        new,
+        ["마감일은 20일이고 늦지 않는다", "마감일은 20일이다"],
+        "{:#?}",
+        links_of(&v).links
+    );
+}

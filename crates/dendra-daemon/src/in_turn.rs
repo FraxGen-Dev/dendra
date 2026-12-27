@@ -136,6 +136,9 @@ pub fn rule(req: &Request) -> Rule {
                 | dendra_core::proto::team::TeamOp::Auto { .. },
         } => Deny(t!("팀의 역할을 바꾸지")),
         Request::Team {
+            op: dendra_core::proto::team::TeamOp::KeepLine { .. },
+        } => Deny(t!("조직의 쪽지를 만들거나 끝내지")),
+        Request::Team {
             op: dendra_core::proto::team::TeamOp::Desk,
         } => Deny(t!("조직의 쪽지를 만들거나 끝내지")),
         Request::Team { .. } => Deny(t!("회사의 목표를 바꾸지")),
@@ -1423,6 +1426,9 @@ mod tests {
                 dry: true,
             },
             TeamOp::NoSuggest,
+            TeamOp::KeepLine {
+                line: "마감일: 25일".into(),
+            },
         ] {
             assert!(matches!(rule(&Request::Team { op }), Rule::Deny(_)));
         }

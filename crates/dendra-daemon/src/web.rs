@@ -2502,6 +2502,9 @@ pub fn write_request(path: &str, body: &[u8]) -> Option<Result<Request, String>>
         "/api/team/nosuggest" => parse::<EmptyBody>(body).map(|_| Request::Team {
             op: dendra_core::proto::team::TeamOp::NoSuggest,
         }),
+        "/api/team/keepline" => parse::<KeepLineBody>(body).map(|b| Request::Team {
+            op: dendra_core::proto::team::TeamOp::KeepLine { line: b.line },
+        }),
         "/api/team/apply" => parse::<TeamApplyBody>(body).map(|b| Request::Team {
             op: dendra_core::proto::team::TeamOp::Apply {
                 edits: b.edits,
@@ -3023,6 +3026,12 @@ struct TeamGoalBody {
     services: Vec<(String, String)>,
     #[serde(default)]
     confirm: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeepLineBody {
+    line: String,
 }
 
 #[derive(Deserialize)]

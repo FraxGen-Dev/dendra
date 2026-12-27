@@ -6,6 +6,9 @@ pub enum TeamOp {
     Show,
     Desk,
     NoSuggest,
+    KeepLine {
+        line: String,
+    },
     Taker {
         title: String,
     },
@@ -136,6 +139,17 @@ pub struct Desk {
     pub stopped: Vec<Stopped>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggest: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turned: Vec<Turned>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Turned {
+    pub line: String,
+    pub name: String,
+    pub now: String,
+    pub value: String,
+    pub when: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

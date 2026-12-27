@@ -20,6 +20,10 @@ pub(crate) fn handle(sessions: &Sessions, op: &TeamOp) -> Response {
             .knowledge_repo()
             .and_then(|r| r.map_or(Ok(()), |r| crate::desk::no_suggest(sessions, &r)))
             .map(|()| View::default()),
+        TeamOp::KeepLine { line } => sessions
+            .knowledge_repo()
+            .and_then(|r| r.map_or(Ok(()), |r| crate::desk::keep_line(sessions, &r, line)))
+            .map(|()| View::default()),
         TeamOp::Taker { title } => Ok(View {
             taker: crate::cards::pick_role(sessions, title).1,
             service: guess_service(sessions, title),

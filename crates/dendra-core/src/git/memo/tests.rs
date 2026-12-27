@@ -96,6 +96,44 @@ fn 성공한_답만_기억하고_head가_옮으면_새_답이다() {
 }
 
 #[test]
+fn 가지의_커밋과_두_커밋의_사이도_기억한다() {
+    let top = Scratch::new("답 사이");
+    let dir = top.join("회사 지식");
+    let one = repo(&dir, "가");
+    git(&dir, &["branch", "dendra/001"]);
+    let two = commit(&dir, "나");
+    let (main, card) = ("refs/heads/main", "refs/heads/dendra/001");
+    let before = |a: &str, b: &str| {
+        let (ok, _, n) = ask(&dir, &["merge-base", "--is-ancestor", a, b]);
+        (ok, n)
+    };
+    let count = |a: &str, b: &str| {
+        let (_, text, n) = ask(&dir, &["rev-list", "--count", a, "--not", b, "--"]);
+        (text, n)
+    };
+    assert_eq!(commit_of(&dir, card), (true, one.clone(), 1));
+    assert_eq!(commit_of(&dir, card), (true, one.clone(), 0));
+    assert_eq!(before(card, main), (true, 1));
+    assert_eq!(before(&one, &two), (true, 0));
+    assert_eq!(before(main, card), (false, 1));
+    assert_eq!(before(main, card), (false, 0));
+    assert_eq!(count(main, card), ("1".into(), 1));
+    assert_eq!(count(main, card), ("1".into(), 0));
+    let three = commit(&dir, "다");
+    assert_eq!(commit_of(&dir, main), (true, three, 1));
+    assert_eq!(count(main, card), ("2".into(), 1));
+    let gone = "0123456789012345678901234567890123456789";
+    for _ in 0..2 {
+        assert!(matches!(commit_of(&dir, "refs/heads/없음"), (false, _, 1)));
+        assert_eq!(before(gone, main), (false, 1));
+    }
+    git(&dir, &["symbolic-ref", "refs/heads/dendra/002", main]);
+    for _ in 0..2 {
+        assert_eq!(commit_of(&dir, "refs/heads/dendra/002").2, 1);
+    }
+}
+
+#[test]
 fn 다른_저장소와_다시_만든_저장소의_답은_섞이지_않는다() {
     let top = Scratch::new("답 섞임");
     let (a, b) = (top.join("가 저장소"), top.join("나 저장소"));
@@ -161,11 +199,11 @@ fn 큰_답은_두지_않고_넘치면_오래된_것부터_버린다() {
         args: vec![n.to_string()],
     };
     let mut k = Kept::default();
-    k.put(key(0), vec![0; ONE + 1]);
+    k.put(key(0), 0, vec![0; ONE + 1]);
     assert!(k.answers.is_empty());
     let n = ALL / ONE + 2;
     for i in 1..=n {
-        k.put(key(i), vec![0; ONE]);
+        k.put(key(i), 0, vec![0; ONE]);
     }
     assert!(k.bytes <= ALL);
     assert!(!k.answers.contains_key(&key(1)));
