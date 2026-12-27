@@ -552,3 +552,114 @@ fn drafts_and_files_at_the_top_are_never_knowledge() {
         "{text}"
     );
 }
+
+#[test]
+fn a_short_notebook_is_carried_whole() {
+    let decisions: String = (0..200)
+        .map(|i| {
+            format!(
+                "- 시험 {i}번 묶음은 돌려 보고 통과한 수를 적는다. 자세한 까닭은 회의에서 정했다\n"
+            )
+        })
+        .collect();
+    let decisions = format!("# 0001. 시험\n\n- 상태: 정함\n\n## 정한 것\n\n{decisions}");
+    let made = |book: &str| {
+        index::build(
+            Lang::Ko,
+            &files(&[
+                ("company/facts.md", book),
+                ("company/decisions/0001-test.md", &decisions),
+            ]),
+            &[],
+        )
+        .start(
+            Lang::Ko,
+            &Query::words("시험 한번 다 돌려보고 몇 개 통과인지 알려줘"),
+            &Scope::default(),
+        )
+    };
+    let short = "- 마감일: 25일\n- 파이썬 실행 파일: C:\\도구\\python.exe\n";
+    let start = made(short);
+    assert!(start.over);
+    assert!(start.book.text.contains(short), "{}", start.book.text);
+    assert!(!start.book.over);
+    let carried = start.more.chars().count() + start.book.text.chars().count();
+    assert!(carried < index::BUDGET + 500, "{carried}");
+    assert!(start.more.contains("시험"));
+
+    let long: String = (0..80)
+        .map(|i| format!("- 품목{i}: 천 원짜리 물건\n"))
+        .collect();
+    let start = made(&format!("{short}{long}"));
+    assert!(!start.book.text.contains("품목7:"), "{}", start.book.text);
+}
+
+#[test]
+fn a_job_dropped_with_a_reason_is_a_decision() {
+    let card = |n: &str, last: &str| {
+        format!(
+            "# {n} 되돌리기를 하루 3번으로 제한\n\n- 서비스 / 기능: shop\n- 상태: 취소\n\n## 기록\n- 2026-12-24: 만들었다.\n{last}\n- 2026-12-25: worktree를 지웠다.\n"
+        )
+    };
+    let why = card(
+        "018",
+        "- 2026-12-25: 상태 대기 → 취소. 사유: 되돌리기는 늘 무료다. 제한하지 않는다. 승인: 김대표.",
+    );
+    let bare = card("019", "- 2026-12-25: 상태 대기 → 취소.");
+    let en = "# 020 Limit undo\n\n- Status: canceled\n\n## Log\n- 2026-12-25: Status waiting → canceled. Reason: undo stays free. Approved by: Kim.\n";
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            ("board/cards/018-a.md", &why),
+            ("board/cards/019-b.md", &bare),
+            ("board/cards/020-c.md", en),
+        ]),
+        &[],
+    );
+    assert_eq!(x.items.len(), 2, "{:?}", x.items);
+    assert_eq!(x.items[0].kind, Kind::Decision);
+    assert_eq!(
+        x.items[0].text,
+        "되돌리기를 하루 3번으로 제한(카드 018): 하지 않기로 하고 취소함. 까닭: 되돌리기는 늘 무료다. 제한하지 않는다."
+    );
+    assert_eq!(x.items[0].date, "2026-12-25");
+    assert!(x.items[1].text.ends_with("undo stays free."));
+    let at = |service: &str| {
+        x.start(
+            Lang::Ko,
+            &Query::words("되돌리기 제한"),
+            &Scope {
+                service: Some(service.into()),
+                ..Default::default()
+            },
+        )
+        .more
+    };
+    assert!(at("shop").contains("늘 무료다"), "{}", at("shop"));
+}
+
+#[test]
+fn service_is_guessed_only_when_the_near_lines_agree() {
+    let card = |no: u32, service: &str, title: &str| {
+        (
+            format!("board/cards/{no:03}-x.md"),
+            format!(
+                "# {no:03} {title}\n\n- 상태: 완료\n- 서비스: {service}\n\n## 기록\n\n- 2026-12-01: 결과 한 줄: {title}\n"
+            ),
+        )
+    };
+    let files = [
+        card(1, "창고앱", "재고 이동 화면 만들기"),
+        card(2, "창고앱", "재고 이동 화면에 품번 보이기"),
+        card(3, "창고앱", "재고 이동 화면 배포"),
+        card(4, "영업자료", "견적서 양식 고치기"),
+        card(5, "영업자료", "견적서 금액 맞추기"),
+    ];
+    let x = index::build(Lang::Ko, &files, &[]);
+    assert_eq!(
+        x.service_for("재고 이동 화면 고쳐줘").as_deref(),
+        Some("창고앱")
+    );
+    assert_eq!(x.service_for("견적서 화면과 재고 이동 견적서"), None);
+    assert_eq!(x.service_for(""), None);
+}

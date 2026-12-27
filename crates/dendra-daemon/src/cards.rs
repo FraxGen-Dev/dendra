@@ -757,20 +757,129 @@ pub(crate) fn finished_numbers(
     sessions: &Sessions,
     node: i64,
     numbers: &[u32],
-) -> Vec<dendra_core::personal::done::Finished> {
-    finished_chosen(sessions, node, |mut open_to| {
-        open_to.retain(|(_, f)| numbers.contains(&f.number));
+    ranked: &[u32],
+    again: bool,
+    since: &Since,
+) -> GivenDone {
+    let mut all = Vec::new();
+    let mut news = std::collections::HashSet::new();
+    let mut left = 0;
+    let chosen = finished_chosen(sessions, node, |mut open_to| {
+        all = open_to.iter().map(|(_, f)| f.number).collect();
+        let mut fresh: Vec<u32> = open_to
+            .iter()
+            .filter(|(_, f)| match since {
+                Since::Start => false,
+                Since::Known(k) => !k.contains(&f.number),
+                Since::After(day, known) => {
+                    f.date.as_str() > day.as_str()
+                        || known.as_ref().is_some_and(|k| !k.contains(&f.number))
+                }
+            })
+            .map(|(_, f)| f.number)
+            .collect();
+        fresh.retain(|n| !(again && numbers.contains(n)));
+        news.extend(ranked.iter().filter(|n| fresh.contains(n)).take(NEWS_EACH));
+        for n in &fresh {
+            if news.len() >= NEWS_EACH * 2 {
+                break;
+            }
+            news.insert(*n);
+        }
+        left = fresh.len() - news.len();
+        open_to.retain(|(_, f)| numbers.contains(&f.number) || news.contains(&f.number));
         open_to
-    })
+    });
+    GivenDone {
+        given: chosen
+            .iter()
+            .filter(|f| numbers.contains(&f.number))
+            .cloned()
+            .collect(),
+        news: chosen
+            .into_iter()
+            .filter(|f| news.contains(&f.number))
+            .collect(),
+        left,
+        all,
+    }
+}
+
+const NEWS_EACH: usize = 3;
+
+pub(crate) enum Since {
+    Start,
+    Known(std::collections::HashSet<u32>),
+    After(String, Option<std::collections::HashSet<u32>>),
+}
+
+pub(crate) struct GivenDone {
+    pub given: Vec<dendra_core::personal::done::Finished>,
+    pub news: Vec<dendra_core::personal::done::Finished>,
+    pub left: usize,
+    pub all: Vec<u32>,
+}
+
+fn own_cards(sessions: &Sessions, board: &Board, node: i64) -> Vec<Card> {
+    let nodes = fork_lineage(sessions, node).unwrap_or_else(|_| vec![node]);
+    let mut own: Vec<Card> = board
+        .list()
+        .map(|(cards, _)| cards)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| {
+            nodes.iter().any(|n| {
+                c.node_id == Some(*n) || c.workers.iter().any(|w| worker_node(w) == Some(*n))
+            })
+        })
+        .collect();
+    own.sort_by_key(|c| c.state.is_none_or(|s| s.is_closed()));
+    own
+}
+
+pub(crate) fn titles_of(sessions: &Sessions, node: i64) -> Vec<String> {
+    open(sessions)
+        .map(|(board, _)| own_cards(sessions, &board, node))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| c.title)
+        .collect()
 }
 
 pub(crate) fn mine_of(sessions: &Sessions, node: i64) -> (Vec<u32>, Option<String>) {
-    let mine: Vec<u32> = roles_of(sessions, node).0.iter().map(|x| x.0).collect();
-    let service = open(sessions).ok().and_then(|(board, _)| {
-        mine.iter()
-            .find_map(|n| board.get(*n).ok().and_then(|c| c.service))
-    });
-    (mine, service)
+    let own = open(sessions)
+        .map(|(board, _)| own_cards(sessions, &board, node))
+        .unwrap_or_default();
+    (
+        own.iter().map(|c| c.number).collect(),
+        own.into_iter().find_map(|c| c.service),
+    )
+}
+
+pub(crate) fn services_of(sessions: &Sessions, node: i64) -> Vec<String> {
+    let mut out: Vec<String> = open(sessions)
+        .map(|(board, _)| own_cards(sessions, &board, node))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|c| c.service)
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+pub(crate) fn behind(sessions: &Sessions, node: i64) -> Option<(String, u64)> {
+    let nodes = fork_lineage(sessions, node).ok()?;
+    let (rec, repo) = {
+        let store = sessions.store();
+        let rec = nodes
+            .iter()
+            .find_map(|n| store.worktree(*n).ok().flatten())?;
+        let repo = store.service(&rec.service).ok().flatten()?.repo;
+        (rec, repo)
+    };
+    let n = worktree::missing_from(Path::new(&repo), &rec.branch, &rec.base)?;
+    (n > 0).then_some((repo, n))
 }
 
 type Done = (Card, dendra_core::personal::done::Finished);
@@ -783,10 +892,9 @@ fn finished_chosen(
     let Ok((board, _)) = open(sessions) else {
         return Vec::new();
     };
-    let mine: Vec<u32> = roles_of(sessions, node).0.iter().map(|x| x.0).collect();
-    let service = mine
-        .iter()
-        .find_map(|n| board.get(*n).ok().and_then(|c| c.service));
+    let own = own_cards(sessions, &board, node);
+    let mine: Vec<u32> = own.iter().map(|c| c.number).collect();
+    let service = own.into_iter().find_map(|c| c.service);
     let Ok(all) = finished_cards(&board) else {
         return Vec::new();
     };

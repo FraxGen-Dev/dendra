@@ -11,6 +11,7 @@ use crate::lang::Lang;
 use crate::t_in;
 
 pub const BUDGET: usize = 5600;
+const BOOK_ALL_MAX: usize = 800;
 pub const RULES_ALL_MAX: usize = 8000;
 const RULES_KEPT_MAX: usize = 12_000;
 const WORK_RULES: &str = "company/rules/work.md";
@@ -195,6 +196,20 @@ fn field<'a>(text: &'a str, names: [&str; 2]) -> Option<&'a str> {
         })
 }
 
+fn dropped_why(text: &str) -> Option<(String, String)> {
+    text.lines().rev().find_map(|l| {
+        let (day, said) = l.strip_prefix("- ")?.split_once(": ")?;
+        let (_, rest) = said
+            .split_once("→ 취소. 사유: ")
+            .or_else(|| said.split_once("→ canceled. Reason: "))?;
+        let (why, _) = rest
+            .rsplit_once(" 승인: ")
+            .or_else(|| rest.rsplit_once(" Approved by: "))?;
+        let why = why.trim();
+        (!why.is_empty()).then(|| (day.to_string(), why.to_string()))
+    })
+}
+
 fn short(s: &str, n: usize) -> String {
     if s.chars().count() > n {
         format!("{}…", s.chars().take(n).collect::<String>())
@@ -283,11 +298,13 @@ pub fn build(l: Lang, files: &[(String, String)], rules: &[Rule]) -> Index {
                 }
             }
             ["board", "cards", file] => {
-                let done_state = field(text, ["상태", "Status"])
+                let state = field(text, ["상태", "Status"])
                     .and_then(|v| v.split_whitespace().next())
-                    .and_then(crate::board::State::parse)
-                    == Some(crate::board::State::Done);
-                if !done_state {
+                    .and_then(crate::board::State::parse);
+                let dropped = (state == Some(crate::board::State::Cancelled))
+                    .then(|| dropped_why(text))
+                    .flatten();
+                if state != Some(crate::board::State::Done) && dropped.is_none() {
                     continue;
                 }
                 let Some(number) = file
@@ -301,6 +318,26 @@ pub fn build(l: Lang, files: &[(String, String)], rules: &[Rule]) -> Index {
                 let title = title
                     .trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ')
                     .to_string();
+                let service = field(text, ["서비스 / 기능", "Service / feature"])
+                    .or_else(|| field(text, ["서비스", "Service"]))
+                    .and_then(|v| v.split('/').next())
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(String::from);
+                if let Some((day, why)) = dropped {
+                    let line = t_in!(
+                        l,
+                        "{title}(카드 {number}): 하지 않기로 하고 취소함. 까닭: {why}",
+                        title = short(&title, 50),
+                        number = format!("{number:03}"),
+                        why = why
+                    );
+                    let mut x = item(Kind::Decision, path, &title, safe(&line, ITEM_CHARS));
+                    x.date = day;
+                    x.service = service;
+                    items.push(x);
+                    continue;
+                }
                 let log: Vec<String> = text
                     .lines()
                     .filter(|l| l.starts_with("- 20"))
@@ -314,12 +351,7 @@ pub fn build(l: Lang, files: &[(String, String)], rules: &[Rule]) -> Index {
                 let mut x = item(Kind::Done, path, &title, safe(&line, ITEM_CHARS));
                 x.card = Some(number);
                 x.date = logged.map(|d| d.0).unwrap_or_default();
-                x.service = field(text, ["서비스 / 기능", "Service / feature"])
-                    .or_else(|| field(text, ["서비스", "Service"]))
-                    .and_then(|v| v.split('/').next())
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .map(String::from);
+                x.service = service;
                 items.push(x);
             }
             ["skills", dir, _] => {
@@ -560,6 +592,8 @@ fn references(items: &[Item]) -> Vec<Vec<usize>> {
 }
 
 type Kept = Vec<(PathBuf, u64, Arc<Index>)>;
+const NEAR: usize = 8;
+const SURE: f32 = 0.7;
 const KEEP: usize = 3;
 
 pub fn of(repo: &Path) -> Result<Arc<Index>, String> {
@@ -643,6 +677,21 @@ impl Index {
         (0..self.items.len())
             .filter(|i| self.open(*i, scope) && self.now(*i) == Some(*i))
             .collect()
+    }
+
+    pub fn service_for(&self, text: &str) -> Option<String> {
+        let mut q = Query::default();
+        q.add_message(text);
+        let mut sums = std::collections::BTreeMap::<&str, f32>::new();
+        self.rank(&[q], &Scope::default())
+            .into_iter()
+            .filter_map(|i| self.items[i].service.as_deref())
+            .take(NEAR)
+            .enumerate()
+            .for_each(|(n, s)| *sums.entry(s).or_default() += 1.0 / (2.0 + n as f32));
+        let all: f32 = sums.values().sum();
+        let (name, most) = sums.into_iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
+        (most / all >= SURE).then(|| name.to_string())
     }
 
     pub fn rank(&self, phrases: &[Query], scope: &Scope) -> Vec<usize> {
@@ -835,6 +884,29 @@ impl Index {
             .sum()
     }
 
+    fn with_book(&self, mut picked: Vec<usize>, scope: &Scope, budget: usize) -> Vec<usize> {
+        let fact = |i: &usize| self.items[*i].kind == Kind::Fact;
+        let size = |v: &[usize]| v.iter().map(|i| self.items[*i].size()).sum::<usize>();
+        let book: Vec<usize> = (0..self.items.len())
+            .filter(|i| fact(i) && self.open(*i, scope) && self.now(*i) == Some(*i))
+            .collect();
+        if size(&book) > BOOK_ALL_MAX {
+            return picked;
+        }
+        picked.extend(
+            book.into_iter()
+                .filter(|i| !picked.contains(i))
+                .collect::<Vec<_>>(),
+        );
+        while size(&picked) > budget {
+            let Some(at) = picked.iter().rposition(|i| !fact(i)) else {
+                break;
+            };
+            picked.remove(at);
+        }
+        picked
+    }
+
     pub fn start(&self, l: Lang, job: &Query, scope: &Scope) -> Start {
         let all = self.size_of(scope);
         let budget = if all <= BUDGET {
@@ -842,7 +914,7 @@ impl Index {
         } else {
             BUDGET - TOC_MAX
         };
-        let picked = self.pick(job, scope, budget);
+        let picked = self.with_book(self.pick(job, scope, budget), scope, budget);
         let shown: HashSet<usize> = picked.iter().copied().collect();
         let section = |kind: Kind| {
             let ids: Vec<usize> = (0..self.items.len())

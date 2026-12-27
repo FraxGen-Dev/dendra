@@ -51,7 +51,7 @@ pub(crate) fn only_looks(
     let Some(work) = scope.work.clone() else {
         return false;
     };
-    let at = |p: &String| crate::allow::real_text(p, cwd);
+    let at = |p: &String| crate::allow::real_text(sessions, p, cwd);
     !(sees.git && other_repo(&work))
         && sees.files.iter().all(|f| scope.open(&at(f), &work).is_ok())
         && sees

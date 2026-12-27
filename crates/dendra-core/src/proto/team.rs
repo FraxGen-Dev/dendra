@@ -99,6 +99,8 @@ pub struct View {
     pub service_lines: Vec<(String, Vec<String>)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taker: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
     #[serde(default)]
     pub changes: Vec<String>,
     #[serde(default)]

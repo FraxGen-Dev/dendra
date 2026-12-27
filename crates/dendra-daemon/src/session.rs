@@ -919,6 +919,11 @@ impl Sessions {
             for c in works_conditions.iter().flat_map(|(_, c)| c) {
                 asked.job.add(&c.text, 1.0);
             }
+            if works.is_empty() && reviews.is_empty() {
+                for t in crate::cards::titles_of(self, node_id) {
+                    asked.job.add(&t, 1.0);
+                }
+            }
             if let Some(m) = said {
                 asked.job.add_message(m);
                 asked.message.add_message(m);
@@ -1229,6 +1234,16 @@ impl Sessions {
             &self.role_law(node_id, Some(repo)),
             service.as_deref(),
         );
+        let places = if service.is_none() && !mine.is_empty() {
+            let all = self.store().services().unwrap_or_default();
+            let all: Vec<_> = all.into_iter().map(|s| (s.name, s.repo)).collect();
+            dendra_core::personal::compose::places_note(l, &all)
+        } else {
+            String::new()
+        };
+        let old = crate::cards::behind(self, node_id).map_or_else(String::new, |(at, n)| {
+            dendra_core::personal::compose::original_note(l, &at, n)
+        });
         let pool = index::Scope {
             service,
             rules: Some(rules.clone()),
@@ -1242,11 +1257,11 @@ impl Sessions {
         let start = kb.start(l, &asked.job, &pool);
         let (book_note, tried_note) = (start.book, start.tried);
         let (book, tried) = (&book_note.text, &tried_note.text);
-        let given = crate::cards::finished_numbers(self, node_id, &start.done);
-        if let Ok(mut m) = self.done_given.lock() {
-            m.insert(node_id, given.iter().map(|f| f.number).collect());
-        }
-        let finished = dendra_core::personal::done::note(l, &given);
+        let (seen, since) = if agent == "claude" {
+            self.notebook_seen(node_id)
+        } else {
+            (None, crate::cards::Since::Start)
+        };
         let join = |parts: &[&str]| -> String {
             let mut out = String::new();
             for p in parts.iter().filter(|p| !p.is_empty()) {
@@ -1267,19 +1282,7 @@ impl Sessions {
             work.as_deref(),
             &join(&[book, tried]),
         );
-        let block = join(&[
-            &names,
-            &whose,
-            book,
-            tried,
-            &finished,
-            &start.more,
-            &start.toc,
-        ]);
-        if agent != "claude" {
-            return (block, None);
-        }
-        let mut whole = join(&[&names, &whose, &kb.other_lines(&pool)]);
+        let mut whole = join(&[&names, &whose, &places, &kb.other_lines(&pool)]);
         for f in facts::parse(&facts_text)
             .iter()
             .chain(&facts::parse(&tried_text))
@@ -1288,24 +1291,42 @@ impl Sessions {
             whole.push_str(&f.line());
         }
         let now = facts::version(&whole);
-        let store = self.store();
-        let session = store
-            .get_node(node_id)
-            .ok()
-            .flatten()
-            .and_then(|n| n.native_session_id);
-        let seen = store
-            .setting(&notebook_key(node_id))
-            .ok()
-            .flatten()
-            .and_then(|v| {
-                let mut p = v.rsplitn(3, ':');
-                let quiet: u32 = p.next()?.parse().ok()?;
-                let mut h = p.next()?.split(',').map(String::from);
-                let ver = h.next()?;
-                (session.as_deref() == p.next()).then_some((ver, h.collect::<Vec<_>>(), quiet))
-            });
-        drop(store);
+        let again =
+            !matches!(&seen, Some((h, _, quiet)) if *h == now && quiet + 1 < NOTEBOOK_AGAIN);
+        let ranked: Vec<u32> = match since {
+            crate::cards::Since::Start => Vec::new(),
+            _ => kb
+                .rank(std::slice::from_ref(&asked.job), &pool)
+                .into_iter()
+                .filter_map(|i| kb.items[i].card)
+                .collect(),
+        };
+        let crate::cards::GivenDone {
+            given,
+            news,
+            left,
+            all: finished_all,
+        } = crate::cards::finished_numbers(self, node_id, &start.done, &ranked, again, &since);
+        if let Ok(mut m) = self.done_given.lock() {
+            m.insert(
+                node_id,
+                given.iter().chain(&news).map(|f| f.number).collect(),
+            );
+        }
+        let finished = dendra_core::personal::done::note(l, &given);
+        let block = join(&[
+            &names,
+            &whose,
+            &places,
+            book,
+            tried,
+            &finished,
+            &start.more,
+            &start.toc,
+        ]);
+        if agent != "claude" {
+            return (join(&[&block, &old]), None);
+        }
         let sent: Vec<String> = book_note
             .shown
             .iter()
@@ -1316,6 +1337,9 @@ impl Sessions {
         let over = start.over;
         let value = |marks: &[String], quiet: u32| {
             let mut v = now.clone();
+            for n in [0].iter().chain(&finished_all) {
+                v.push_str(&format!(",#{n}"));
+            }
             if over {
                 let from = marks.len().saturating_sub(2000);
                 for m in &marks[from..] {
@@ -1325,6 +1349,7 @@ impl Sessions {
             }
             Some(format!("{v}:{quiet}"))
         };
+        let tell = dendra_core::personal::done::news(l, &news, left);
         match seen {
             Some((h, mut marks, quiet))
                 if h == now && (block.is_empty() || quiet + 1 < NOTEBOOK_AGAIN) =>
@@ -1335,13 +1360,57 @@ impl Sessions {
                     Default::default()
                 };
                 marks.extend(more.shown);
-                (more.text, value(&marks, quiet + 1))
+                (join(&[&tell, &more.text, &old]), value(&marks, quiet + 1))
             }
-            Some((h, ..)) if block.is_empty() && h != now => (facts::emptied(l), value(&[], 0)),
-            Some((h, ..)) if facts::parse(&facts_text).is_empty() && h != now => {
-                (format!("{}{block}", facts::emptied(l)), value(&sent, 0))
+            Some((h, ..)) if block.is_empty() && h != now => {
+                (join(&[&facts::emptied(l), &old]), value(&[], 0))
             }
-            _ => (block, value(&sent, 0)),
+            Some((h, ..)) if facts::parse(&facts_text).is_empty() && h != now => (
+                join(&[&format!("{}{block}", facts::emptied(l)), &old]),
+                value(&sent, 0),
+            ),
+            _ => (join(&[&block, &tell, &old]), value(&sent, 0)),
+        }
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn notebook_seen(
+        &self,
+        node_id: i64,
+    ) -> (Option<(String, Vec<String>, u32)>, crate::cards::Since) {
+        use crate::cards::Since;
+        let folded = !self.folded_sessions(node_id).is_empty();
+        let store = self.store();
+        let session = store
+            .get_node(node_id)
+            .ok()
+            .flatten()
+            .and_then(|n| n.native_session_id);
+        let old = store
+            .setting(&notebook_key(node_id))
+            .ok()
+            .flatten()
+            .and_then(|v| {
+                let mut p = v.rsplitn(3, ':');
+                let quiet: u32 = p.next()?.parse().ok()?;
+                let mut h = p.next()?.split(',').map(String::from);
+                let ver = h.next()?;
+                let same = session.as_deref() == p.next();
+                let (cards, marks): (Vec<_>, Vec<_>) = h.partition(|m| m.starts_with('#'));
+                let known: Option<std::collections::HashSet<u32>> = (!cards.is_empty())
+                    .then(|| cards.iter().filter_map(|c| c[1..].parse().ok()).collect());
+                Some((same, (ver, marks, quiet), known))
+            });
+        let after = |known| {
+            let day = store.first_turn_day(node_id).ok().flatten();
+            day.map_or(Since::Start, |d| Since::After(d, known))
+        };
+        match old {
+            Some((true, seen, Some(known))) => (Some(seen), Since::Known(known)),
+            Some((true, seen, None)) => (Some(seen), after(None)),
+            Some((false, _, known)) if folded => (None, after(known)),
+            None if folded => (None, after(None)),
+            _ => (None, Since::Start),
         }
     }
 
@@ -2586,7 +2655,7 @@ impl Sessions {
                 options,
                 profile: &profile,
                 auth: &auth,
-                ask_permission: asks,
+                ask_permission: asks || !(unattended || empty || options.no_prompts),
             })
             .map_err(|e| with_notices(e, &notices))?;
         if starts_cards {
@@ -2975,15 +3044,8 @@ impl Sessions {
                 "Dendra",
             );
         };
-        if !asks {
-            refuse(
-                t_in!(rl, "답할 사람이 없어 거절했습니다."),
-                "답할 사람이 없음",
-            );
-            return;
-        }
         let top = crate::allow::top_write(self, &p.tool, &p.input, cwd, rl);
-        let at_top = top != crate::allow::Auto::Ask;
+        let at_top = asks && top != crate::allow::Auto::Ask;
         let auto = if at_top {
             top
         } else {
@@ -3030,6 +3092,13 @@ impl Sessions {
                     "회사 파일 읽기"
                 },
                 "Dendra",
+            );
+            return;
+        }
+        if !asks {
+            refuse(
+                t_in!(rl, "답할 사람이 없어 거절했습니다."),
+                "답할 사람이 없음",
             );
             return;
         }
@@ -4845,7 +4914,7 @@ mod tests {
             .send_with(id, "메모를 써 줘", &TurnOptions::default(), &on)
             .unwrap();
         assert_eq!(r.outcome, "completed");
-        assert_eq!(*state.asked_open.lock().unwrap(), Some(false));
+        assert_eq!(*state.asked_open.lock().unwrap(), Some(true));
         assert!(rx.try_iter().all(|p| !matches!(p, Progress::Permission(_))));
         let answers = state.answers.lock().unwrap().clone();
         assert!(

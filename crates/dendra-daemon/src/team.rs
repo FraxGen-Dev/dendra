@@ -22,6 +22,7 @@ pub(crate) fn handle(sessions: &Sessions, op: &TeamOp) -> Response {
             .map(|()| View::default()),
         TeamOp::Taker { title } => Ok(View {
             taker: crate::cards::pick_role(sessions, title).1,
+            service: guess_service(sessions, title),
             ..View::default()
         }),
         TeamOp::Persona { role, values } => {
@@ -48,6 +49,14 @@ pub(crate) fn handle(sessions: &Sessions, op: &TeamOp) -> Response {
         },
         Err(message) => Response::Error { message },
     }
+}
+
+fn guess_service(sessions: &Sessions, title: &str) -> Option<String> {
+    let repo = sessions.knowledge_repo().ok()??;
+    let name = dendra_core::personal::index::of(&repo)
+        .ok()?
+        .service_for(title)?;
+    repo.join("services").join(&name).is_dir().then_some(name)
 }
 
 fn set_auto(
@@ -235,6 +244,7 @@ fn read(repo: &Path, services: &[String]) -> Result<View, String> {
         company: company_lines,
         members,
         taker: None,
+        service: None,
         service_lines: services
             .iter()
             .filter_map(|s| {

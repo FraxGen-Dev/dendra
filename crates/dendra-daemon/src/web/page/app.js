@@ -36,8 +36,7 @@ let reviewOf = new Map();
 let currentCard = null;
 let cardData = null;
 let chatNode = null;
-let sendingNode = null;
-let inflight = null;
+const sending = new Map();
 const unseen = new Set();
 let delegations = [];
 let closedWindow = false;
@@ -532,12 +531,12 @@ function openActivity(nodeId) {
 function runningRow(id) {
   const n = nodeById.get(id);
   const name = n ? nodeName(n) : t('대화 {n}', { n: id });
-  const sent = inflight && inflight.node === id ? inflight.text : null;
+  const sent = sending.has(id) ? sending.get(id).text : null;
   const said = isHrPlan(id) ? t('두리에게 인력계획을 부탁했습니다') : isCurator(id) ? t('폴폴의 정리') : isLeadReview(id) ? name : sent || name;
   const b = el('button', { type: 'button', title: said + '\n' + name + ' · ' + t('작업 중') },
     dot(badge(t('작업 중'), 'st-work')),
     el('span', { class: 'what' }, said),
-    el('span', { class: 'where' }, el('span', { class: 'at' }, t('작업 중')), el('span', { class: 'rest' }, said === name ? '' : name)));
+    el('span', { class: 'where' }, el('span', { class: 'at' }, sending.has(id) && sending.get(id).wait ? t('앞의 일이 끝나면 시작합니다.') : t('작업 중')), el('span', { class: 'rest' }, said === name ? '' : name)));
   b.addEventListener('click', () => openActivity(id));
   return el('li', { class: 'live' }, b);
 }
@@ -750,14 +749,15 @@ function renderEmpty() {
   }
   box.hidden = false;
   const mark = el('span', { class: 'mark' }, icon(cardData ? 'i-chat' : 'i-board'));
-  if (cardData && startingCard === cardData.number) {
+  if (cardData && starting.has(cardData.number)) {
     box.replaceChildren(mark, el('p', { class: 'muted starting', role: 'status' }, el('span', { class: 'setup-spin', 'aria-hidden': 'true' }), t('시작하는 중')));
   } else if (cardData && !CLOSED.has(cardData.state)) {
     const c = cardData;
     const work = el('button', { type: 'button', class: 'primary' }, t('이 카드로 일하기'));
     work.addEventListener('click', async () => {
       work.disabled = true;
-      if (await openCardChat(c.number)) {
+      const made = await openCardChat(c.number);
+      if (made != null && chatNode === made) {
         const input = $('chat-input');
         if (c.todo && !input.value.trim()) input.value = c.todo.startsWith(c.title.replace(/…$/, '')) ? c.todo : c.title + '\n' + c.todo;
         input.focus();
@@ -843,15 +843,13 @@ function fillLink() {
   return b;
 }
 
-let startingCard = null;
+const starting = new Set();
 function doneStarting(number) {
-  if (startingCard !== number) return;
-  startingCard = null;
-  renderEmpty();
+  if (starting.delete(number)) renderEmpty();
 }
 
 async function openCardChat(number) {
-  startingCard = number;
+  starting.add(number);
   renderEmpty();
   waitCardNode();
   try {
@@ -859,27 +857,34 @@ async function openCardChat(number) {
     await loadTree();
     await loadCards();
     cardNodeWait = null;
-    if (currentCard !== number) { toastChange(v); return false; }
+    if (currentCard !== number) { toastChange(v); return v.node.id; }
     await showCard(number);
     toastChange(v);
     openChat(v.node.id);
-    return true;
+    return v.node.id;
   } catch (e) {
     cardNodeWait = null;
     renderTree();
     if (!(e instanceof Reopen)) toast(t('대화를 열지 못했습니다: {why}', { why: e.message }), true);
-    return false;
+    return null;
+  } finally {
+    doneStarting(number);
+  }
+}
+
+async function begin(number, text, picked) {
+  try {
+    if (picked || !(await Split.takes(number, text))) await startCard(number, text);
+  } catch (e) {
+    if (!(e instanceof Reopen)) toast(t('보내지 못했습니다: {why}', { why: e.message }), true);
   } finally {
     doneStarting(number);
   }
 }
 
 async function startCard(number, text) {
-  if (!(await openCardChat(number))) return;
-  if (chatNode == null || sendingNode != null) return;
-  const input = $('chat-input');
-  input.value = text;
-  send();
+  const node = await openCardChat(number);
+  if (node != null) sendTo(node, text);
 }
 
 
@@ -995,11 +1000,13 @@ function newCardForm() {
     clearTimeout(takerWait);
     takerWait = setTimeout(async () => {
       const title = cardTitleOf(titleBox.value.trim());
-      let said = null;
-      if (title && !$('nc-role').value) {
-        try { said = (await post('/api/team/taker', { title })).view.taker || null; } catch (e) { said = null; }
+      let said = null, service = null;
+      if (title && (!$('nc-role').value || Svc.wants())) {
+        try { ({ taker: said = null, service = null } = (await post('/api/team/taker', { title })).view); } catch (e) {  }
       }
       if (cardTitleOf(titleBox.value.trim()) !== title) return;
+      if ($('nc-role').value) said = null;
+      Svc.guess(service);
       $('nc-taker').textContent = said || '';
       $('nc-taker').hidden = !said;
     }, 400);
@@ -1046,7 +1053,7 @@ function newCardForm() {
       const from = newFrom;
       newFrom = null;
       if (from && c && $('nc-svc').value === from.service) window.Curator.carded(from, c.number);
-      if (go && c) startingCard = c.number;
+      if (go && c) starting.add(c.number);
       await loadCards();
       const stayed = !form.hidden;
       const shown = c && stayed ? showCard(c.number) : null;
@@ -1055,20 +1062,16 @@ function newCardForm() {
         $('nc-title').value = '';
         $('nc-cond').value = '';
         $('nc-role').value = '';
+        $('nc-svc').value = '';
         setAsk('');
         growArea($('nc-title'));
       }
       await shown;
       toastChange(v, true);
-      if (c && !stayed) {
-        if (go) toast(t('카드는 만들었고 아직 시키지 않았습니다. 목록에서 카드를 열어 시작하십시오.'), 'note');
-      } else if (!(go && c && !picked && await Split.takes(c.number, text))) {
-        if (go && c) await startCard(c.number, text);
-      }
+      if (go && c) begin(c.number, text, picked);
     } catch (e) {
       setMsg(msg, t('만들지 못했습니다: {why}', { why: e.message }), true);
     } finally {
-      doneStarting(startingCard);
       for (const b of btns) b.disabled = false;
     }
   });
@@ -1927,7 +1930,7 @@ function renderChatRules() {
   const log = $('log');
   const old = log.querySelector(':scope > li.chatrules');
   const node = chatNode;
-  const list = node != null && !running.has(node) && sendingNode == null && window.Curator
+  const list = node != null && !running.has(node) && !sending.has(node) && window.Curator
     ? window.Curator.pendingRules(node) : [];
   if (!list.length) { if (old) old.remove(); return; }
   const key = node + ':' + list.map(i => window.Curator.ruleKey(i)).join(',');
@@ -1944,7 +1947,7 @@ window.chatRules = renderChatRules;
 let answer = null;
 
 function finishKind(c, node) {
-  if (!c || node == null || !cardOwns(c, node) || running.has(node) || sendingNode != null) return null;
+  if (!c || node == null || !cardOwns(c, node) || running.has(node) || sending.has(node)) return null;
   const has = answer != null && answer.node === node && answer.li.isConnected && answer.ledger != null;
   if (reviewOf.has(node)) return c.state === '검토' ? 'done' : null;
   if (CLOSED.has(c.state)) return c.state === '완료' && has ? 'closed' : null;
@@ -2073,7 +2076,7 @@ function moreButton(short) {
 function renderShort(c, node, kind) {
   const log = $('log');
   const old = log.querySelector(':scope > li.short');
-  const on = answer != null && answer.node === node && answer.li.isConnected && !running.has(node) && sendingNode == null
+  const on = answer != null && answer.node === node && answer.li.isConnected && !running.has(node) && !sending.has(node)
     && !['finish', 'closed', 'stale', 'wait'].includes(kind) && !(c && cardOwns(c, node) && CLOSED.has(c.state));
   const short = on ? shortAnswer(answer) : null;
   const key = short ? node + ':' + answer.ledger + ':' + short.label : '';
@@ -2496,7 +2499,7 @@ function finishBox(li, c, node, kind, msg) {
 }
 
 function sendAsPerson(text) {
-  if (chatNode == null || sendingNode != null || running.has(chatNode)) return;
+  if (chatNode == null || sending.has(chatNode) || running.has(chatNode)) return;
   const input = $('chat-input');
   const draft = input.value;
   input.value = text;
@@ -2549,7 +2552,7 @@ async function takeConditions(c, proposed, buttons, msg) {
     await loadCards();
     await redrawCard(c.number);
     toastChange(v);
-    if (node != null && chatNode === node && sendingNode == null && !running.has(node)) {
+    if (node != null && chatNode === node && !sending.has(node) && !running.has(node)) {
       const input = $('chat-input');
       const draft = input.value;
       input.value = TAKE_TEXT;
@@ -2587,7 +2590,7 @@ function undoneItem(v) {
 
 function syncUndone() {
   const c = cardByNode.get(chatNode) || reviewOf.get(chatNode);
-  const off = running.has(chatNode) || sendingNode != null || !!(c && CLOSED.has(c.state));
+  const off = running.has(chatNode) || sending.has(chatNode) || !!(c && CLOSED.has(c.state));
   for (const x of $('log').querySelectorAll(':scope > li.undone')) x.hidden = off;
 }
 
@@ -3505,7 +3508,8 @@ function agentItem(node, text, at) {
 }
 
 function addLog(node, item) {
-  if (inflight && inflight.node === node && !inflight.items.includes(item)) inflight.items.push(item);
+  const mine = sending.get(node);
+  if (mine && !mine.items.includes(item)) mine.items.push(item);
   if (chatNode !== node) return;
   const log = $('log');
   for (const n of log.querySelectorAll(':scope > li.empty')) n.remove();
@@ -3543,10 +3547,10 @@ const finishing = new Set();
 function renderChatState() {
   renderHead();
   if (chatNode == null) return;
-  const busy = running.has(chatNode) || sendingNode === chatNode;
-  $('send').disabled = busy || sendingNode != null;
+  const busy = running.has(chatNode) || sending.has(chatNode);
+  $('send').disabled = busy;
   $('stop').hidden = !busy || finishing.has(chatNode);
-  $('busy-note').hidden = !busy;
+  $('busy-note').hidden = !busy || !!(sending.get(chatNode) || {}).wait;
   renderFinish();
 }
 
@@ -3618,7 +3622,7 @@ async function loadHistory(node) {
     }
     const undone = texts && texts.left;
     if (undone && lastEntry && undone.ledger === lastEntry.id && !(lastEntry.is_error && stopWhy(lastEntry.outcome, lastEntry.result_text))) items.push(undoneItem(undone));
-    const flying = inflight && inflight.node === node ? inflight : null;
+    const flying = sending.get(node) || null;
     if (flying) items.push(...flying.items.filter(x => x !== flying.live), flying.live);
     else if (running.has(node)) items.push(logItem('note live', t('일하는 중입니다. 창을 닫았다가 다시 열어도 일은 끝까지 하고, 끝나면 답이 여기 보입니다.')));
     if (!items.length) items.push(logItem('note empty', reviewOf.has(node)
@@ -3656,22 +3660,59 @@ function endText(report, node) {
   return bits.join(' · ');
 }
 
+const SEND_MAX = 3;
+const Slots = (() => {
+  const line = new Map();
+  const names = Array.from({ length: SEND_MAX }, (_, i) => 'dendra-send-' + i);
+  const hold = (name, opts) => new Promise((got, no) => {
+    navigator.locks.request(name, opts, lock => (lock ? new Promise(free => got(free)) : got(null))).catch(no);
+  });
+  return {
+    async take(key, wait) {
+      if (!navigator.locks) return () => {};
+      if (!line.size) for (const n of names) {
+        const free = await hold(n, { ifAvailable: true });
+        if (free) return free;
+      }
+      wait();
+      const stop = new AbortController();
+      line.set(key, stop);
+      let mine = null;
+      await Promise.all(names.map(n => hold(n, { signal: stop.signal }).then(free => {
+        if (mine) free(); else { mine = free; stop.abort(); }
+      }, () => {})));
+      line.delete(key);
+      return mine;
+    },
+    drop(key) {
+      const stop = line.get(key);
+      if (stop) stop.abort();
+      return !!stop;
+    },
+    waiting: () => line.size,
+  };
+})();
+
 async function send() {
   const node = chatNode;
   const input = $('chat-input');
   const text = input.value;
-  if (node == null || sendingNode != null || !text.trim()) return;
+  if (node == null || sending.has(node) || !text.trim()) return;
   if (currentCard != null && cardData && cardData.number === currentCard && !cardOwns(cardData, node)) {
     closeChat();
     renderEmpty();
     return;
   }
   input.value = '';
-  sendingNode = node;
   for (const x of $('log').querySelectorAll(':scope > li.undone')) x.remove();
-  renderChatState();
+  await sendTo(node, text);
+}
+
+async function sendTo(node, text) {
+  if (sending.has(node)) return;
   const live = logItem('note live', t('에이전트를 띄우는 중'));
-  inflight = { node, live, items: [], text };
+  sending.set(node, { node, live, items: [], text });
+  renderChatState();
   const mine = logItem('me', text, new Date().toISOString());
   addLog(node, mine);
   addLog(node, live);
@@ -3679,7 +3720,7 @@ async function send() {
   let lastAgent = null;
   const texts = [];
   let usedTools = false;
-  answer = null;
+  if (chatNode === node) answer = null;
   const topNotes = [];
   const topNote = n => {
     const failed = COMMIT_FAIL.test(n);
@@ -3688,14 +3729,34 @@ async function send() {
     if (failed) li.append(whyDetails(n));
     else if (cut > 0) li.append(whyDetails(n.slice(cut + 1)));
     const after = topNotes.length ? topNotes[topNotes.length - 1].li : mine;
-    if (inflight && inflight.node === node) {
-      const k = inflight.items.indexOf(after);
-      inflight.items.splice(k < 0 ? inflight.items.length : k + 1, 0, li);
+    const kept = sending.get(node);
+    if (kept) {
+      const k = kept.items.indexOf(after);
+      kept.items.splice(k < 0 ? kept.items.length : k + 1, 0, li);
     }
     if (after.isConnected) after.after(li);
     topNotes.push({ n, li });
   };
   let streaming = false;
+  const free = await Slots.take(node, () => {
+    live.textContent = t('앞의 일이 끝나면 시작합니다.');
+    sending.get(node).wait = true;
+    renderChatState();
+    renderAll();
+  });
+  if (!free) {
+    live.remove();
+    sending.delete(node);
+    running.delete(node);
+    renderAll();
+    renderChatState();
+    addLog(node, logItem('note', t('시작하기 전에 거두었습니다.')));
+    if (chatNode === node && !$('chat-input').value.trim()) $('chat-input').value = text;
+    return;
+  }
+  sending.get(node).wait = false;
+  renderChatState();
+  live.textContent = t('에이전트를 띄우는 중');
   try {
     const r = await check(await fetch('/api/session/send', {
       method: 'POST', credentials: 'same-origin', headers: headers(true),
@@ -3760,9 +3821,10 @@ async function send() {
     live.remove();
     Work.end(node);
     finishing.delete(node);
-    inflight = null;
-    sendingNode = null;
+    sending.delete(node);
     running.delete(node);
+    free();
+    if (chatNode !== node) unseen.add(node);
     renderAll();
     loadTree();
     if (window.loadCurator) window.loadCurator();
@@ -3777,6 +3839,7 @@ async function send() {
 async function interrupt() {
   if (chatNode == null) return;
   const node = chatNode;
+  if (Slots.drop(node)) return;
   $('stop').disabled = true;
   try {
     await post('/api/session/interrupt', { node_id: node });
@@ -3824,15 +3887,15 @@ function onChange(v) {
   const before = running;
   if (v.nodes && v.nodes.nodes) setNodes(v.nodes.nodes);
   if (v.running && v.running.node_ids) running = new Set(v.running.node_ids);
-  if (sendingNode != null) running.add(sendingNode);
+  for (const n of sending.keys()) running.add(n);
   const lastId = activity.length ? activity[activity.length - 1].id : 0;
   if (v.activity && v.activity.entries) setActivity(v.activity.entries);
   if (activity.length && activity[activity.length - 1].id !== lastId) Split.refresh().then(() => { renderActivity(); renderTree(); });
   if (v.delegations) setDelegations(v.delegations);
   for (const id of before) {
     if (running.has(id)) continue;
-    if (sendingNode !== id && cardData && currentCard === cardData.number && cardOwns(cardData, id)) showCard(currentCard);
-    if (id === chatNode && sendingNode !== id) loadHistory(id);
+    if (!sending.has(id) && cardData && currentCard === cardData.number && cardOwns(cardData, id)) showCard(currentCard);
+    if (id === chatNode && !sending.has(id)) loadHistory(id);
     else if (id !== chatNode && !isLeadReview(id) && !isHrPlan(id) && !isCurator(id)) unseen.add(id);
   }
   const newId = activity.length ? activity[activity.length - 1].id : 0;
@@ -4603,7 +4666,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (box) { ev.preventDefault(); box._esc(); }
   });
   window.addEventListener('beforeunload', ev => {
-    if (closedWindow || ![...cardDrafts.values()].some(cardDraftDirty)) return;
+    if (closedWindow || !(Slots.waiting() || [...cardDrafts.values()].some(cardDraftDirty))) return;
     ev.preventDefault();
     ev.returnValue = '';
   });

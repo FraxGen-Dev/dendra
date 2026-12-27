@@ -1389,6 +1389,16 @@ impl Store {
             .map_err(|e| e.to_string())
     }
 
+    pub fn first_turn_day(&self, node_id: i64) -> Result<Option<String>, String> {
+        self.conn
+            .query_row(
+                "SELECT date(min(started_at), 'localtime') FROM turn WHERE node_id = ?1",
+                [node_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())
+    }
+
     pub fn turn_age(&self, turn_id: i64) -> Result<Option<i64>, String> {
         self.conn
             .query_row(

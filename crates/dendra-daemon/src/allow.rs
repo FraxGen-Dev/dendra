@@ -16,15 +16,21 @@ pub(crate) fn company_scope(sessions: &Sessions, node: i64, deny_too: bool) -> O
     let mut roots: Vec<PathBuf> = vec![final_path(&repo).ok()?];
     let data = final_path(sessions.data_dir()?).ok()?;
     let mut cards: Vec<PathBuf> = Vec::new();
-    let (works, _) = crate::cards::roles_of(sessions, node);
-    for (number, _) in works {
-        let Some(service) = crate::cards::card(sessions, number)
-            .ok()
-            .and_then(|c| c.service)
-        else {
-            continue;
-        };
-        cards.extend(card_folders(sessions, &data, &service));
+    let own = crate::cards::services_of(sessions, node);
+    let whole = own.is_empty()
+        && !crate::cards::mine_of(sessions, node).0.is_empty()
+        && !crate::cards::reviews_any(sessions, node).unwrap_or(true)
+        && !sessions.chain_unattended(&[node]);
+    let services = if whole {
+        let all = sessions.store().services().unwrap_or_default();
+        all.into_iter().map(|s| s.name).collect()
+    } else {
+        own
+    };
+    for service in services {
+        if !whole {
+            cards.extend(card_folders(sessions, &data, &service));
+        }
         let Some(svc) = sessions.store().service(&service).ok().flatten() else {
             continue;
         };
@@ -95,15 +101,28 @@ fn card_folders(sessions: &Sessions, data: &Path, service: &str) -> Vec<PathBuf>
         .collect()
 }
 
-pub(crate) fn real_text(path: &str, cwd: &Path) -> String {
-    let rest = crate::words::shown_path(path, cwd);
-    if rest == path {
-        return path.to_string();
+pub(crate) fn real_text(sessions: &Sessions, path: &str, cwd: &Path) -> String {
+    let services = sessions.store().services().unwrap_or_default();
+    let known = sessions.knowledge_repo().ok().flatten();
+    let places = std::iter::once(cwd.to_path_buf())
+        .chain(known)
+        .chain(sessions.data_dir().map(Path::to_path_buf))
+        .chain(services.into_iter().map(|s| PathBuf::from(s.repo)));
+    for place in places {
+        let probe = format!("{}/x", path.trim_end_matches(['/', '\\']));
+        let rest = crate::words::shown_path(&probe, &place);
+        if rest == probe {
+            continue;
+        }
+        let Ok(at) = final_path(&place) else {
+            continue;
+        };
+        let rest = rest[..rest.len() - 1].trim_end_matches('/');
+        return if rest.is_empty() { at } else { at.join(rest) }
+            .to_string_lossy()
+            .into_owned();
     }
-    final_path(cwd).map_or_else(
-        |_| path.to_string(),
-        |at| at.join(rest).to_string_lossy().into_owned(),
-    )
+    path.to_string()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -168,7 +187,7 @@ pub(crate) fn auto_read(
     let mut seen = input.clone();
     let key = if tool == "Read" { "file_path" } else { "path" };
     if let Some(p) = input.get(key).and_then(serde_json::Value::as_str) {
-        seen[key] = real_text(p, cwd).into();
+        seen[key] = real_text(sessions, p, cwd).into();
     }
     let input = &seen;
     if scope.tool(tool, input, cwd).is_ok() {

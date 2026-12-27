@@ -66,7 +66,11 @@ fn open(
 ) -> Result<(File, u64, String), String> {
     let opened = match node {
         Some(node) => crate::allow::table_scope(sessions, node)
-            .and_then(|(scope, at)| scope.open(file, &at).ok())
+            .and_then(|(scope, at)| {
+                scope
+                    .open(&crate::allow::real_text(sessions, file, &at), &at)
+                    .ok()
+            })
             .ok_or_else(|| {
                 t!(
                     "이 대화에서 읽을 수 있는 파일이 아닙니다. 작업 폴더, 회사 지식 저장소, 이 카드 서비스의 원본 폴더 안에 \

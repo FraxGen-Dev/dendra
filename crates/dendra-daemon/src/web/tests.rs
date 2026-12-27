@@ -2995,8 +2995,12 @@ fn 카드를_바꾸면_대화도_그_카드_것이고_답의_마크다운은_글
     assert!(send.contains("!cardOwns(cardData, node)"), "{send}");
     assert!(
         send.find("!cardOwns(cardData, node)").unwrap()
-            < send.find("fetch('/api/session/send'").unwrap()
+            < send.find("await sendTo(node, text);").unwrap()
     );
+    assert!(body("async function sendTo(").contains("fetch('/api/session/send'"));
+    assert_eq!(js.matches("fetch('/api/session/send'").count(), 1);
+    assert_eq!(js.matches("sendTo(node, text)").count(), 3);
+    assert!(body("async function openCardChat(").contains("return v.node.id;"));
     assert!(js.contains("{ clearCard(); openChat(n.id); }"));
 
     let md = body("function mdBlocks(");
@@ -4358,7 +4362,7 @@ fn 사차_녹화_qa의_화면_고침() {
     assert!(js.contains(
         "const canReview = c.state === '검토' && work != null && !reviewers.length && !running.has(work);"
     ));
-    assert!(js.contains("if (sendingNode !== id && cardData && currentCard === cardData.number && cardOwns(cardData, id)) showCard(currentCard);"));
+    assert!(js.contains("if (!sending.has(id) && cardData && currentCard === cardData.number && cardOwns(cardData, id)) showCard(currentCard);"));
     assert!(js.contains("row('i-chat', t('대화'), seg);"));
     assert!(js.contains("return String(role || '').replace(/\\s*\\([^()]*\\)$/, '') || role;"));
     assert!(css.contains("dl.info dt:has(+ dd.full) { grid-column: 1 / -1; }"));
@@ -4431,9 +4435,9 @@ fn 오차_녹화_qa의_화면_고침() {
     ));
     assert!(act.contains("box.replaceChildren(...live, ...items);"));
     let row = body(js, "function runningRow(");
-    assert!(row.contains("const sent = inflight && inflight.node === id ? inflight.text : null;"));
+    assert!(row.contains("const sent = sending.has(id) ? sending.get(id).text : null;"));
     assert!(row.contains("dot(badge(t('작업 중'), 'st-work'))"));
-    assert!(js.contains("inflight = { node, live, items: [], text };"));
+    assert!(js.contains("sending.set(node, { node, live, items: [], text });"));
     let name = body(js, "function roleName(");
     assert!(name.contains("if (BASE_ROLE[id]) return BASE_ROLE[id];"));
     assert!(name.contains("return roleShown.get(id) || id;"));
@@ -5536,11 +5540,10 @@ fn 카드_095_한_번에_시키고_적게_누르기() {
     );
     let form = body(js, "function newCardForm(");
     assert!(form.contains("const go = !(ev.submitter && ev.submitter.id === 'nc-only');"));
-    assert!(form.contains("if (go && c) await startCard(c.number, text);"));
+    assert!(form.contains("if (go && c) begin(c.number, text, picked);"));
     let start = body(js, "async function startCard(");
-    assert!(start.contains("if (!(await openCardChat(number))) return;"));
-    assert!(start.contains("input.value = text;"));
-    assert!(start.contains("send();"));
+    assert!(start.contains("const node = await openCardChat(number);"));
+    assert!(start.contains("if (node != null) sendTo(node, text);"));
     assert!(!start.contains("post("));
     let open = body(js, "async function openCardChat(");
     assert!(open.contains("post('/api/card/session', { number })"));
@@ -5556,7 +5559,7 @@ fn 카드_095_한_번에_시키고_적게_누르기() {
     assert!(
         kind.contains("if (c.state === '대기' && !conds.length && proposed.length) return 'take';")
     );
-    assert!(kind.contains("running.has(node) || sendingNode != null"));
+    assert!(kind.contains("running.has(node) || sending.has(node)"));
     let fin = body(js, "function renderFinish(");
     assert!(fin.contains("takeConditions(c, proposed, [go, fix], msg)"));
     let taken = body(js, "async function takeConditions(");
@@ -5688,7 +5691,7 @@ console.log(JSON.stringify({{
     assert!(!fin.contains("null,"));
     let rules = body(js, "function renderChatRules(");
     assert!(rules.contains("window.Curator.pendingRules(node)"));
-    assert!(rules.contains("!running.has(node) && sendingNode == null"));
+    assert!(rules.contains("!running.has(node) && !sending.has(node)"));
     assert!(rules.contains("window.Curator.ruleBox(it)"));
     assert!(rules.contains("showFinish(li, log.querySelector(':scope > li.finish'));"));
     assert!(
@@ -6147,7 +6150,7 @@ fn 카드120_화면의_고침이_남아_있다() {
     let page = |p| super::page(p).unwrap().1;
     let app = page("/app.js");
     assert!(app.contains("function keepOpen(det, key)"));
-    assert!(app.contains("startingCard === cardData.number") && app.contains("t('시작하는 중')"));
+    assert!(app.contains("starting.has(cardData.number)") && app.contains("t('시작하는 중')"));
     assert!(app.contains("finally {\n    doneStarting(number);"));
     assert!(app.contains("function shortFolder(path)") && app.contains("onbPathLine(v)"));
     let curator = page("/curator.js");
@@ -6369,7 +6372,7 @@ const showFinish = li => items.push(li);
 const running = new Set();
 const CLOSED = new Set(['완료', '취소']);
 const cardOwns = () => true;
-let sendingNode = null;
+const sending = new Map();
 const sent = [];
 const sendAsPerson = x => sent.push(x);
 let answer = null;
@@ -6399,9 +6402,9 @@ answer = {{ node: 7, ledger: 3, li: {{ isConnected: true }}, texts: ['검토 결
 const where = [shown(null, null), shown(null, {{ state: '진행' }}), shown('done', {{ state: '검토' }}), shown('finish', {{ state: '진행' }}), shown(null, {{ state: '취소' }}), shown(null, null)];
 const quiet = sent.length;
 items[0].kids[0].kids[1].kids[0].on.click();
-sendingNode = 7;
+sending.set(7, {{}});
 const after = shown(null, null);
-sendingNode = null;
+sending.delete(7);
 answer = null;
 console.log(JSON.stringify([six, english, fine, where, quiet, sent, after, shown(null, null)]));"#
     );
@@ -6422,6 +6425,48 @@ console.log(JSON.stringify([six, english, fine, where, quiet, sent, after, shown
         );
     }
     assert!(cut("function renderFinish(").contains("renderShort(c, node, kind);"));
+}
+
+#[test]
+fn 카드_194_일은_셋까지_함께_돌고_넘치면_줄을_선다() {
+    let js = super::page("/app.js").unwrap().1;
+    let at = js.find("const SEND_MAX = 3;").unwrap();
+    let end = at + js[at..].find("\n})();\n").unwrap() + 6;
+    let slots = &js[at..end];
+    let script = format!(
+        r#"const held = new Map(), wait = new Map();
+const navigator = {{ locks: {{ request(name, opts, cb) {{
+  return new Promise((done, fail) => {{
+    const run = async () => {{ held.set(name, 1); await cb({{ name }}); held.delete(name); done(); const q = wait.get(name) || []; if (q.length) q.shift()(); }};
+    if (!held.has(name)) return run();
+    if (opts.ifAvailable) return done(cb(null));
+    const q = wait.get(name) || []; wait.set(name, q); q.push(run);
+    opts.signal.addEventListener('abort', () => {{ const i = q.indexOf(run); if (i >= 0) {{ q.splice(i, 1); fail(new Error('abort')); }} }});
+  }});
+}} }} }};
+{slots}
+const log = [], free = {{}};
+const go = k => Slots.take(k, () => log.push('wait ' + k)).then(f => {{ log.push((f ? 'run ' : 'drop ') + k); free[k] = f; }});
+const tick = () => new Promise(r => setTimeout(r, 5));
+(async () => {{
+  for (const k of ['a', 'b', 'c', 'd', 'e', 'f']) {{ go(k); await tick(); }}
+  Slots.drop('e'); await tick();
+  free.b(); await tick();
+  log.push('left ' + Slots.waiting());
+  free.a(); await tick();
+  free.c(); await tick(); go('g'); await tick();
+  console.log(JSON.stringify(log));
+}})();"#
+    );
+    if let Some(v) = run_node(&script) {
+        assert_eq!(
+            v,
+            serde_json::json!([
+                "run a", "run b", "run c", "wait d", "wait e", "wait f", "drop e", "run d",
+                "left 1", "run f", "run g"
+            ])
+        );
+    }
 }
 
 #[test]

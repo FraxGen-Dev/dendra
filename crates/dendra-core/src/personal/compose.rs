@@ -1280,6 +1280,33 @@ pub fn whose_note(l: Lang, law: &NodeLaw, service: Option<&str>) -> String {
     )
 }
 
+pub fn original_note(l: Lang, repo: &str, n: u64) -> String {
+    t_in!(
+        l,
+        "이 작업 폴더에는 회사 원본에 그 뒤 들어간 바뀜 {n}개가 없다. 지금 원본은 `{repo}`이고 묻지 않고 읽을 수 있다(고치는 것은 이 \
+         작업 폴더에서만 한다). 지금 상태나 그 뒤 바뀐 것을 말할 때는 원본의 파일을 읽고 답한다.\n",
+        n = n,
+        repo = repo
+    )
+}
+
+pub fn places_note(l: Lang, services: &[(String, String)]) -> String {
+    if services.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = services
+        .iter()
+        .take(8)
+        .map(|(name, repo)| format!("{} `{repo}`", super::done::clean(name, 40)))
+        .collect();
+    t_in!(
+        l,
+        "회사의 서비스 자료는 여기 없고 따로 있다: {list}. 묻지 않고 읽을 수 있다. 이 일에 필요한 기록이나 초안이 여기에 없으면 모른다고 \
+         하기 전에 거기를 찾는다.\n",
+        list = list.join(", ")
+    )
+}
+
 fn persona_prompt(l: Lang, r: &crate::law::Role) -> String {
     let lines: String = r
         .persona

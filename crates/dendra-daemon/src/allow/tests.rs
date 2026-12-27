@@ -338,6 +338,82 @@ fn 다른_노드는_서비스_원본을_묻는다() {
 }
 
 #[test]
+fn 카드_195_답할_사람이_없어도_원본은_읽고_나머지는_거절한다() {
+    let e = env("명령줄 읽기");
+    std::fs::write(e.service.join(".env"), "A=1").unwrap();
+    let send = |tool: &str, input: Value| {
+        *e.state.ask.lock().unwrap() = Some((tool.into(), input));
+        e.s.send_with(e.node, "해 줘", &TurnOptions::default(), &|p| {
+            assert!(!matches!(p, Progress::Permission(_)));
+        })
+        .unwrap();
+        e.state.answers.lock().unwrap()[0].clone()
+    };
+    let main = e.service.join("src").join("main.txt");
+    let input = json!({"file_path": main.to_str().unwrap()});
+    assert_eq!(
+        send("Read", input.clone()),
+        PermissionAnswer::Allow {
+            input: input.clone()
+        }
+    );
+    for (tool, input) in [
+        (
+            "Read",
+            json!({"file_path": e.service.join(".env").to_str().unwrap()}),
+        ),
+        (
+            "Read",
+            json!({"file_path": e.data.join("dendra.db").to_str().unwrap()}),
+        ),
+        (
+            "Write",
+            json!({"file_path": main.to_str().unwrap(), "content": "x"}),
+        ),
+        ("Bash", json!({"command": "ls"})),
+    ] {
+        let a = send(tool, input.clone());
+        assert!(matches!(a, PermissionAnswer::Deny { .. }), "{tool} {input}");
+    }
+}
+
+#[test]
+fn 카드_195_서비스_없는_카드는_원본을_읽고_옛_작업_폴더는_뒤처진_것을_안다() {
+    let e = env("서비스 없는 일");
+    let main = json!({"file_path": e.service.join("src").join("main.txt").to_str().unwrap()});
+    let made = crate::cards::handle(
+        &Request::CardNew {
+            title: "회사 일".into(),
+            service: None,
+            feature: None,
+            role: None,
+            conditions: vec!["끝".into()],
+            body: None,
+            requester: Some("대표".into()),
+        },
+        &e.s,
+    );
+    assert!(!matches!(made, Response::Error { .. }), "{made:?}");
+    let cwd = Some(e.knowledge.to_str().unwrap().to_string());
+    let Response::CardSession { node, .. } =
+        crate::cards::handle(&Request::CardSession { number: 2, cwd }, &e.s)
+    else {
+        panic!()
+    };
+    assert!(e.reads(node.id, &main));
+    std::fs::write(e.work.join("메모.md"), "값").unwrap();
+    let far = json!({"file_path": e.work.join("메모.md").to_str().unwrap()});
+    assert!(!e.reads(node.id, &far));
+
+    assert_eq!(crate::cards::behind(&e.s, e.node), None);
+    std::fs::write(e.service.join("src").join("main.txt"), "새 인사\n").unwrap();
+    git(&e.service, &["add", "-A"]);
+    git(&e.service, &["commit", "-m", "바꿈"]);
+    let (at, n) = crate::cards::behind(&e.s, e.node).unwrap();
+    assert_eq!((Path::new(&at), n), (e.service.as_path(), 1));
+}
+
+#[test]
 fn 같은_서비스의_다른_카드_결과는_묻지_않는다() {
     let e = env("다른 카드 결과");
     let ok = |req: Request| {
@@ -1074,6 +1150,24 @@ fn 바로가기로_부른_작업_폴더도_안으로_본다() {
     ));
     let look = json!({"command": format!("Get-Content \"{}\"", cwd.join("src").join("main.txt").display())});
     assert!(!asks(&e, "PowerShell", look, &cwd, shop));
+    let gate = top.join("원본 바로가기");
+    link(&gate, &e.service);
+    e.s.store()
+        .set_service("가게", gate.to_str().unwrap())
+        .unwrap();
+    assert!(!asks(
+        &e,
+        "Read",
+        file(gate.join("src/main.txt")),
+        &cwd,
+        shop
+    ));
+    let find = json!({"pattern": "안녕", "path": gate.to_str().unwrap()});
+    assert!(!asks(&e, "Grep", find.clone(), &cwd, shop));
+    std::fs::write(e.service.join(".env"), "A=1").unwrap();
+    assert!(asks(&e, "Read", file(gate.join(".env")), &cwd, shop));
+    assert!(asks(&e, "Grep", find, &cwd, shop));
+    std::fs::remove_dir(&gate).unwrap();
     for p in [cwd.join("값.md"), e.work.join("값.md")] {
         let a = crate::words::asked("r", None, "Write", &file(p), &cwd, 60);
         assert_eq!(a.target.as_deref(), Some("값.md"));

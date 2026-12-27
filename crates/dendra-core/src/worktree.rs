@@ -642,6 +642,13 @@ pub fn not_in_base(repo: &Path, branch: &str, base: &str) -> Option<u64> {
     ahead(repo, &id, base).ok().flatten()
 }
 
+pub fn missing_from(repo: &Path, branch: &str, base: &str) -> Option<u64> {
+    let id = branch_id(repo, base)?;
+    ahead(repo, &id, &format!("refs/heads/{branch}"))
+        .ok()
+        .flatten()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchCommit {
     pub short: String,

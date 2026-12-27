@@ -474,6 +474,57 @@ fn 끝낸_일의_결과_줄이_카드와_다음_일에_닿는다() {
     assert!(hit.len() == 2, "{hit:?}");
     let hit = find("worktree");
     assert!(hit.iter().all(|l| l.contains("[기록: ")), "{hit:?}");
+
+    let (_, kept) = open_card("이어 갈 일");
+    let sid = s.store().get_node(kept).unwrap().unwrap();
+    let sid = sid.native_session_id.unwrap();
+    let head = "이 대화를 시작한 뒤 끝난 다른 일";
+    let turn = || {
+        let (block, v) = s.test_notebook(&repo, "claude", kept);
+        s.test_saw_notebook(kept, &sid, &v.unwrap());
+        block
+    };
+    assert!(!turn().contains(head));
+    assert!(!turn().contains(head));
+    let new = done("31레벨 이동 제한", "<!-- result: 31레벨을 10으로 고침 -->");
+    let block = turn();
+    let (_, news) = block.split_once(head).expect(&block);
+    assert!(
+        news.contains(&format!("{new:03} 31레벨 이동 제한: 31레벨을 10으로 고침")),
+        "{block}"
+    );
+    assert!(!news.contains("47판"), "{block}");
+    assert!(!turn().contains(head));
+    let old_form = |s: &Sessions| {
+        let v = s.test_notebook(&repo, "claude", kept).1.unwrap();
+        let ver = v.split([',', ':']).next().unwrap().to_string();
+        s.test_saw_notebook(kept, &sid, &format!("{ver}:0"));
+    };
+    old_form(&s);
+    assert!(!turn().contains(head));
+    s.store().begin_turn(kept).unwrap();
+    let late = done("소리 끄기", "<!-- result: 소리 끄기를 넣음 -->");
+    s.test_saw_notebook(kept, "딴 세션", "옛판,#0:0");
+    assert!(!s.test_notebook(&repo, "claude", kept).0.contains(head));
+    s.test_saw_notebook(kept, &sid, &format!("옛판,#0,#{new}:0"));
+    s.fold_start(kept, &sid).unwrap();
+    let block = s.test_notebook(&repo, "claude", kept).0;
+    let all = |n: u32, t: &str| block.matches(&format!("{n:03} {t}")).count();
+    assert_eq!(all(late, "소리 끄기"), 1, "{block}");
+    let (own, node) = open_card("장애물 그림");
+    assert!(
+        s.test_notebook(&repo, "claude", node)
+            .0
+            .contains("소리 끄기")
+    );
+    let id = s
+        .store()
+        .add_ledger(&answer(node, "completed", false))
+        .unwrap();
+    crate::cards::finish(&s, own, node, id, None);
+    assert_eq!(crate::cards::titles_of(&s, node), ["장애물 그림"]);
+    let block = s.test_notebook(&repo, "claude", node).0;
+    assert!(!block.contains(&format!("{own:03} 장애물 그림")), "{block}");
 }
 
 #[test]

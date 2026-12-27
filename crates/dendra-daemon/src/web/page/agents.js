@@ -96,7 +96,7 @@ const Agents = (() => {
       const closed = CLOSED.has(c.state);
       if (!shows(v) || (closed && node == null)) return;
       dd.replaceChildren(...words(v.now));
-      const busy = node != null && (running.has(node) || sendingNode === node);
+      const busy = node != null && (running.has(node) || sending.has(node));
       if (v.both && !closed && !busy) {
         const ctl = v.now.started ? beside(v, c.number, box) : picker(v, { number: c.number }, c.number);
         if (ctl) dd.append(ctl);
@@ -120,7 +120,7 @@ const Agents = (() => {
     }
     if (my !== seq || chatNode !== node) return;
     if (!shows(v)) { line.hidden = true; return; }
-    const busy = running.has(node) || sendingNode === node;
+    const busy = running.has(node) || sending.has(node);
     const parts = words(v.now);
     if (v.both && !v.now.started && !busy) parts.push(picker(v, { node_id: node }, null));
     line.replaceChildren(...parts);

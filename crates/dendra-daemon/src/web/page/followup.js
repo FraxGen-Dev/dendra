@@ -186,6 +186,21 @@
     }
   }
 
+  const wants = () => !touched && names.length > 1 && CODE.test($('nc-title').value) && (!$('nc-svc').value || $('nc-svc').value === filled);
+  function guess(name) {
+    if (!wants() || (name || '') === filled) return;
+    const box = $('nc-svc');
+    if (!names.includes(name)) { box.value = filled = ''; say(); return; }
+    box.value = filled = name;
+    const other = (value, label) => {
+      const b = el('button', { type: 'button' }, label);
+      b.addEventListener('click', () => { box.value = value; touched = true; say(); });
+      return b;
+    };
+    say(el('span', {}, t('지난 일을 보고 서비스 "{s}"을(를) 넣었습니다. 아니면 바꾸십시오.', { s: name })), ' ',
+      ...names.filter(n => n !== name).map(n => other(n, n)), other('', t('서비스 없이')));
+  }
+
   function init() {
     $('nc-title').addEventListener('input', typed);
     $('nc-svc').addEventListener('input', () => { touched = true; say(); });
@@ -243,6 +258,6 @@
     });
   }
 
-  window.Svc = { init, mustPick, cardRow };
+  window.Svc = { init, mustPick, cardRow, wants, guess };
   init();
 })();

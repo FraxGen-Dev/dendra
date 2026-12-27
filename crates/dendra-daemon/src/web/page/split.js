@@ -2,7 +2,8 @@
 
 const Split = (() => {
   const views = new Map();
-  let busy = null;
+  const busy = new Set();
+  const queued = new Set();
   const mine = new Set();
   let marks = { quiet: [], looks: [], running: [], labels: [] };
 
@@ -12,7 +13,7 @@ const Split = (() => {
   const hidden = node => marks.quiet.includes(node);
   const label = id => marks.labels.find(x => x[0] === id)?.[1] || null;
   const lookNode = () => (marks.looks.length ? marks.looks[marks.looks.length - 1] : null);
-  const quiet = node => hidden(node) || mine.has(node) || marks.running.includes(node) || (busy != null && !cardByNode.has(node));
+  const quiet = node => hidden(node) || mine.has(node) || marks.running.includes(node) || (busy.size > 0 && !cardByNode.has(node));
 
   const STATE = { wait: t('대기'), run: t('하는 중'), done: t('끝남'), paused: t('멈춤') };
 
@@ -74,11 +75,11 @@ const Split = (() => {
   function paint(box, c, v) {
     const open = !CLOSED.has(c.state);
     const parts = [];
-    if (busy === c.number && v.status === 'none') {
-      parts.push(el('h2', { class: 'gh' }, t('차례')), el('p', { class: 'muted', role: 'status' }, t('두리가 일을 나누는 중입니다.')));
+    if (busy.has(c.number) && v.status === 'none') {
+      parts.push(el('h2', { class: 'gh' }, t('차례')), el('p', { class: 'muted', role: 'status' }, queued.has(c.number) ? t('앞의 일이 끝나면 시작합니다.') : t('두리가 일을 나누는 중입니다.')));
     } else if (askable(c, v)) {
       const go = el('button', { type: 'button' }, t('두리에게 나누게 하기'));
-      go.disabled = busy != null || sendingNode != null;
+      go.disabled = busy.has(c.number);
       go.addEventListener('click', () => run(c, true));
       parts.push(el('div', { class: 'actions' }, go));
     } else if (v.status === 'solo' && workNode(c) == null) {
@@ -88,9 +89,8 @@ const Split = (() => {
       parts.push(head, el('ol', { class: 'grp split-list' }, ...v.stages.map((s, i) => row(box, c, v, s, i))));
       if (v.why) parts.push(el('p', { class: v.status === 'paused' ? 'aask' : 'muted', dir: 'auto' }, v.why));
       const acts = [];
-      if (open && (v.status === 'ready' || v.status === 'paused') && busy == null) {
+      if (open && (v.status === 'ready' || v.status === 'paused') && !busy.has(c.number)) {
         const go = el('button', { type: 'button', class: 'primary' }, v.status === 'ready' ? t('시작') : t('이어서'));
-        go.disabled = sendingNode != null;
         go.addEventListener('click', () => run(c, false));
         acts.push(go);
       }
@@ -126,7 +126,7 @@ const Split = (() => {
       body = el('div', { class: 'split-open' }, title, what);
     }
     const li = el('li', {}, body);
-    if (v.status === 'ready' && !CLOSED.has(c.state) && busy == null) {
+    if (v.status === 'ready' && !CLOSED.has(c.state) && !busy.has(c.number)) {
       const pick = el('select', { 'aria-label': t('{n}번째 차례의 역할', { n: i + 1 }) },
         ...v.roles.map(([dir, name]) => el('option', { value: dir }, name)));
       pick.value = s.role;
@@ -149,19 +149,21 @@ const Split = (() => {
   const redraw = number => { if (currentCard === number) return showCard(number); };
 
   async function run(c, plan, told) {
-    if (busy != null || sendingNode != null) return views.get(c.number);
-    busy = c.number;
+    if (busy.has(c.number)) return views.get(c.number);
+    busy.add(c.number);
     let node = null, live = null, failed = null;
     const over = () => {
       if (node == null) return;
       live.remove();
       Work.end(node);
       running.delete(node);
-      inflight = null;
-      sendingNode = null;
+      sending.delete(node);
+      if (chatNode !== node) unseen.add(node);
     };
     await redraw(c.number);
+    const free = await Slots.take('split-' + c.number, () => { queued.add(c.number); redraw(c.number); });
     try {
+      if (queued.delete(c.number)) await redraw(c.number);
       const r = await check(await fetch('/api/split/run', {
         method: 'POST', credentials: 'same-origin', headers: headers(true),
         body: JSON.stringify({ number: c.number, plan, told }),
@@ -170,11 +172,10 @@ const Split = (() => {
         if (name === 'stage') {
           over();
           node = data.node_id;
-          sendingNode = node;
           mine.add(node);
           running.add(node);
           live = logItem('note live', t('일하는 중'));
-          inflight = { node, live, items: [], text: '' };
+          sending.set(node, { node, live, items: [], text: '' });
           loadTree();
           loadCards().then(async () => {
             if (currentCard !== c.number) return;
@@ -202,8 +203,9 @@ const Split = (() => {
     } catch (e) {
       if (!(e instanceof Reopen)) failed = e.message;
     }
-    busy = null;
-    marks.running = [];
+    busy.delete(c.number);
+    free();
+    marks.running = marks.running.filter(n => n !== node);
     if (node != null && views.get(c.number)?.status === 'done') mine.delete(node);
     over();
     renderAll();
@@ -225,12 +227,13 @@ const Split = (() => {
     const c = cards.find(x => x.number === number);
     const v = c && await load(number);
     if (!c || !v || v.quick || !askable(c, v)) return false;
-    await showCard(number);
+    if (currentCard === number) await showCard(number);
     const made = await run(c, true, text);
     if (!made || made.status === 'solo') {
       await loadCards();
       return false;
     }
+    if (made.status === 'ready' && currentCard !== number) run(c, false);
     return made.status !== 'none';
   }
 
