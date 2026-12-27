@@ -1,7 +1,12 @@
 {
   "회사 초안": "Company drafts",
   "기본 규칙 글을 바꾸지": "replace the built-in rule texts",
-  "이 일은 여기서 반영하지 않습니다.": "This is not applied here.",
+  "역할 소개의 이 줄은 이 길로 바꾸지 않습니다. 권한, 하지 않는 일, 보고 대상, 모델은 사람이 \"우리 팀\"에서 고칩니다. 다른 줄은 앞의 이름(예: \"좋은 결과\")을 그대로 두고 올리십시오.": "This line of the role description cannot be changed this way. A person changes permissions, what the role does not do, who it reports to and the model on the \"Our team\" screen. For other lines, keep the name in front (such as \"Good work\") as it is.",
+ "역할 소개에는 줄을 더하지 않고 있는 줄을 바꾸기만 합니다. 옛 줄이 그 사이에 바뀌었으면 다시 부탁하십시오.": "Lines are only changed in a role description, not added. If the old line has changed since, ask again.",
+ "역할의 권한 칸이 달라져 바꾸지 않았습니다.": "Left as is, because the role's permission lines would change.",
+ "역할 소개에는 줄을 더하지 않고 있는 줄을 바꾸기만 합니다. 그 파일의 옛 줄을 글자 그대로 --replaces \"<옛 줄>\"로 대어 다시 올리십시오.": "Lines are only changed in a role description, not added. Suggest it again with --replaces \"<old line>\", copying the old line in that file exactly.",
+ "역할 소개의 한 줄을 바꿈: {path}": "Changed one line of a role description: {path}",
+ "이 일은 여기서 반영하지 않습니다.": "This is not applied here.",
   "그 사이 바뀌어 손대지 않았습니다. 화면을 다시 읽고 보십시오.": "Something changed in the meantime, so nothing was touched. Reload the screen and look again.",
   "\"수락\"을 직접 쳐야 바꿉니다.": "Type \"accept\" yourself to replace.",
   "기본 규칙을 짧은 글로 바꿈({n}개 파일)": "Replace built-in rules with shorter texts ({n} files)",

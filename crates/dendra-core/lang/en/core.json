@@ -891,6 +891,8 @@
   " [회사 원본 폴더에 들어 있음]": " [In the original folder]",
  " [회사 원본 폴더에 들어 있음, {at}부터]": " [in the company's original folder since {at}]",
  " [원본에 넣었다가 {at}에 뺌. 지금 원본에 없음]": " [put into the original, then taken out on {at}; not there now]",
+ " [사람이 이 일에서 한 말: \"{told}\"]": " [What the person said in this job: \"{told}\"]",
+ "사람의 말": "the person said",
  " [사람이 확인함: {seen}]": " [checked by a person: {seen}]",
   "초안 \"{name}\"": "Draft \"{name}\"",
   "우리의 목표": "Our goals",

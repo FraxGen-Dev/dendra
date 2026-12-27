@@ -516,6 +516,7 @@ fn finished_cards(
                 put: done::put_state(&c.log),
                 seen: done::seen_line(&c.log),
                 service: c.service.clone(),
+                told: None,
             };
             (c, f)
         })
@@ -587,6 +588,36 @@ fn say_result(sessions: &Sessions, card: &Card, f: &mut dendra_core::personal::d
     f.result = said;
 }
 
+fn say_told(sessions: &Sessions, card: &Card, f: &mut dendra_core::personal::done::Finished) {
+    const LAST: u32 = 12;
+    let mut nodes: Vec<i64> = card.workers.iter().filter_map(|w| worker_node(w)).collect();
+    nodes.extend(card.node_id);
+    nodes.retain(|n| !card.reviewers.contains(n));
+    nodes.sort_unstable();
+    nodes.dedup();
+    let mut said: Vec<(i64, String)> = Vec::new();
+    {
+        let store = sessions.store();
+        for n in nodes {
+            let mut rows = store
+                .person_requests_before(n, i64::MAX, LAST)
+                .unwrap_or_default();
+            if rows.len() < LAST as usize {
+                rows.pop();
+            }
+            said.extend(rows);
+        }
+    }
+    said.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
+    let said: Vec<String> = said
+        .into_iter()
+        .map(|(_, t)| t)
+        .filter(|t| !crate::curator::facts::unfit_result(t))
+        .collect();
+    let head = format!("{} {}", f.title, f.result.as_deref().unwrap_or_default());
+    f.told = dendra_core::personal::done::told(&said, &head);
+}
+
 const FIND_MAX: usize = 20;
 
 fn find_finished(sessions: &Sessions, board: &Board, word: &str) -> Result<Vec<String>, String> {
@@ -598,6 +629,7 @@ fn find_finished(sessions: &Sessions, board: &Board, word: &str) -> Result<Vec<S
     mark_merged(sessions, &mut all);
     for (card, mut f) in all {
         say_result(sessions, &card, &mut f);
+        say_told(sessions, &card, &mut f);
         let mut score = 0;
         let mut why = None;
         if words > 0 {
@@ -606,6 +638,7 @@ fn find_finished(sessions: &Sessions, board: &Board, word: &str) -> Result<Vec<S
                 conds.iter().map(|c| (t_in!(rl, "완료 조건"), *c)).collect();
             parts.extend(card.todo.lines().map(|l| (t_in!(rl, "할 일"), l)));
             parts.extend(card.log.iter().map(|l| (t_in!(rl, "기록"), l.as_str())));
+            parts.extend(f.told.iter().map(|t| (t_in!(rl, "사람의 말"), t.as_str())));
             let Some((n, w)) = done::score(&f, &parts, word) else {
                 continue;
             };
@@ -828,7 +861,7 @@ pub(crate) fn waiting_for(
         .filter(|c| !mine.contains(&c.number) && seen(&c.service))
         .filter_map(|c| {
             let (id, day, line) = last_result(sessions, c)?;
-            let f = done::Finished {
+            let mut f = done::Finished {
                 number: c.number,
                 title: c.title.clone(),
                 result: Some(line),
@@ -836,6 +869,7 @@ pub(crate) fn waiting_for(
                 service: c.service.clone(),
                 ..Default::default()
             };
+            say_told(sessions, c, &mut f);
             Some((id, f))
         })
         .collect();
@@ -999,6 +1033,7 @@ fn finished_chosen(
         .into_iter()
         .map(|(c, mut f)| {
             say_result(sessions, &c, &mut f);
+            say_told(sessions, &c, &mut f);
             if let Some(r) = &f.result
                 && let Some(m) =
                     dendra_core::personal::links::mark(l, &format!("{} {r}", f.title), &past)

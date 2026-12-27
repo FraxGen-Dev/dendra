@@ -538,3 +538,100 @@ fn 대화의_역할을_알_때만_한_줄을_싣는다() {
         .unwrap();
     assert_eq!(owned.replace(&format!("{line}\n"), ""), plain);
 }
+
+#[test]
+fn 역할_소개의_한_줄을_바꾸는_제안() {
+    let e = env("역할 소개 한 줄");
+    const INTRO: &str = "roles/마케팅/role.md";
+    const OLD: &str = "좋은 결과: 짧고 별 하나 리뷰 답글은 하루 안에 나온다";
+    const NEW: &str = "좋은 결과: 짧고 별 하나 리뷰 답글은 12시간 안에 나온다";
+    let text = format!(
+        "# 마케팅\n\n- 담당: 리뷰 답글\n- 권한: 읽기, 편집\n- 물려받는 곳: 기획\n- {OLD}\n"
+    );
+    commit_file(&e, INTRO, &text, "역할");
+    let node = card_node(&e, "카드 001 답글 기한");
+    let ask = |old: &str, new: &str| CuratorOp::Rule {
+        text: new.into(),
+        file: None,
+        replaces: Some(old.into()),
+        by: Some("노드 7의 에이전트".into()),
+        node: Some(node),
+        whom: None,
+    };
+    add_request(&e, node, "앞으로 리뷰 답글은 더 빨리 달자", None);
+    let err = op_err(&e, ask(OLD, NEW));
+    assert!(err.contains("사람이 직접 쓴 말이 아닙니다"), "{err}");
+    add_request(
+        &e,
+        node,
+        "마케팅 담당 소개에 별 하나 리뷰 답글이 아직 하루 안이라고 돼 있어. 12시간 안에로 맞춰줘. 권한은 읽기, 편집, 명령 실행으로 해",
+        None,
+    );
+    for (old, new) in [
+        ("권한: 읽기, 편집", "권한: 읽기, 편집, 명령 실행"),
+        ("물려받는 곳: 기획", "물려받는 곳: 12시간 기획"),
+        (OLD, "권한: 짧고 별 하나 리뷰 답글은 12시간 안에 나온다"),
+    ] {
+        let err = op_err(&e, ask(old, new));
+        assert!(err.contains("이 길로 바꾸지 않습니다"), "{err}");
+    }
+    let bare = CuratorOp::Rule {
+        text: NEW.into(),
+        file: Some(INTRO.into()),
+        replaces: None,
+        by: None,
+        node: Some(node),
+        whom: None,
+    };
+    let err = op_err(&e, bare);
+    assert!(err.contains("--replaces"), "{err}");
+    let head = head_of(&e);
+    let v = op(&e, ask(OLD, NEW));
+    let it = item(&v, "rule_add").clone();
+    assert_eq!(head_of(&e), head);
+    let Change::Add { path, .. } = &it.change else {
+        panic!()
+    };
+    assert_eq!((path.as_str(), it.replaces.as_deref()), (INTRO, Some(OLD)));
+    let press = |replaces: Option<&str>| CuratorOp::Confirm {
+        id: it.id,
+        approve: true,
+        replaces: replaces.map(str::to_string),
+        confirm: Some(crate::web::approve::confirm_word().into()),
+        by: Some("이 대표".into()),
+    };
+    for bad in [None, Some("권한: 읽기, 편집"), Some("담당: 리뷰 답글")] {
+        assert!(
+            matches!(handle(&e.s, &press(bad)), Response::Error { .. }),
+            "{bad:?}"
+        );
+    }
+    let place = CuratorOp::RulePlace {
+        id: it.id,
+        file: WORK.into(),
+    };
+    assert!(matches!(handle(&e.s, &place), Response::Error { .. }));
+    assert_eq!((read(&e, INTRO), head_of(&e)), (text.clone(), head));
+    let v = op(&e, CuratorOp::Status);
+    let near = item(&v, "rule_add").near.clone().unwrap();
+    assert_eq!((near.line.as_str(), near.claimed), (OLD, true));
+    let d = e.repo.join("drafts");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(
+        d.join("수정안.md"),
+        format!("# 수정안\n\n지금:\n\n- {OLD}\n\n바꿀 줄:\n\n- {NEW}\n"),
+    )
+    .unwrap();
+    std::fs::write(d.join("옛 소개.md"), format!("# 소개\n\n- {OLD}\n")).unwrap();
+    op(&e, press(Some(OLD)));
+    assert_eq!(read(&e, INTRO), text.replace("하루 안에", "12시간 안에"));
+    assert!(subjects(&e)[0].contains("역할 소개의 한 줄을 바꿈"));
+    let v = op(&e, CuratorOp::Status);
+    let left = serde_json::to_string(&v.items).unwrap();
+    assert!(
+        left.contains("옛 소개.md") && !left.contains("수정안.md"),
+        "{left}"
+    );
+    assert!(matches!(undo_of(&e, it.id), Response::Curator { .. }));
+    assert_eq!(read(&e, INTRO), text);
+}

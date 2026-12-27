@@ -309,7 +309,7 @@ fn scaled(text: &str, at: usize, number: &str, money_sign: bool) -> Option<(usiz
     Some((end, plain(total), eok))
 }
 
-const UNITS: [(&str, &str); 44] = [
+const UNITS: [(&str, &str); 46] = [
     ("개월차", "개월차"),
     ("년차", "년차"),
     ("일차", "일차"),
@@ -343,6 +343,8 @@ const UNITS: [(&str, &str); 44] = [
     (" days", "일"),
     (" day", "일"),
     ("-day", "일"),
+    (" weeks", "주"),
+    (" week", "주"),
     (" hours", "시간"),
     (" hour", "시간"),
     (" minutes", "분"),
@@ -376,6 +378,166 @@ pub fn colors(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
+const SPANS: [(&str, &str, &str); 8] = [
+    ("하루", "1", "일"),
+    ("이틀", "2", "일"),
+    ("사흘", "3", "일"),
+    ("나흘", "4", "일"),
+    ("열흘", "10", "일"),
+    ("보름", "15", "일"),
+    ("일주일", "7", "일"),
+    ("반년", "6", "개월"),
+];
+const COUNTS: [(&str, &str); 14] = [
+    ("한", "1"),
+    ("두", "2"),
+    ("세", "3"),
+    ("석", "3"),
+    ("네", "4"),
+    ("넉", "4"),
+    ("다섯", "5"),
+    ("여섯", "6"),
+    ("일곱", "7"),
+    ("여덟", "8"),
+    ("아홉", "9"),
+    ("열두", "12"),
+    ("열한", "11"),
+    ("열", "10"),
+];
+const COUNTED: [(&str, &str, bool); 12] = [
+    ("개월", "개월", true),
+    ("달", "개월", true),
+    ("시간", "시간", true),
+    ("번", "번", true),
+    ("명", "명", true),
+    ("판", "판", false),
+    ("곳", "곳", false),
+    ("건", "건", false),
+    ("개", "개", false),
+    ("주", "주", false),
+    ("배", "배", false),
+    ("회", "회", false),
+];
+const COUNTS_EN: [(&str, &str); 12] = [
+    ("one", "1"),
+    ("two", "2"),
+    ("three", "3"),
+    ("four", "4"),
+    ("five", "5"),
+    ("six", "6"),
+    ("seven", "7"),
+    ("eight", "8"),
+    ("nine", "9"),
+    ("ten", "10"),
+    ("eleven", "11"),
+    ("twelve", "12"),
+];
+const TAILS: [&str; 24] = [
+    "안",
+    "안에",
+    "안으로",
+    "이내",
+    "이내에",
+    "내",
+    "내에",
+    "뒤",
+    "뒤에",
+    "후",
+    "후에",
+    "전",
+    "전에",
+    "이상",
+    "만",
+    "만에",
+    "마다",
+    "씩",
+    "짜리",
+    "치",
+    "정도",
+    "쯤",
+    "동안",
+    "까지만",
+];
+const CLOSES: [&str; 12] = [
+    "이다",
+    "입니다",
+    "이며",
+    "이고",
+    "이면",
+    "이나",
+    "이라",
+    "이라서",
+    "이라고",
+    "이에요",
+    "이야",
+    "이었다",
+];
+
+fn worded(text: &str) -> Option<(usize, &'static str, &'static str)> {
+    let run = |s: &str| -> usize { s.find(|c: char| !c.is_alphanumeric()).unwrap_or(s.len()) };
+    if text.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        let n = run(text);
+        let (_, number) = COUNTS_EN
+            .iter()
+            .find(|(w, _)| text[..n].eq_ignore_ascii_case(w))?;
+        let rest = &text[n..];
+        let (u, unit) = UNITS.iter().find(|(u, _)| {
+            u.starts_with(' ')
+                && u.is_ascii()
+                && rest.starts_with(u)
+                && !rest[u.len()..].starts_with(|c: char| c.is_alphanumeric())
+        })?;
+        return Some((n + u.len(), number, unit));
+    }
+    let ends = |rest: &str| {
+        let tail = &rest[..run(rest)];
+        let whole = |t: &str| t.is_empty() || JOSA.contains(&t) || TAILS.contains(&t);
+        whole(tail)
+            || CLOSES
+                .iter()
+                .chain(&["다"])
+                .filter_map(|c| tail.strip_suffix(c))
+                .any(|t| whole(t) && (!t.is_empty() || tail != "다"))
+    };
+    let counted = |text: &str| -> Option<(usize, &'static str, &'static str)> {
+        let (w, number) = COUNTS.iter().find(|(w, _)| text.starts_with(w))?;
+        let rest = &text[w.len()..];
+        let spaced = rest.starts_with(' ');
+        let rest = rest.strip_prefix(' ').unwrap_or(rest);
+        let (u, unit, _) = COUNTED.iter().find(|(u, unit, close)| {
+            rest.starts_with(u)
+                && (spaced || *close)
+                && (*w != "한" || matches!(*unit, "개월" | "시간"))
+                && ends(&rest[u.len()..])
+        })?;
+        Some((w.len() + usize::from(spaced) + u.len(), number, unit))
+    };
+    let (len, number, unit) = match SPANS.iter().find(|(w, ..)| text.starts_with(w)) {
+        Some((w, n, u)) => (w.len(), *n, *u),
+        None => counted(text)?,
+    };
+    let rest = &text[len..];
+    if !ends(rest) {
+        return None;
+    }
+    if matches!(unit, "일" | "개월") {
+        let tail = &rest[..run(rest)];
+        let next = rest[tail.len()..].trim_start_matches(' ');
+        let often = tail == "에"
+            || (tail.is_empty()
+                && (next.starts_with(|c: char| c.is_ascii_digit()) || counted(next).is_some()));
+        let loose = text.starts_with("하루")
+            && tail.is_empty()
+            && !next.is_empty()
+            && next.starts_with(|c: char| c.is_alphanumeric())
+            && !TAILS.contains(&&next[..run(next)]);
+        if often || loose {
+            return None;
+        }
+    }
+    Some((len, number, unit))
+}
+
 pub fn values(text: &str) -> Vec<Value> {
     let b = text.as_bytes();
     let mut out = Vec::new();
@@ -395,6 +557,17 @@ pub fn values(text: &str) -> Vec<Value> {
             continue;
         }
         if !b[i].is_ascii_digit() {
+            if !text[..i].ends_with(char::is_alphanumeric)
+                && let Some((len, number, unit)) = worded(&text[i..])
+            {
+                out.push(Value {
+                    at: (i, i + len),
+                    number: number.into(),
+                    unit,
+                });
+                i += len;
+                continue;
+            }
             i += text[i..].chars().next().map_or(1, char::len_utf8);
             continue;
         }

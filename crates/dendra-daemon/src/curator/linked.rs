@@ -165,9 +165,16 @@ fn draft_hits(repo: &Path, c: &Said) -> Vec<LineEdit> {
         }
         files
     });
+    let shows_both = |e: &links::Entry| {
+        rules::bare(&e.raw) == rules::bare(&c.old)
+            && x.entries
+                .iter()
+                .any(|o| o.path == e.path && rules::bare(&o.raw) == rules::bare(&c.new))
+    };
     links::find(&x, c)
         .into_iter()
         .filter(|h| h.has_old && x.entries[h.at].path.starts_with("drafts/"))
+        .filter(|h| !shows_both(&x.entries[h.at]))
         .map(|h| {
             let e = &x.entries[h.at];
             LineEdit {

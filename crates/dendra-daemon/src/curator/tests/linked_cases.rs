@@ -1384,3 +1384,32 @@ fn 저장된_초안_줄은_지금_기준으로_다시_가린다() {
     assert!(seen.contains("7일 안에 신청한다"), "{seen}");
     assert!(!seen.contains("D1 38%"), "{seen}");
 }
+
+#[test]
+fn 역할_소개에_말로_쓴_옛_기한을_알린다() {
+    let e = env("이어진 말로 쓴 기한");
+    const OPS: &str = "company/rules/ops.md";
+    const OLD: &str = "스토어 별 하나 리뷰에는 하루 안에 답글을 단다";
+    const GOOD: &str = "- 좋은 결과: 짧고 별 하나 리뷰 답글은 하루 안에 나온다";
+    let rule = format!("---\nkind: rule\n---\n# 운영\n\n- {OLD}\n");
+    commit_file(&e, OPS, &rule, "뼈대");
+    commit_file(
+        &e,
+        "roles/마케팅/role.md",
+        &format!("---\nkind: role\n---\n# 마케팅\n\n- 담당: 스토어 리뷰 답글\n{GOOD}\n"),
+        "뼈대",
+    );
+    op(&e, CuratorOp::Status);
+    commit_file(
+        &e,
+        OPS,
+        &rule.replace("하루 안에", "12시간 안에"),
+        "손으로 고침",
+    );
+    let v = op(&e, CuratorOp::Status);
+    let seen: Vec<&str> = links_of(&v).links.iter().map(|l| l.old.as_str()).collect();
+    assert!(
+        seen.iter().any(|l| l.contains("하루 안에 나온다")),
+        "{seen:?}"
+    );
+}

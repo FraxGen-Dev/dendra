@@ -757,3 +757,91 @@ fn papers_of_a_past_month_are_records() {
         assert_eq!(past_paper(f, "2026-12-27"), past, "{f}");
     }
 }
+
+#[test]
+fn 말로_쓴_기한과_수를_값으로_읽는다() {
+    let got = |s: &str| -> Vec<String> {
+        values(s)
+            .into_iter()
+            .map(|v| format!("{}{}", v.number, v.unit))
+            .collect()
+    };
+    for (s, want) in [
+        ("답글은 하루 안에 나오고", "1일"),
+        ("답은 이틀이면 된다", "2일"),
+        ("첫 미팅 뒤 일주일 안에 답한다", "7일"),
+        ("유효기간은 보름", "15일"),
+        ("한 달 뒤, 두달 뒤", "1개월 2개월"),
+        ("반년 동안 석 달치", "6개월 3개월"),
+        ("광고는 하루 다섯 번까지", "5번"),
+        ("광고는 하루 5번까지", "5번"),
+        ("이틀에 한 번 본다", ""),
+        ("세 명이 두 시간씩", "3명 2시간"),
+        ("within two weeks, five days left", "2주 5일"),
+        ("2 weeks", "2주"),
+    ] {
+        assert_eq!(got(s).join(" "), want, "{s}");
+    }
+    for s in [
+        "타이틀 화면",
+        "보름달",
+        "세 개발자",
+        "두 달러",
+        "두 번째 판",
+        "하루 정리",
+        "하루 평균 매출",
+        "하루하루",
+        "한 번 더 본다",
+        "한 곳에 몰린 매출",
+        "무한 달리기",
+        "tone days",
+        "네, 번호를 드릴게요",
+    ] {
+        assert_eq!(got(s), Vec::<String>::new(), "{s}");
+    }
+}
+
+#[test]
+fn 말로_쓴_옛_기한이_남은_줄을_찾고_저절로_바꾸지는_않는다() {
+    let role = "- 좋은 결과: 짧은 해요체이며, 별 하나 리뷰 답글은 하루 안에 나오고 원인을 모르면 확인 중이라고 쓴다.";
+    let x = Index::new(&[(
+        "roles/마케팅/role.md".to_string(),
+        format!("# 마케팅\n\n- 담당: 스토어 리뷰 답글, 업데이트 노트\n{role}\n"),
+    )]);
+    let c = Change {
+        path: "company/rules/work.md".into(),
+        old: "스토어 별 하나 리뷰에는 하루 안에 답글을 단다. 원인을 아직 모르면 확인 중이라고 먼저 답한다.".into(),
+        new: "스토어 별 하나 리뷰에는 12시간 안에 답글을 단다. 원인을 아직 모르면 확인 중이라고 먼저 답한다.".into(),
+    };
+    let hits = find(&x, &c);
+    let first = &hits[0];
+    assert_eq!(x.entries[first.at].raw, role);
+    assert!(first.has_old && first.kind == Kind::Read && first.new_raw.is_none());
+
+    let x = Index::new(&[(
+        "company/rules/care.md".to_string(),
+        "# 응대\n\n- 환불 기한은 일주일이다\n- 보상 광고는 하루 다섯 번까지다\n".to_string(),
+    )]);
+    for (old, new, line) in [
+        (
+            "환불 기한은 7일이다",
+            "환불 기한은 14일이다",
+            "- 환불 기한은 일주일이다",
+        ),
+        (
+            "보상 광고는 하루 5번까지다",
+            "보상 광고는 하루 3번까지다",
+            "- 보상 광고는 하루 다섯 번까지다",
+        ),
+    ] {
+        let c = Change {
+            path: "company/rules/work.md".into(),
+            old: old.into(),
+            new: new.into(),
+        };
+        let hits = find(&x, &c);
+        assert_eq!(hits.len(), 1, "{old}");
+        assert_eq!(x.entries[hits[0].at].raw, line);
+        assert!(hits[0].has_old && hits[0].new_raw.is_none(), "{old}");
+    }
+}

@@ -3184,7 +3184,14 @@ fn apply_one(
             Ok(())
         }
         Change::Add { path, line } => {
-            let path = rule_place(repo, &path)?;
+            let intro = role_intro(&path).is_some();
+            if intro && !i.replaced.as_ref().is_some_and(|w| intro_swap(w, &line)) {
+                return Err(t!(
+                    "역할 소개에는 줄을 더하지 않고 있는 줄을 바꾸기만 합니다. 옛 줄이 그 사이에 바뀌었으면 다시 부탁하십시오."
+                )
+                .into());
+            }
+            let path = line_place(repo, &path)?;
             let line = rule_line(&line)?;
             let p = native(repo, &path);
             let fresh = new_head(repo, &path)
@@ -3209,6 +3216,9 @@ fn apply_one(
                     new
                 }
             };
+            if intro && role_fields(&old) != role_fields(&new) {
+                return Err(t!("역할의 권한 칸이 달라져 바꾸지 않았습니다.").into());
+            }
             if let Some(d) = p.parent() {
                 std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
             }
@@ -3575,7 +3585,7 @@ fn take_old(repo: &Path, i: &mut Item, seen: Option<&str>) -> Result<(), String>
     let (Some(seen), Change::Add { path, .. }) = (seen, &i.change) else {
         return Ok(());
     };
-    let path = rule_place(repo, path)?;
+    let path = line_place(repo, path)?;
     let text = committed_text(repo, &path)?;
     let hits: Vec<usize> = rules::list_lines(&text)
         .into_iter()
@@ -3587,7 +3597,11 @@ fn take_old(repo: &Path, i: &mut Item, seen: Option<&str>) -> Result<(), String>
     };
     i.replaced = text.lines().nth(k).map(str::to_string);
     let repo_lang = lang::repo(repo);
-    i.what = t_in!(repo_lang, "회사 규칙의 한 줄을 바꿈: {path}", path = path);
+    i.what = if role_intro(&path).is_some() {
+        t_in!(repo_lang, "역할 소개의 한 줄을 바꿈: {path}", path = path)
+    } else {
+        t_in!(repo_lang, "회사 규칙의 한 줄을 바꿈: {path}", path = path)
+    };
     Ok(())
 }
 
@@ -4207,12 +4221,14 @@ fn locate_rule(repo: &Path, claim: &str) -> Option<(String, String)> {
         return None;
     }
     let mut hits = Vec::new();
+    let mut intros = Vec::new();
     for f in tracked(repo).ok()? {
         let low = fold(&f);
         let company = low.starts_with("company/")
             && low.ends_with(".md")
             && low != dendra_core::personal::links::CHANGES_PATH;
-        if !company && service_of_rule(&f).is_none() {
+        let intro = role_intro(&f).is_some();
+        if !company && !intro && service_of_rule(&f).is_none() && team::role_of(&f).is_none() {
             continue;
         }
         let Some(text) = rule_text(repo, &f) else {
@@ -4222,9 +4238,13 @@ fn locate_rule(repo: &Path, claim: &str) -> Option<(String, String)> {
             .iter()
             .filter(|(_, l)| *l == claim)
             .count();
-        if n > 0 && rule_place(repo, &f).is_ok() {
-            hits.extend(std::iter::repeat_n((f, claim.to_string()), n));
+        if n > 0 && line_place(repo, &f).is_ok() {
+            let to = if intro { &mut intros } else { &mut hits };
+            to.extend(std::iter::repeat_n((f, claim.to_string()), n));
         }
+    }
+    if hits.is_empty() {
+        hits = intros;
     }
     (hits.len() == 1).then(|| hits.remove(0))
 }
@@ -4251,6 +4271,7 @@ fn near_line(repo: &Path, i: &Item) -> Option<Near> {
     });
     let (old, claimed) = match claimed {
         Some(c) => (c, true),
+        None if role_intro(path).is_some() => return None,
         None => (rules::nearest(&text, line)?, false),
     };
     Some(Near {
@@ -4830,6 +4851,38 @@ const RULE_EVIDENCE_CHARS: usize = 400;
 const RULE_PENDING_EACH: usize = 5;
 const RULE_PENDING_ALL: usize = 20;
 
+fn role_intro(path: &str) -> Option<&str> {
+    let mut p = path.split('/');
+    match (p.next(), p.next(), p.next(), p.next()) {
+        (Some("roles"), Some(r), Some("role.md"), None)
+            if !r.starts_with(['_', '.']) && !BASE_ROLES.contains(&r) =>
+        {
+            Some(r)
+        }
+        _ => None,
+    }
+}
+
+fn line_place(repo: &Path, raw: &str) -> Result<String, String> {
+    if clean(raw).is_some_and(|p| role_intro(&p).is_some()) {
+        return accept(repo, &tracked(repo)?, raw, false);
+    }
+    rule_place(repo, raw)
+}
+
+fn intro_swap(old: &str, new: &str) -> bool {
+    let name = |s: &str| -> Option<String> {
+        let s = rules::bare(s).replace("**", "").replace('：', ":");
+        s.split_once(':').map(|(n, _)| n.trim().to_string())
+    };
+    let (a, b) = (name(old), name(new));
+    a == b
+        && a.is_some_and(|n| {
+            let n = n.split(['(', '（']).next().unwrap_or("").trim();
+            !guarded(n) && n != team::BUILDS_ON.0 && !n.eq_ignore_ascii_case(team::BUILDS_ON.1)
+        })
+}
+
 fn rule_place(repo: &Path, raw: &str) -> Result<String, String> {
     let known = tracked(repo)?;
     if clean(raw).is_some_and(|p| p.eq_ignore_ascii_case(team::GOALS)) {
@@ -5040,11 +5093,11 @@ fn move_rule(sessions: &Sessions, id: u32, file: &str) -> Result<Response, Strin
     let _g = lock();
     let mut st = load(sessions)?;
     let path = rule_place(&repo, file)?;
-    let Some(i) = st
-        .items
-        .iter_mut()
-        .find(|i| i.id == id && i.state == "confirm" && matches!(i.change, Change::Add { .. }))
-    else {
+    let stays =
+        |i: &Item| matches!(&i.change, Change::Add { path, .. } if role_intro(path).is_some());
+    let Some(i) = st.items.iter_mut().find(|i| {
+        i.id == id && i.state == "confirm" && matches!(i.change, Change::Add { .. }) && !stays(i)
+    }) else {
         return Err(t!(
             "확인 기다림 {id}이(가) 없거나 이미 정해졌습니다.",
             id = id
@@ -5318,6 +5371,27 @@ fn suggest(
         let c = chained.as_ref()?;
         Some((c.path.clone(), c.replaces.clone()?))
     });
+    let intro = found.as_ref().is_some_and(|(p, _)| role_intro(p).is_some());
+    if let Some((_, old)) = found.as_ref().filter(|_| intro)
+        && !intro_swap(old, &line)
+    {
+        return Err(t!(
+            "역할 소개의 이 줄은 이 길로 바꾸지 않습니다. 권한, 하지 않는 일, 보고 대상, 모델은 사람이 \"우리 팀\"에서 고칩니다. \
+             다른 줄은 앞의 이름(예: \"좋은 결과\")을 그대로 두고 올리십시오."
+        )
+        .into());
+    }
+    if found.is_none()
+        && file
+            .and_then(clean)
+            .is_some_and(|p| role_intro(&p).is_some())
+    {
+        return Err(t!(
+            "역할 소개에는 줄을 더하지 않고 있는 줄을 바꾸기만 합니다. 그 파일의 옛 줄을 글자 그대로 --replaces \"<옛 줄>\"로 대어 \
+             다시 올리십시오."
+        )
+        .into());
+    }
     let service = node.and_then(|n| service_of_node(sessions, n));
     let own_change = || {
         let (Some(n), Some((_, old))) = (node, &found) else {
@@ -5421,12 +5495,11 @@ fn suggest(
             };
             let src = sources_of(sessions, n);
             agreed = said::agreed(sessions, n, &line);
-            if !asked.iter().any(|a| says_rule(a))
-                && !spoken(&line, &src)
-                && !said::in_one_message(&line, &src)
-                && !changed(&src)
-                && agreed.is_none()
-            {
+            let ruled = !intro
+                && (asked.iter().any(|a| says_rule(a))
+                    || spoken(&line, &src)
+                    || said::in_one_message(&line, &src));
+            if !ruled && !changed(&src) && agreed.is_none() {
                 return Err(t!(
                     "회사 규칙 제안을 올리지 않았습니다. 사람이 직접 쓴 말이 아닙니다. 지금은 이 일에만 따르고, 올릴 문장을 따옴표로 \
                      보이며 규칙으로 올릴지 물으십시오. \"응\"이면 그 문장 그대로 올립니다. \"응\" 뒤였어도 문장을 다시 보여 한 번 더 \
@@ -5481,7 +5554,11 @@ fn suggest(
             id: 0,
             kind: "rule_add".into(),
             state: "confirm".into(),
-            what: t_in!(repo_lang, "회사 규칙에 한 줄 더함: {path}", path = path),
+            what: if intro {
+                t_in!(repo_lang, "역할 소개의 한 줄을 바꿈: {path}", path = path)
+            } else {
+                t_in!(repo_lang, "회사 규칙에 한 줄 더함: {path}", path = path)
+            },
             why: match node {
                 Some(n) => match crate::cards::roles_of(sessions, n).0.first() {
                     Some((no, _)) => t!(
@@ -5624,7 +5701,10 @@ fn confirm(
         if merged {
             t!("회사 규칙의 줄을 합쳤습니다: {what}", what = i.what)
         } else if rule {
-            t!("회사 규칙에 넣었습니다: {what}", what = i.what)
+            match &i.change {
+                Change::Add { path, .. } if role_intro(path).is_some() => i.what.clone(),
+                _ => t!("회사 규칙에 넣었습니다: {what}", what = i.what),
+            }
         } else {
             t!("\"묻지 않고 할 것\"에 적었습니다: {what}", what = i.what)
         }

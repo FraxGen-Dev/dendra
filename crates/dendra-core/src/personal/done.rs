@@ -55,6 +55,43 @@ pub struct Finished {
     pub put: Option<(bool, String)>,
     pub seen: Option<String>,
     pub service: Option<String>,
+    pub told: Option<String>,
+}
+
+const TOLD_MAX: usize = 150;
+const TOLD_REQUEST: usize = 600;
+
+pub fn told(requests: &[String], head: &str) -> Option<String> {
+    use super::links::values;
+    let known = values(head);
+    let mut out: Vec<String> = Vec::new();
+    for r in requests {
+        let r = r.trim();
+        if r.chars().count() > TOLD_REQUEST || r.starts_with(['<', '[', '#', '-', '|', '>']) {
+            continue;
+        }
+        let mut said = Vec::new();
+        let mut new = false;
+        for s in r
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.starts_with(['-', '*', '|', '>', '#', '<', '[']))
+            .flat_map(sentences)
+        {
+            let v = values(s);
+            if v.is_empty() || s.ends_with(['?', '？']) {
+                continue;
+            }
+            new |= v
+                .iter()
+                .any(|v| !v.unit.is_empty() && !known.iter().any(|k| k.same(v)));
+            said.push(s);
+        }
+        if new {
+            out.push(said.join(" "));
+        }
+    }
+    (!out.is_empty()).then(|| clean(&out.join(" / "), TOLD_MAX))
 }
 
 pub fn clean(s: &str, max: usize) -> String {
@@ -340,6 +377,13 @@ pub(super) fn line_of(l: Lang, f: &Finished, result_max: usize) -> String {
     if let Some(seen) = &f.seen {
         s.push_str(&t_in!(l, " [사람이 확인함: {seen}]", seen = seen));
     }
+    if let Some(told) = &f.told {
+        s.push_str(&t_in!(
+            l,
+            " [사람이 이 일에서 한 말: \"{told}\"]",
+            told = told
+        ));
+    }
     s
 }
 
@@ -365,7 +409,7 @@ pub fn note(l: Lang, cards: &[Finished]) -> String {
     let mut used = 0;
     for f in cards.iter().take(NOTE_CARDS) {
         let line = line_of(l, f, NOTE_RESULT_MAX);
-        used += line.chars().count() + 3;
+        used += line.chars().count() + 3 - f.told.as_ref().map_or(0, |t| t.chars().count());
         if used > NOTE_MAX {
             break;
         }
@@ -474,6 +518,40 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn 결과에_없는_값을_전한_말만_싣는다() {
+        let r = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let head = "브릿지 입장: 가온 2억 확정이어도 입장은 그대로";
+        let said =
+            "가온은 다른 곳이 빠져도 2억 확정이래. 1월 15일까지 서류 달래. 2억이면 바뀌는 거 있어?";
+        assert_eq!(
+            told(&r(&[said]), head).as_deref(),
+            Some("가온은 다른 곳이 빠져도 2억 확정이래. 1월 15일까지 서류 달래.")
+        );
+        assert_eq!(
+            told(&r(&["가온은 2억 확정이래.", "좋아 그렇게 해"]), head),
+            None
+        );
+        let long = format!("{} 3억이다.", "가".repeat(700));
+        assert_eq!(
+            told(
+                &r(&["<붙임> 3억 확정", "메모 고쳐줘\n- 매출 3억", &long]),
+                head
+            ),
+            None
+        );
+        let f = Finished {
+            number: 31,
+            title: "브릿지".into(),
+            told: told(&r(&[said]), head),
+            ..Default::default()
+        };
+        assert!(
+            note(Lang::Ko, std::slice::from_ref(&f)).contains("[사람이 이 일에서 한 말: \"가온은")
+        );
+        assert!(note(Lang::En, &[f]).contains("[What the person said in this job: \""));
+    }
 
     #[test]
     fn 원본에_넣은_상태와_사람이_확인한_것은_기록에서_읽는다() {

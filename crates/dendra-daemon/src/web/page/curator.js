@@ -289,6 +289,7 @@
   function ruleItem(it) {
     const c = it.change || {};
     const near = it.near || null;
+    const intro = /^roles\/[^/]+\/role\.md$/.test(c.path || '');
     const newWord = !!it.word || revealed.has(it.id);
     const oldWord = newWord || !!(near && near.ask);
     const replace = near ? el('button', { type: 'button', class: near.claimed ? 'primary' : null }, t('바꾸기')) : null;
@@ -319,7 +320,7 @@
       if (old != null) body.links = links.keys();
       if (approve && tc) body.confirm = tc.input.value;
       try {
-        await act('/api/curator/confirm', body, approve ? t('회사 규칙에 넣었습니다.') : t('넣지 않았습니다.'));
+        await act('/api/curator/confirm', body, approve ? (intro ? t('역할 소개를 바꿨습니다.') : t('회사 규칙에 넣었습니다.')) : t('넣지 않았습니다.'));
         revealed.delete(it.id);
         edit.done();
       } catch (e) {
@@ -358,7 +359,7 @@
       try { await act('/api/curator/place', { id: it.id, file: select.value }, t('넣을 곳을 바꿨습니다.')); }
       catch (e) { select.value = c.path; }
     });
-    const place = !sides && places.length > 1
+    const place = !sides && !intro && places.length > 1
       ? el('div', { class: 'rword' }, el('label', { for: select.id }, t('넣을 곳')), select)
       : null;
     let typing = null;
@@ -368,24 +369,24 @@
     }
     const lines = near
       ? el('div', { class: 'rpair' },
-        el('p', { class: 'ask-h' }, near.claimed ? t('이 규칙을 바꾸자고 합니다') : t('비슷한 규칙이 이미 있습니다')),
+        el('p', { class: 'ask-h' }, near.claimed ? (intro ? t('역할 소개의 이 줄을 바꾸자고 합니다') : t('이 규칙을 바꾸자고 합니다')) : t('비슷한 규칙이 이미 있습니다')),
         el('p', { class: 'side-h' }, t('지금 있는 줄')),
         el('p', { class: 'rline old', dir: 'auto' }, '- ' + near.line),
-        el('p', { class: 'side-h' }, t('새 규칙')),
+        el('p', { class: 'side-h' }, intro ? t('새 줄') : t('새 규칙')),
         el('p', { class: 'rline', dir: 'auto' }, '- ' + (c.line || '')))
       : el('p', { class: 'rline', dir: 'auto' }, '- ' + (c.line || ''));
-    const buttons = sides ? [...sideButtons.map(b => b.el), no]
+    const buttons = intro ? [replace, no] : sides ? [...sideButtons.map(b => b.el), no]
       : near && !near.claimed ? [yes, replace, no] : [replace, yes, no];
     const hint = sides && sides.whom
       ? el('p', { class: 'muted' }, t('에이전트의 제안: {place}', { place: nm(sides.whom.role ? sides.role : sides.all) })
         + (sides.whom.why ? ' (' + sides.whom.why + ')' : ''))
       : null;
-    return el('article', { class: 'grp aitem curator-rule', 'aria-label': t('회사 규칙 제안') },
-      el('p', { class: 'ameta' }, t('회사 규칙 제안') + ' · ' + it.by + ' · ' + when(it.at)),
+    return el('article', { class: 'grp aitem curator-rule', 'aria-label': intro ? t('역할 소개 고침 제안') : t('회사 규칙 제안') },
+      el('p', { class: 'ameta' }, (intro ? t('역할 소개 고침 제안') : t('회사 규칙 제안')) + ' · ' + it.by + ' · ' + when(it.at)),
       lines,
       near ? links.el : null,
       place,
-      near || place || sides ? null : el('p', { class: 'muted' }, t('넣을 곳: {path} 끝에 한 줄', { path: nm(c.path) })),
+      near || place || sides ? null : intro ? el('p', { class: 'muted' }, t('바꿀 옛 줄이 그 사이에 달라졌습니다. 대화에서 다시 부탁하십시오.')) : el('p', { class: 'muted' }, t('넣을 곳: {path} 끝에 한 줄', { path: nm(c.path) })),
       hint,
       near && !place ? el('p', { class: 'muted' }, nm(c.path)) : null,
       el('p', { class: 'areason' }, asked.length ? t('근거(사람이 대화에서 한 말):') : t('사람이 직접 올렸습니다.')),
