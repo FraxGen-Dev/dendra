@@ -142,6 +142,16 @@ pub fn secret_key(key: &str) -> bool {
         || k.ends_with("pass")
 }
 
+const BROAD: [&str; 3] = ["키", "인증", "비밀"];
+
+fn plain(key: &str, value: &str) -> bool {
+    let rest = BROAD.iter().fold(key.to_string(), |k, w| k.replace(w, " "));
+    let strong = key.contains("비밀번호") || secret_key(&rest);
+    !strong
+        && !value.chars().any(|c| c.is_ascii_alphabetic())
+        && value.chars().filter(char::is_ascii_digit).count() < 4
+}
+
 fn userinfo(line: &str) -> (String, bool) {
     let mut out = String::with_capacity(line.len());
     let mut any = false;
@@ -289,7 +299,8 @@ fn line_kv(line: &str) -> (String, bool) {
             }
             j = scan(j);
         }
-        if j > vstart && &line[vstart..j] != MASK {
+        if j > vstart && &line[vstart..j] != MASK && !plain(&line[k_start..k_end], &line[vstart..j])
+        {
             spans.push((vstart, j));
         }
     }
@@ -556,6 +567,30 @@ mod tests {
         assert_eq!(m["args"][1], "****");
         assert_eq!(m["args"][3], "****");
         assert_eq!(m["args"][5], "보임");
+    }
+
+    #[test]
+    fn 흔한_한글_말_뒤의_보통_값은_보인다() {
+        for s in [
+            "현장 키오스크: 정문 옆에 있다",
+            "- 로그인 이중 인증: 설계 회고",
+            "쿠키: 3월 5일까지 판다",
+            "비밀 상자: 레벨 40",
+        ] {
+            assert_eq!(text(s), (s.to_string(), false));
+        }
+        for (s, hidden) in [
+            ("접속 키: abcd", "abcd"),
+            ("인증번호: 482913", "482913"),
+            ("비밀 키=가나1234", "가나1234"),
+            ("비밀번호: 하나둘셋", "하나둘셋"),
+            ("관리자 암호: 봄여름", "봄여름"),
+            ("토큰: 가나다", "가나다"),
+            ("키패스워드: 봄", "봄"),
+        ] {
+            let (t, any) = text(s);
+            assert!(any && !t.contains(hidden), "{s} → {t}");
+        }
     }
 
     #[test]

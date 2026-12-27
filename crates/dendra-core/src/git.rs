@@ -369,6 +369,10 @@ pub fn head(dir: &Path, timeout: Duration) -> Result<Option<String>, Fail> {
     Ok((out.success && !h.is_empty()).then_some(h))
 }
 
+pub fn quick_head(dir: &Path) -> Option<String> {
+    peek_head(dir, &Opts::new(Duration::from_secs(1)).read_only()).flatten()
+}
+
 fn peeking(dir: &Path, opts: &Opts<'_>) -> Option<peek::Repo> {
     if opts.program != "git"
         || opts.stdin.is_some()

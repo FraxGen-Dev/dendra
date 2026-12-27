@@ -33,6 +33,18 @@ impl Hay {
         Hay { joined, words }
     }
 
+    pub(super) fn holds(&self, name: &str) -> bool {
+        self.joined.contains(name)
+    }
+
+    pub(super) fn begins(&self, name: &str) -> bool {
+        self.joined.starts_with(name)
+    }
+
+    pub(super) fn words(&self) -> &[String] {
+        &self.words
+    }
+
     fn has(&self, term: &str) -> bool {
         if term.is_ascii() {
             let number = term.bytes().all(|b| b.is_ascii_digit());
@@ -103,6 +115,16 @@ pub(super) fn terms_of(run: &str) -> Vec<String> {
 }
 
 impl Query {
+    pub fn all(phrases: &[Query]) -> Query {
+        let mut q = Query::default();
+        for p in phrases {
+            for t in p.terms.keys() {
+                *q.terms.entry(t.clone()).or_insert(0.0) += 1.0;
+            }
+        }
+        q
+    }
+
     pub fn is_empty(&self) -> bool {
         self.terms.is_empty()
     }

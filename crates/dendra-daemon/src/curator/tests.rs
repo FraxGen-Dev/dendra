@@ -4678,3 +4678,35 @@ fn 다른_대화의_제안은_닫지_않는다() {
     assert_eq!(v.len(), 2, "{v:?}");
     assert!(waiting(&press(first[0], Some(was))).is_empty());
 }
+
+#[test]
+fn 함께_올린_다른_말은_눌러_적은_줄에_남고_값만_바꿔도_남는다() {
+    let e = env("수첩 다른 말");
+    let node = card_node(&e, "카드 001 안내");
+    add_request(&e, node, "우리는 다 유선 스캐너를 써", None);
+    propose(
+        &e,
+        node,
+        &[(
+            "스캐너",
+            "유선 스캐너를 쓴다 (다른 말: 바코드 리더기, 리더)",
+        )],
+    );
+    let i = proposed(&e);
+    assert_eq!(lines_of(&i)[0].value, "유선 스캐너를 쓴다");
+    op(&e, pick(&i, &[0]));
+    let file = || dendra_core::personal::facts::committed(&e.repo);
+    assert!(
+        file().contains("- 스캐너: 유선 스캐너를 쓴다 (다른 말: 바코드 리더기, 리더)\n"),
+        "{}",
+        file()
+    );
+    add_request(&e, node, "이제 무선 스캐너를 써", None);
+    propose(&e, node, &[("스캐너", "무선 스캐너를 쓴다")]);
+    op(&e, pick(&proposed(&e), &[0]));
+    assert!(
+        file().contains("- 스캐너: 무선 스캐너를 쓴다 (다른 말: 바코드 리더기, 리더)\n"),
+        "{}",
+        file()
+    );
+}

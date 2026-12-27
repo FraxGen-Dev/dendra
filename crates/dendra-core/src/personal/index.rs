@@ -3,10 +3,11 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use super::called::{self, Called};
 use super::company::{self, Rule, Snapshot};
 use super::meaning::Meaning;
 use super::pick::{self, Hay, Query};
-use super::{done, facts, links, mask, suspect};
+use super::{done, facts, links, mask, shape, suspect};
 use crate::lang::Lang;
 use crate::t_in;
 
@@ -30,6 +31,8 @@ const FOLLOW_FILE: usize = 12;
 const RANK_SOFT: f32 = 2.0;
 const MEANING_WEIGHT: f32 = 0.5;
 const MEANING_HOLD: usize = 3;
+const ALL_SOFT: f32 = 10.0;
+const ABOUT_WEIGHT: f32 = 2.0;
 const SHARED: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -102,6 +105,46 @@ pub struct Index {
     rare: Vec<Vec<String>>,
     by_word: HashMap<String, Vec<usize>>,
     meaning: OnceLock<Meaning>,
+    made: HashMap<u64, std::ops::Range<usize>>,
+}
+
+#[derive(Default)]
+struct Reuse<'a> {
+    old: Option<&'a Index>,
+    from: Vec<Option<usize>>,
+    made: HashMap<u64, std::ops::Range<usize>>,
+}
+
+impl Reuse<'_> {
+    fn take(&self, key: u64, items: &mut Vec<Item>, marks: &mut Vec<String>) -> Option<usize> {
+        let old = self.old?;
+        let at = old.made.get(&key)?.clone();
+        for i in at.clone() {
+            let x = &old.items[i];
+            if matches!(x.kind, Kind::Fact | Kind::Tried) {
+                marks.resize(items.len(), String::new());
+                marks.push(old.marks[i].clone());
+            }
+            items.push(Item {
+                mark: None,
+                owner: None,
+                ..x.clone()
+            });
+        }
+        Some(at.start)
+    }
+
+    fn done(&mut self, key: u64, start: usize, end: usize, old: Option<usize>) {
+        self.from
+            .extend((start..end).map(|i| old.map(|o| o + i - start)));
+        self.made.insert(key, start..end);
+    }
+}
+
+fn file_key(l: Lang, rule: bool, path: &str, text: &str) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (l == Lang::En, rule, path, text).hash(&mut h);
+    h.finish()
 }
 
 pub fn split_rules(rules: Vec<Rule>) -> (Vec<Rule>, Vec<Rule>) {
@@ -239,12 +282,8 @@ pub fn written_rule(text: &str, line: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-pub fn build(l: Lang, files: &[(String, String)], rules: &[Rule]) -> Index {
-    let mut items = Vec::new();
-    let mut changes = String::new();
-    let mut checked = String::new();
-    let mut marks: Vec<String> = Vec::new();
-    let item = |kind: Kind, path: &str, name: &str, text: String| Item {
+fn item(kind: Kind, path: &str, name: &str, text: String) -> Item {
+    Item {
         kind,
         name: safe(name, 40),
         text,
@@ -255,144 +294,183 @@ pub fn build(l: Lang, files: &[(String, String)], rules: &[Rule]) -> Index {
         card: None,
         mark: None,
         owner: None,
-    };
-    for (path, text) in files.iter().filter(|(p, _)| reads(p)) {
-        let parts: Vec<&str> = path.split('/').collect();
-        match parts.as_slice() {
-            ["company", "changes.md"] => changes = text.clone(),
-            ["company", "checked.md"] => checked = text.clone(),
-            ["company", f @ ("facts.md" | "tried.md")] => {
-                let kind = if *f == "facts.md" {
-                    Kind::Fact
-                } else {
-                    Kind::Tried
-                };
-                let raw: Vec<&str> = text.lines().collect();
-                let parsed = facts::parse(text);
-                let lines = facts::lines_of(&parsed);
-                for (fact, line) in parsed.into_iter().zip(lines) {
-                    marks.resize(items.len(), String::new());
-                    marks.push(facts::mark(&line));
-                    let mut x = item(kind, path, &fact.name, safe(&fact.line(), ITEM_CHARS));
-                    if let Some((_, value)) = raw.get(fact.at).and_then(|l| facts::split(l)) {
-                        x.also = safe(&facts::split_also(&value).1.join(" "), 80);
-                    }
-                    items.push(x);
+    }
+}
+
+fn parse_file(l: Lang, path: &str, text: &str, items: &mut Vec<Item>, marks: &mut Vec<String>) {
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts.as_slice() {
+        ["company", f @ ("facts.md" | "tried.md")] => {
+            let kind = if *f == "facts.md" {
+                Kind::Fact
+            } else {
+                Kind::Tried
+            };
+            let raw: Vec<&str> = text.lines().collect();
+            let parsed = facts::parse(text);
+            let lines = facts::lines_of(&parsed);
+            for (fact, line) in parsed.into_iter().zip(lines) {
+                marks.resize(items.len(), String::new());
+                marks.push(facts::mark(&line));
+                let mut x = item(kind, path, &fact.name, safe(&fact.line(), ITEM_CHARS));
+                if let Some((_, value)) = raw.get(fact.at).and_then(|l| facts::split(l)) {
+                    x.also = safe(&facts::split_also(&value).1.join(" "), 80);
                 }
-            }
-            ["company", "decisions", file] => {
-                let title = heading(text).unwrap_or(file.trim_end_matches(".md"));
-                let date = field(text, ["날짜", "Date"]).unwrap_or_default();
-                for line in body_lines(text) {
-                    let head = line.split(':').next().unwrap_or_default();
-                    if ["날짜", "상태", "Date", "Status"].contains(&head) {
-                        continue;
-                    }
-                    let mut x = item(
-                        Kind::Decision,
-                        path,
-                        title,
-                        safe(&format!("{title}: {line}"), ITEM_CHARS),
-                    );
-                    x.date = safe(date, 10);
-                    items.push(x);
-                }
-            }
-            ["board", "cards", file] => {
-                let state = field(text, ["상태", "Status"])
-                    .and_then(|v| v.split_whitespace().next())
-                    .and_then(crate::board::State::parse);
-                let dropped = (state == Some(crate::board::State::Cancelled))
-                    .then(|| dropped_why(text))
-                    .flatten();
-                if state != Some(crate::board::State::Done) && dropped.is_none() {
-                    continue;
-                }
-                let Some(number) = file
-                    .split('-')
-                    .next()
-                    .and_then(|n| n.trim_end_matches(".md").parse::<u32>().ok())
-                else {
-                    continue;
-                };
-                let title = heading(text).unwrap_or_default();
-                let title = title
-                    .trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ')
-                    .to_string();
-                let service = field(text, ["서비스 / 기능", "Service / feature"])
-                    .or_else(|| field(text, ["서비스", "Service"]))
-                    .and_then(|v| v.split('/').next())
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .map(String::from);
-                if let Some((day, why)) = dropped {
-                    let line = t_in!(
-                        l,
-                        "{title}(카드 {number}): 하지 않기로 하고 취소함. 까닭: {why}",
-                        title = short(&title, 50),
-                        number = format!("{number:03}"),
-                        why = why
-                    );
-                    let mut x = item(Kind::Decision, path, &title, safe(&line, ITEM_CHARS));
-                    x.date = day;
-                    x.service = service;
-                    items.push(x);
-                    continue;
-                }
-                let log: Vec<String> = text
-                    .lines()
-                    .filter(|l| l.starts_with("- 20"))
-                    .map(String::from)
-                    .collect();
-                let logged = done::logged(&log);
-                let line = match &logged {
-                    Some((_, r)) => format!("{number:03} {}: {r}", short(&title, 50)),
-                    None => format!("{number:03} {}", short(&title, 50)),
-                };
-                let mut x = item(Kind::Done, path, &title, safe(&line, ITEM_CHARS));
-                x.card = Some(number);
-                x.date = logged.map(|d| d.0).unwrap_or_default();
-                x.service = service;
                 items.push(x);
             }
-            ["skills", dir, _] => {
-                let head = company::front(text).map(|(h, _)| h).unwrap_or_default();
-                let name = company::front_value(head, "name").unwrap_or(dir);
-                let about = company::front_value(head, "description")
-                    .or_else(|| body_lines(text).first().copied())
-                    .unwrap_or_default();
-                items.push(item(
-                    Kind::Howto,
-                    path,
-                    name,
-                    safe(&format!("{name}: {about}"), ITEM_CHARS),
-                ));
-            }
-            ["services", service, _] => {
-                for line in body_lines(text) {
-                    let mut x = item(Kind::Howto, path, line, safe(line, ITEM_CHARS));
-                    x.service = Some((*service).to_string());
-                    items.push(x);
-                }
-            }
-            _ => {}
         }
-    }
-    for r in rules {
-        for line in body_lines(&r.body) {
-            let mut x = item(Kind::Rule, &r.path, line, safe(line, ITEM_CHARS));
-            x.service = super::rules_note::service_of(&r.path).map(String::from);
-            x.owner = super::team::role_of(&r.path)
-                .map(|dir| t_in!(l, "역할 {name}", name = role_name(l, &r.title, dir)));
+        ["company", "decisions", file] => {
+            let title = heading(text).unwrap_or(file.trim_end_matches(".md"));
+            let date = field(text, ["날짜", "Date"]).unwrap_or_default();
+            for line in body_lines(text) {
+                let head = line.split(':').next().unwrap_or_default();
+                if ["날짜", "상태", "Date", "Status"].contains(&head) {
+                    continue;
+                }
+                let mut x = item(
+                    Kind::Decision,
+                    path,
+                    title,
+                    safe(&format!("{title}: {line}"), ITEM_CHARS),
+                );
+                x.date = safe(date, 10);
+                items.push(x);
+            }
+        }
+        ["board", "cards", file] => {
+            let state = field(text, ["상태", "Status"])
+                .and_then(|v| v.split_whitespace().next())
+                .and_then(crate::board::State::parse);
+            let dropped = (state == Some(crate::board::State::Cancelled))
+                .then(|| dropped_why(text))
+                .flatten();
+            if state != Some(crate::board::State::Done) && dropped.is_none() {
+                return;
+            }
+            let Some(number) = file
+                .split('-')
+                .next()
+                .and_then(|n| n.trim_end_matches(".md").parse::<u32>().ok())
+            else {
+                return;
+            };
+            let title = heading(text).unwrap_or_default();
+            let title = title
+                .trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ')
+                .to_string();
+            let service = field(text, ["서비스 / 기능", "Service / feature"])
+                .or_else(|| field(text, ["서비스", "Service"]))
+                .and_then(|v| v.split('/').next())
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(String::from);
+            if let Some((day, why)) = dropped {
+                let line = t_in!(
+                    l,
+                    "{title}(카드 {number}): 하지 않기로 하고 취소함. 까닭: {why}",
+                    title = short(&title, 50),
+                    number = format!("{number:03}"),
+                    why = why
+                );
+                let mut x = item(Kind::Decision, path, &title, safe(&line, ITEM_CHARS));
+                x.date = day;
+                x.service = service;
+                items.push(x);
+                return;
+            }
+            let log: Vec<String> = text
+                .lines()
+                .filter(|l| l.starts_with("- 20"))
+                .map(String::from)
+                .collect();
+            let logged = done::logged(&log);
+            let line = match &logged {
+                Some((_, r)) => format!("{number:03} {}: {r}", short(&title, 50)),
+                None => format!("{number:03} {}", short(&title, 50)),
+            };
+            let mut x = item(Kind::Done, path, &title, safe(&line, ITEM_CHARS));
+            x.card = Some(number);
+            x.date = logged.map(|d| d.0).unwrap_or_default();
+            x.service = service;
             items.push(x);
         }
+        ["skills", dir, _] => {
+            let head = company::front(text).map(|(h, _)| h).unwrap_or_default();
+            let name = company::front_value(head, "name").unwrap_or(dir);
+            let about = company::front_value(head, "description")
+                .or_else(|| body_lines(text).first().copied())
+                .unwrap_or_default();
+            items.push(item(
+                Kind::Howto,
+                path,
+                name,
+                safe(&format!("{name}: {about}"), ITEM_CHARS),
+            ));
+        }
+        ["services", service, _] => {
+            for line in body_lines(text) {
+                let mut x = item(Kind::Howto, path, line, safe(line, ITEM_CHARS));
+                x.service = Some((*service).to_string());
+                items.push(x);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn build(l: Lang, files: &[(String, String)], rules: &[Rule]) -> Index {
+    build_on(None, l, files, rules)
+}
+
+pub(super) fn build_on(
+    old: Option<&Index>,
+    l: Lang,
+    files: &[(String, String)],
+    rules: &[Rule],
+) -> Index {
+    let mut reuse = Reuse {
+        old,
+        ..Reuse::default()
+    };
+    let mut items = Vec::new();
+    let mut marks: Vec<String> = Vec::new();
+    let mut changes = "";
+    let mut checked = "";
+    for (path, text) in files.iter().filter(|(p, _)| reads(p)) {
+        match path.as_str() {
+            "company/changes.md" => changes = text,
+            "company/checked.md" => checked = text,
+            _ => {}
+        }
+        let (key, start) = (file_key(l, false, path, text), items.len());
+        let old = reuse.take(key, &mut items, &mut marks);
+        if old.is_none() {
+            parse_file(l, path, text, &mut items, &mut marks);
+        }
+        reuse.done(key, start, items.len(), old);
+    }
+    for r in rules {
+        let (key, start) = (file_key(l, true, &r.path, &r.body), items.len());
+        let old = reuse.take(key, &mut items, &mut marks);
+        if old.is_none() {
+            for line in body_lines(&r.body) {
+                let mut x = item(Kind::Rule, &r.path, line, safe(line, ITEM_CHARS));
+                x.service = super::rules_note::service_of(&r.path).map(String::from);
+                items.push(x);
+            }
+        }
+        for x in &mut items[start..] {
+            x.owner = super::team::role_of(&r.path)
+                .map(|dir| t_in!(l, "역할 {name}", name = role_name(l, &r.title, dir)));
+        }
+        reuse.done(key, start, items.len(), old);
     }
     for x in &mut items {
         if let Some(s) = &x.service {
             x.owner = Some(t_in!(l, "서비스 {name}", name = safe(s, 40)));
         }
     }
-    finish(l, items, marks, &changes, &suspect::checked(&checked))
+    finish(l, items, marks, changes, &suspect::checked(checked), reuse)
 }
 
 fn role_name(l: Lang, title: &str, dir: &str) -> String {
@@ -414,6 +492,7 @@ fn finish(
     mut marks: Vec<String>,
     changes: &str,
     checked: &HashMap<(u64, u64), (u64, u64, suspect::Status)>,
+    reuse: Reuse,
 ) -> Index {
     let mut old = HashMap::new();
     let past = links::past_changes(changes);
@@ -435,11 +514,14 @@ fn finish(
                 }
             }
         }
-        for x in items
-            .iter_mut()
-            .filter(|x| matches!(x.kind, Kind::Tried | Kind::Done | Kind::Decision))
-        {
-            x.mark = links::mark(l, &x.text, &past);
+        let past = links::Past::of(&past);
+        let found = super::spread::map(&items, |x| {
+            matches!(x.kind, Kind::Tried | Kind::Done | Kind::Decision)
+                .then(|| past.mark(l, &x.text))
+                .flatten()
+        });
+        for (x, m) in items.iter_mut().zip(found) {
+            x.mark = m;
         }
     }
     let mut again: HashMap<(String, Option<&str>), Vec<usize>> = HashMap::new();
@@ -464,10 +546,16 @@ fn finish(
         }
     }
     marks.resize(items.len(), String::new());
-    for (m, x) in marks.iter_mut().zip(&items) {
-        if m.is_empty() {
-            *m = facts::mark(&x.line());
+    let from = |i: usize| Some((reuse.old?, (*reuse.from.get(i)?)?));
+    let blank: Vec<usize> = (0..items.len()).filter(|i| marks[*i].is_empty()).collect();
+    let made = super::spread::map(&blank, |i| match from(*i) {
+        Some((old, j)) if items[*i].mark.is_none() && old.items[j].mark.is_none() => {
+            old.marks[j].clone()
         }
+        _ => facts::mark(&items[*i].line()),
+    });
+    for (i, m) in blank.into_iter().zip(made) {
+        marks[i] = m;
     }
     let mut changed = Vec::new();
     let mut both = HashSet::new();
@@ -504,10 +592,20 @@ fn finish(
             }
         }
     }
-    let hay = items.iter().map(|x| Hay::of(&x.text)).collect();
-    let also = items.iter().map(|x| Hay::of(&x.also)).collect();
+    let hay = (0..items.len())
+        .map(|i| match from(i) {
+            Some((old, j)) => old.hay[j].clone(),
+            None => Hay::of(&items[i].text),
+        })
+        .collect();
+    let also = (0..items.len())
+        .map(|i| match from(i) {
+            Some((old, j)) => old.also[j].clone(),
+            None => Hay::of(&items[i].also),
+        })
+        .collect();
     let refs = references(&items);
-    let words: Vec<_> = items.iter().map(|x| links::terms(&x.text)).collect();
+    let words = super::spread::map(&items, |x| links::terms(&x.text));
     let mut seen: HashMap<&str, u32> = HashMap::new();
     for w in words.iter().flatten() {
         *seen.entry(w.as_str()).or_default() += 1;
@@ -541,6 +639,7 @@ fn finish(
         rare,
         by_word,
         meaning: OnceLock::new(),
+        made: reuse.made,
     }
 }
 
@@ -614,14 +713,37 @@ fn references(items: &[Item]) -> Vec<Vec<usize>> {
         .collect()
 }
 
-type Kept = Vec<(PathBuf, u64, Arc<Index>)>;
+struct Held {
+    repo: PathBuf,
+    rev: Option<(String, Lang)>,
+    key: u64,
+    index: Arc<Index>,
+}
+const PAST: usize = 2;
 const NEAR: usize = 8;
 const SURE: f32 = 0.7;
 const KEEP: usize = 3;
 
 pub fn of(repo: &Path) -> Result<Arc<Index>, String> {
-    static KEPT: Mutex<Kept> = Mutex::new(Vec::new());
+    static KEPT: Mutex<Vec<Held>> = Mutex::new(Vec::new());
+    static MAKING: Mutex<()> = Mutex::new(());
+    let kept = || KEPT.lock().unwrap_or_else(|p| p.into_inner());
     let l = crate::lang::repo(repo);
+    let rev = |snap: &Snapshot| snap.rev.clone().map(|r| (r, l));
+    let ready = |rev: &(String, Lang)| {
+        kept()
+            .iter()
+            .find(|h| h.repo == repo && h.rev.as_ref() == Some(rev))
+            .map(|h| h.index.clone())
+    };
+    let head = || Snapshot::head(repo).ok().flatten().map(|r| (r, l));
+    if let Some(x) = head().and_then(|r| ready(&r)) {
+        return Ok(x);
+    }
+    let _making = MAKING.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(x) = head().and_then(|r| ready(&r)) {
+        return Ok(x);
+    }
     let snap = Snapshot::of(repo)?;
     let picked: Vec<_> = snap.entries.iter().filter(|e| reads(&e.path)).collect();
     let rules = company::rules_in(repo, &snap)?.rules;
@@ -635,17 +757,39 @@ pub fn of(repo: &Path) -> Result<Arc<Index>, String> {
     (l == Lang::En).hash(&mut h);
     files.hash(&mut h);
     for r in &rules {
-        (&r.path, &r.body).hash(&mut h);
+        (&r.path, &r.title, &r.body).hash(&mut h);
     }
     let key = h.finish();
-    let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some((_, _, x)) = kept.iter().find(|(p, k, _)| p == repo && *k == key) {
-        return Ok(x.clone());
-    }
-    let x = Arc::new(build(l, &files, &rules));
-    kept.insert(0, (repo.to_path_buf(), key, x.clone()));
+    let old = {
+        let mut kept = kept();
+        if let Some(h) = kept.iter_mut().find(|h| h.repo == repo && h.key == key) {
+            h.rev = rev(&snap);
+            return Ok(h.index.clone());
+        }
+        kept.iter()
+            .find(|h| h.repo == repo)
+            .map(|h| h.index.clone())
+    };
+    let x = Arc::new(build_on(old.as_deref(), l, &files, &rules));
+    let mut kept = kept();
+    kept.insert(
+        0,
+        Held {
+            repo: repo.to_path_buf(),
+            rev: rev(&snap),
+            key,
+            index: x.clone(),
+        },
+    );
     kept.truncate(KEEP);
     Ok(x)
+}
+
+pub fn warm(repo: &Path) -> Result<(), String> {
+    let x = of(repo)?;
+    x.meaning
+        .get_or_init(|| Meaning::of(x.items.iter().map(|x| x.text.as_str())));
+    Ok(())
 }
 
 #[derive(Debug, Default)]
@@ -696,6 +840,22 @@ impl Index {
             }
     }
 
+    #[cfg(test)]
+    pub(super) fn sorted(&self) -> impl std::fmt::Debug {
+        fn list<K: Ord + Clone, V: Clone>(m: &HashMap<K, V>) -> Vec<(K, V)> {
+            let mut v: Vec<(K, V)> = m.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            v.sort_by(|a, b| a.0.cmp(&b.0));
+            v
+        }
+        (
+            (self.items.clone(), self.hay.clone(), self.also.clone()),
+            (self.marks.clone(), self.refs.clone(), self.rare.clone()),
+            (list(&self.old), list(&self.earlier), list(&self.by_word)),
+            list(&self.made),
+            self.changed.clone(),
+        )
+    }
+
     pub fn usable(&self, scope: &Scope) -> Vec<usize> {
         (0..self.items.len())
             .filter(|i| self.open(*i, scope) && self.now(*i) == Some(*i))
@@ -718,8 +878,38 @@ impl Index {
     }
 
     pub fn rank(&self, phrases: &[Query], scope: &Scope) -> Vec<usize> {
+        self.rank_about(phrases, &[], scope)
+    }
+
+    fn rank_about(&self, phrases: &[Query], about: &[Vec<usize>], scope: &Scope) -> Vec<usize> {
         let near = self.by_meaning(phrases, scope);
-        self.rank_with(phrases, &meant(&[&near]), scope)
+        let first = self.rank_with(phrases, &meant(&[&near]), scope);
+        if phrases.len() < 2 {
+            return first;
+        }
+        let s = Query::all(phrases).scores_also(&self.hay, &self.also);
+        let mut all: Vec<usize> = (0..s.len())
+            .filter(|i| s[*i] > 0.0 && self.open(*i, scope))
+            .collect();
+        all.sort_by(|a, b| s[*b].total_cmp(&s[*a]).then(b.cmp(a)));
+        let mut sum: HashMap<usize, f32> = HashMap::new();
+        let mut add = |list: &mut dyn Iterator<Item = usize>, weight: f32| {
+            for (n, i) in list.enumerate() {
+                *sum.entry(i).or_default() += weight / (ALL_SOFT + n as f32);
+            }
+        };
+        add(&mut first.into_iter(), 1.0);
+        add(&mut all.iter().copied(), 1.0);
+        for lines in about {
+            let lines: HashSet<usize> = lines.iter().copied().collect();
+            add(
+                &mut all.iter().copied().filter(|i| lines.contains(i)),
+                ABOUT_WEIGHT,
+            );
+        }
+        let mut out: Vec<(usize, f32)> = sum.into_iter().collect();
+        out.sort_by(|a, b| b.1.total_cmp(&a.1).then(b.0.cmp(&a.0)));
+        out.into_iter().map(|x| x.0).collect()
     }
 
     pub fn by_meaning(&self, phrases: &[Query], scope: &Scope) -> Vec<usize> {
@@ -1160,9 +1350,91 @@ impl Index {
         v
     }
 
+    pub fn shown(&self, hits: &[usize], most: usize) -> Vec<usize> {
+        let basic = |i: usize| {
+            let x = &self.items[i];
+            x.kind == Kind::Rule && super::weight::from_template(&x.text)
+        };
+        let (mut out, mut rest) = (Vec::new(), Vec::new());
+        let mut own = 0;
+        for (at, i) in hits.iter().copied().enumerate() {
+            if basic(i) {
+                if at < most {
+                    out.push(i);
+                }
+            } else if own < most {
+                own += 1;
+                out.push(i);
+            } else {
+                rest.push(i);
+            }
+        }
+        let front = out.len();
+        out.extend(rest);
+        let more = shape::others(&out, front, |i| &self.items[i].text);
+        out.truncate(front);
+        out.extend(more);
+        out
+    }
+
+    fn last_answer(&self, i: usize) -> Option<usize> {
+        let last = (*self.old.get(&i)?)?;
+        (self.items[i].kind == Kind::Done && self.earlier.contains_key(&last)).then_some(last)
+    }
+
+    fn with_past(&self, hits: Vec<usize>, ranked: &[usize], phrases: &[Query]) -> Vec<usize> {
+        if self.earlier.is_empty() {
+            return hits;
+        }
+        let scores: Vec<Vec<f32>> = phrases
+            .iter()
+            .map(|q| q.scores_also(&self.hay, &self.also))
+            .collect();
+        let mut past: HashMap<usize, Vec<usize>> = HashMap::new();
+        for i in ranked {
+            if let Some(last) = self.last_answer(*i)
+                && scores.iter().any(|v| v[*i] > v[last])
+            {
+                let v = past.entry(last).or_default();
+                if v.len() < PAST {
+                    v.push(*i);
+                }
+            }
+        }
+        hits.into_iter()
+            .flat_map(|i| std::iter::once(i).chain(past.remove(&i).unwrap_or_default()))
+            .collect()
+    }
+
     pub fn find(&self, l: Lang, words: &[String]) -> Vec<String> {
         let scope = Scope::default();
-        let phrases: Vec<Query> = words.iter().map(|w| Query::words(w)).collect();
+        let mut phrases: Vec<Query> = words.iter().map(|w| Query::words(w)).collect();
+        let called = called::look(words, &self.hay);
+        let (mut said, mut unknown) = (Vec::new(), Vec::new());
+        for (q, c) in phrases.iter_mut().zip(&called) {
+            match c {
+                Some(Called::Short(w, names)) => {
+                    names.iter().for_each(|n| q.add(n, 1.0));
+                    let line = t_in!(
+                        l,
+                        "「{word}」은(는) 기록에 없는 말이라 「{names}」(으)로 보고 찾았다. 묻는 이가 다른 것을 뜻했다면 아래 줄은 \
+                         답이 아니다.",
+                        word = w,
+                        names = names.join("」, 「")
+                    );
+                    if !said.contains(&line) {
+                        said.push(line);
+                    }
+                }
+                Some(Called::Unknown(w))
+                    if !unknown.contains(w)
+                        && words.iter().filter(|p| p.contains(w.as_str())).count() > 1 =>
+                {
+                    unknown.push(w.clone());
+                }
+                _ => {}
+            }
+        }
         let hits: Vec<usize> = if words.is_empty() {
             let mut v: Vec<usize> = (0..self.items.len())
                 .filter(|i| self.items[*i].kind == Kind::Done)
@@ -1173,7 +1445,15 @@ impl Index {
             });
             v
         } else {
-            self.follow(&self.rank(&phrases, &scope), &scope)
+            let mut told = words.to_vec();
+            for c in called.iter().flatten() {
+                if let Called::Short(_, names) = c {
+                    told.extend(names.iter().cloned());
+                }
+            }
+            let about = called::subjects(&told, &self.hay);
+            let ranked = self.rank_about(&phrases, &about, &scope);
+            self.with_past(self.follow(&ranked, &scope), &ranked, &phrases)
         };
         if hits.is_empty() {
             return vec![
@@ -1194,8 +1474,30 @@ impl Index {
             )
             .to_string(),
         ];
+        if !words.is_empty() {
+            let how = t_in!(
+                l,
+                "묻는 대상과 묻는 것이 둘 다 맞는 줄만 답으로 쓴다. 이름이 비슷한 다른 대상이나 가까운 다른 항목의 줄뿐이면 \
+                 적힌 것이 없다고 말한다. 같은 것을 줄마다 다르게 말하면 [지금]과 [정한 것]을 따른다: [끝낸 일]은 그날의 \
+                 기록이라 그 뒤에 바뀌었을 수 있다."
+            );
+            out[0] = format!("{}\n{how}", out[0]);
+        }
+        out.extend(said);
+        if !unknown.is_empty() {
+            out.push(t_in!(
+                l,
+                "회사 기록에 한 번도 나오지 않는 말: 「{words}」. 이름이면 기록에 없는 대상이다.",
+                words = unknown.join("」, 「")
+            ));
+        }
         let most = find_lines(phrases.len());
-        for i in hits.iter().take(most) {
+        let shown: Vec<usize> = if words.is_empty() {
+            hits.iter().copied().take(most).collect()
+        } else {
+            self.shown(&hits, most)
+        };
+        for i in &shown {
             let x = &self.items[*i];
             let mut place = x.path.clone();
             if let Some(n) = x.card {
@@ -1217,8 +1519,17 @@ impl Index {
                     cards = n.join(", ")
                 );
             }
+            let last = self.last_answer(*i).and_then(|n| self.items[n].card);
+            if let Some(n) = last {
+                place = t_in!(
+                    l,
+                    "{place}, 옛 답. 같은 일의 마지막 답은 card {card}",
+                    place = place,
+                    card = format!("{n:03}")
+                );
+            }
             let waiting = self.changed.iter().any(|p| p.waiting && p.old == *i);
-            let now = if x.mark.is_some() && !waiting {
+            let now = if last.is_some() || (x.mark.is_some() && !waiting) {
                 t_in!(l, "지난 기록")
             } else if matches!(x.kind, Kind::Fact | Kind::Rule | Kind::Howto) {
                 t_in!(l, "지금")
@@ -1237,7 +1548,7 @@ impl Index {
                 short(&x.line(), FIND_CHARS)
             ));
         }
-        let more = hits.len().saturating_sub(most);
+        let more = hits.len().saturating_sub(shown.len());
         if more > 0 {
             out.push(t_in!(
                 l,

@@ -202,6 +202,8 @@ pub fn run_with(
 
     unattended::start(Arc::clone(&sessions), unattended::TICK);
 
+    keep_warm(Arc::clone(&sessions));
+
     board_sync::start(Arc::clone(&sessions));
 
     let web = Arc::new(web::Web::with_onboarding(onboard));
@@ -236,6 +238,30 @@ pub fn run_with(
             }
         });
     }
+}
+
+const WARM_TICK: std::time::Duration = std::time::Duration::from_secs(1);
+
+fn keep_warm(sessions: Arc<Sessions>) {
+    std::thread::spawn(move || {
+        let mut done = None;
+        loop {
+            if let Ok(Some(repo)) = sessions.knowledge_repo()
+                && let Some(head) = dendra_core::git::quick_head(&repo)
+            {
+                let now = Some((repo, head));
+                if now != done {
+                    if let Some((repo, _)) = &now
+                        && let Err(e) = dendra_core::personal::index::warm(repo)
+                    {
+                        eprintln!("dndr daemon: {e}");
+                    }
+                    done = now;
+                }
+            }
+            std::thread::sleep(WARM_TICK);
+        }
+    });
 }
 
 fn lock_data_dir(dir: &std::path::Path) -> Result<File, String> {

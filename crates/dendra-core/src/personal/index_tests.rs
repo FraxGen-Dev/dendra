@@ -431,7 +431,8 @@ fn many_phrases_show_more_lines() {
     said.push("선반".into());
     let got = x.find(Lang::Ko, &said);
     assert_eq!(index::find_lines(5), index::FIND_LINES);
-    assert_eq!(got.len(), index::find_lines(said.len()) + 2);
+    let lines = got.iter().filter(|l| l.starts_with("- [")).count();
+    assert!(lines >= index::find_lines(said.len()), "{lines}");
     assert!(got.iter().any(|l| l.contains("선반에서")));
     assert_eq!(index::find_lines(100), 40);
 }
@@ -711,9 +712,195 @@ fn a_repeated_job_gives_only_its_latest_answer() {
         !found.contains("리뷰 답글") && !found.contains("배포 점검"),
         "{found}"
     );
+    let past = x.find(Lang::Ko, &["먼저 챙길 것 배포 점검".to_string()]);
+    let at = |w: &str| past.iter().position(|l| l.contains(w)).expect(w);
+    assert_eq!(at("배포 점검"), at("견적 메일") + 1, "{past:?}");
+    assert!(
+        past[at("배포 점검")].contains("지난 기록")
+            && past[at("배포 점검")].contains("옛 답. 같은 일의 마지막 답은 card 003"),
+        "{past:?}"
+    );
+    assert!(!past.join("\n").contains("리뷰 답글"), "{past:?}");
     let all = x.find(Lang::Ko, &[]).join("\n");
     assert!(
         all.contains("리뷰 답글") && all.contains("배포 점검"),
         "{all}"
     );
+}
+
+#[test]
+fn look_alike_records_do_not_hide_what_was_decided() {
+    let mut body = String::new();
+    for i in 0..60 {
+        body.push_str(&format!(
+            "- 손님{i} 캠핑장 자리 예약 겹침: {i}번 자리가 두 번 잡혔다고 함, 전화 예약을 안 적으신 것\n"
+        ));
+    }
+    let decided =
+        "---\nkind: decision\n---\n# 자리 확정\n\n- 자리 확정은 서버가 한 번에 하나씩 처리한다\n";
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            ("company/tried.md", &body),
+            ("company/decisions/0001-lock.md", decided),
+        ]),
+        &[],
+    );
+    let items = &x.items;
+    let is = |k: Kind| (0..items.len()).filter(move |i| items[*i].kind == k);
+    let old: Vec<usize> = is(Kind::Tried).collect();
+    let decided = is(Kind::Decision).next().expect("정한 것");
+    assert_eq!(old.len(), 60);
+    let hits: Vec<usize> = old.iter().copied().chain([decided]).collect();
+    let got = x.shown(&hits, index::FIND_LINES);
+    assert_eq!(got[..index::FIND_LINES], old[..index::FIND_LINES]);
+    assert_eq!(got[index::FIND_LINES..], [decided]);
+    assert_eq!(x.shown(&hits[..5], index::FIND_LINES), hits[..5]);
+}
+
+#[test]
+fn shipped_lines_do_not_take_seats_from_company_lines() {
+    let shipped = [
+        "하루 트리거 횟수: 20",
+        "하루 예약 횟수: 20",
+        "하루 트리거 비용(USD): 5",
+    ];
+    for l in shipped {
+        assert!(super::weight::from_template(l), "{l}");
+    }
+    let own: String = (0..10).map(|i| format!("- 물건{i} 값: {i}원\n")).collect();
+    let body = format!("- {}\n- 할인은 대표만 정한다\n", shipped.join("\n- "));
+    let x = index::build(
+        Lang::Ko,
+        &files(&[("company/facts.md", &own)]),
+        &[rule("company/rules/unattended.md", &body, false)],
+    );
+    let is = |i: &usize| shipped.contains(&x.items[*i].text.as_str());
+    let (basic, own): (Vec<usize>, Vec<usize>) = (0..x.items.len()).partition(|i| is(i));
+    assert_eq!((basic.len(), own.len()), (3, 11));
+    let hits = [
+        vec![own[0], basic[0], basic[1], own[1], own[2], own[3], basic[2]],
+        own[4..].to_vec(),
+    ]
+    .concat();
+    let got = x.shown(&hits, 4);
+    assert_eq!(got[..6], hits[..6]);
+    assert!(!got.contains(&basic[2]));
+    let decided = (0..x.items.len()).find(|i| x.items[*i].text.contains("대표만"));
+    assert!(got.contains(&decided.expect("더한 규칙")), "{got:?}");
+}
+
+#[test]
+fn an_index_built_on_the_last_one_is_the_same() {
+    let card = |n: u32, what: &str| {
+        (
+            format!("board/cards/{n:03}-a.md"),
+            format!(
+                "# {n:03} {what}\n\n- 상태: 완료\n- 서비스: 창고앱\n\n## 기록\n\n- 2026-12-0{}: 결과 한 줄: {what} 끝\n",
+                n % 9 + 1
+            ),
+        )
+    };
+    let facts = |v: &str| {
+        (
+            "company/facts.md".to_string(),
+            format!("# 수첩\n\n- 환불 기한: {v}\n- 배송: 이틀 (다른 말: 택배, 도착)\n"),
+        )
+    };
+    let week = "이번 주에 먼저 챙길 것 세 가지";
+    let first = vec![
+        facts("14일"),
+        card(1, "견적서 화면"),
+        card(2, week),
+        card(3, week),
+    ];
+    let rules = [
+        rule(
+            "company/rules/work.md",
+            "- 견적은 두 사람이 본다\n- 할인은 대표만 정한다\n",
+            false,
+        ),
+        rule("roles/sales/rules.md", "- 답장은 하루 안에 한다\n", false),
+    ];
+    let mut later = vec![
+        facts("30일"),
+        (
+            "company/changes.md".to_string(),
+            "# 바뀐 기록\n\n- 2026-12-09 · 환불 기한: 14일 → 환불 기한: 30일\n".to_string(),
+        ),
+        (
+            "company/tried.md".to_string(),
+            "- 할인 행사: 손해였다\n".to_string(),
+        ),
+        card(1, "견적서 화면"),
+        card(3, week),
+        card(4, week),
+    ];
+    let mut other = rules.to_vec();
+    other[1].title = "영업의 규칙".into();
+    let old = index::build(Lang::Ko, &first, &rules);
+    for (files, rules) in [
+        (&first, &rules[..]),
+        (&later, &other[..]),
+        (&later, &rules[..1]),
+    ] {
+        let new = index::build(Lang::Ko, files, rules);
+        let on = index::build_on(Some(&old), Lang::Ko, files, rules);
+        assert_eq!(format!("{:?}", on.sorted()), format!("{:?}", new.sorted()));
+        for w in ["환불 기한", "견적", "챙길 것", "택배", "할인"] {
+            assert_eq!(
+                on.find(Lang::Ko, &[w.to_string()]),
+                new.find(Lang::Ko, &[w.to_string()])
+            );
+        }
+    }
+    let step = index::build_on(Some(&old), Lang::Ko, &later, &other);
+    later.remove(0);
+    let on = index::build_on(Some(&step), Lang::Ko, &later, &rules);
+    let new = index::build(Lang::Ko, &later, &rules);
+    assert_eq!(format!("{:?}", on.sorted()), format!("{:?}", new.sorted()));
+}
+
+#[test]
+fn lines_about_the_asked_name_come_first() {
+    let mut body = String::from(
+        "- 월간 보고 알림: 아침 9시에 나간다\n- 월간 보고 알림: 글자는 크게\n- 월간 보고 알림: 팀장만 받는다\n",
+    );
+    for i in 0..60 {
+        body.push_str(&format!(
+            "- 창고 {i}번: 보내는 시각은 {i}분, 받는 사람은 {i}조\n"
+        ));
+    }
+    let x = index::build(Lang::Ko, &files(&[("company/facts.md", &body)]), &[]);
+    let say = |w: &[&str]| {
+        x.find(
+            Lang::Ko,
+            &w.iter().map(|w| w.to_string()).collect::<Vec<_>>(),
+        )
+    };
+    for name in ["월간 보고 알림", "월보알"] {
+        let (a, b) = (format!("{name} 보내는 시각"), format!("{name} 받는 사람"));
+        let got = say(&[&a, &b, "보내는 시각", "받는 사람"]);
+        let first: Vec<&String> = got
+            .iter()
+            .filter(|l| l.starts_with("- ["))
+            .take(3)
+            .collect();
+        assert!(
+            first.iter().all(|l| l.contains("월간 보고 알림")),
+            "{got:#?}"
+        );
+        assert_eq!(
+            got.iter().any(|l| l.starts_with("「월보알」")),
+            name == "월보알"
+        );
+        assert!(!got.iter().any(|l| l.contains("한 번도 나오지 않는")));
+    }
+    let got = say(&["가람물산 보내는 시각", "가람물산 받는 사람"]);
+    assert!(
+        got.iter()
+            .any(|l| l.contains("한 번도 나오지 않는 말: 「가람물산」"))
+    );
+    let got = say(&["혹시 보내는 시각", "받는 사람"]);
+    assert!(!got.iter().any(|l| l.contains("한 번도 나오지 않는")));
 }

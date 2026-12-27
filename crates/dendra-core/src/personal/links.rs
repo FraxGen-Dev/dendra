@@ -1733,44 +1733,79 @@ pub fn papers_note(l: Lang, found: &[(Change, Vec<Paper>)]) -> String {
 const MARK_MAX: usize = 60;
 
 pub fn mark(l: Lang, line: &str, past: &[Change]) -> Option<String> {
-    let have = values(line);
+    Past::of(past).mark(l, line)
+}
+
+pub struct Past<'a>(Vec<(&'a Change, Value, Value)>);
+
+impl<'a> Past<'a> {
+    pub fn of(past: &'a [Change]) -> Past<'a> {
+        Past(
+            past.iter()
+                .rev()
+                .filter_map(|c| {
+                    let (olds, news) = value_delta(&c.old, &c.new);
+                    let (Ok([o]), Ok([n])) =
+                        (<[Value; 1]>::try_from(olds), <[Value; 1]>::try_from(news))
+                    else {
+                        return None;
+                    };
+                    Some((c, o, n))
+                })
+                .collect(),
+        )
+    }
+
+    pub fn mark(&self, l: Lang, line: &str) -> Option<String> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let have = values(line);
+        self.0
+            .iter()
+            .find_map(|(c, o, n)| marked_by(l, line, &have, c, o, n))
+    }
+}
+
+fn marked_by(
+    l: Lang,
+    line: &str,
+    have: &[Value],
+    c: &Change,
+    o: &Value,
+    n: &Value,
+) -> Option<String> {
+    if !have.iter().any(|v| v.same(o)) || have.iter().any(|v| v.same(n)) {
+        return None;
+    }
     let words = terms(line);
-    past.iter().rev().find_map(|c| {
-        let (olds, news) = value_delta(&c.old, &c.new);
-        let ([o], [n]) = (olds.as_slice(), news.as_slice()) else {
-            return None;
-        };
-        if !have.iter().any(|v| v.same(o)) || have.iter().any(|v| v.same(n)) {
-            return None;
-        }
-        let subject = terms(&c.old);
-        let shared: Vec<&String> = subject.iter().filter(|w| has(&words, w)).collect();
-        if shared.is_empty() || shared.len() * 100 / subject.len() < 50 {
-            return None;
-        }
-        let what = pair(&c.new).map_or_else(
-            || {
-                shared
-                    .iter()
-                    .take(2)
-                    .map(|s| s.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            },
-            |(name, _)| name.to_string(),
-        );
-        let value = &c.new[n.at.0..n.at.1];
-        let mark = t_in!(
-            l,
-            "[그 뒤 바뀜: {what} {value}]",
-            what = what,
-            value = value
-        );
-        Some(if mark.chars().count() > MARK_MAX {
-            t_in!(l, "[그 뒤 바뀜: {what} {value}]", what = "", value = value)
-        } else {
-            mark
-        })
+    let subject = terms(&c.old);
+    let shared: Vec<&String> = subject.iter().filter(|w| has(&words, w)).collect();
+    if shared.is_empty() || shared.len() * 100 / subject.len() < 50 {
+        return None;
+    }
+    let what = pair(&c.new).map_or_else(
+        || {
+            shared
+                .iter()
+                .take(2)
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        },
+        |(name, _)| name.to_string(),
+    );
+    let value = &c.new[n.at.0..n.at.1];
+    let mark = t_in!(
+        l,
+        "[그 뒤 바뀜: {what} {value}]",
+        what = what,
+        value = value
+    );
+    Some(if mark.chars().count() > MARK_MAX {
+        t_in!(l, "[그 뒤 바뀜: {what} {value}]", what = "", value = value)
+    } else {
+        mark
     })
 }
 
@@ -1779,10 +1814,11 @@ pub fn marked(l: Lang, text: &str, changes: &str) -> String {
     if past.is_empty() {
         return text.to_string();
     }
+    let past = Past::of(&past);
     text.split_inclusive('\n')
         .map(|line| {
             let body = line.trim_end_matches(['\r', '\n']);
-            match mark(l, body, &past).filter(|_| body.starts_with("- ")) {
+            match past.mark(l, body).filter(|_| body.starts_with("- ")) {
                 Some(m) => format!("{body} {m}{}", &line[body.len()..]),
                 None => line.to_string(),
             }

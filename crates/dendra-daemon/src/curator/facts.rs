@@ -1188,7 +1188,6 @@ pub(super) fn accept(
             .filter(|_| seen.insert(p.index))
             .ok_or_else(|| t!("없는 줄을 골랐습니다.").to_string())?;
         let mut line = FactLine {
-            also: String::new(),
             old: p.old.clone(),
             ..l.clone()
         };

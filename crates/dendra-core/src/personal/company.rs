@@ -323,13 +323,13 @@ pub enum Source {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub path: String,
-    pub size: u64,
     oid: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub source: Source,
+    pub rev: Option<String>,
     pub entries: Vec<Entry>,
 }
 
@@ -340,36 +340,45 @@ impl Snapshot {
             walk_tree(repo, repo, &mut entries);
             return Ok(Snapshot {
                 source: Source::Tree,
+                rev: None,
                 entries,
             });
         }
-        let head = crate::git::head(repo, GIT_TIME)
-            .map_err(|_| crate::t!("지식 저장소의 커밋을 읽지 못했습니다(git rev-parse)."))?;
-        let Some(head) = head else {
+        let Some(head) = Snapshot::head(repo)? else {
             return Ok(Snapshot {
                 source: Source::Head,
+                rev: None,
                 entries: Vec::new(),
             });
         };
         Snapshot::at(repo, &head)
     }
 
+    pub fn head(repo: &Path) -> Result<Option<String>, String> {
+        if !repo.join(".git").exists() {
+            return Ok(None);
+        }
+        crate::git::head(repo, GIT_TIME)
+            .map_err(|_| crate::t!("지식 저장소의 커밋을 읽지 못했습니다(git rev-parse).").into())
+    }
+
     pub fn at(repo: &Path, rev: &str) -> Result<Snapshot, String> {
         if let Some(entries) = kept(|k| k.list(repo, rev)) {
             return Ok(Snapshot {
                 source: Source::Head,
+                rev: Some(rev.to_string()),
                 entries,
             });
         }
         let o = || crate::git::Opts::new(GIT_TIME).read_only();
-        let out = crate::git::text(repo, &["ls-tree", "-r", "-l", "-z", rev], &o())?;
+        let out = crate::git::text(repo, &["ls-tree", "-r", "-z", rev], &o())?;
         let mut entries = Vec::new();
         for rec in out.split('\0').filter(|r| !r.is_empty()) {
             let Some((meta, path)) = rec.split_once('\t') else {
                 continue;
             };
             let m: Vec<&str> = meta.split_whitespace().collect();
-            let [mode, kind, oid, size] = m.as_slice() else {
+            let [mode, kind, oid] = m.as_slice() else {
                 continue;
             };
             if *kind != "blob" || *mode == "120000" || !safe_rel(path) {
@@ -377,7 +386,6 @@ impl Snapshot {
             }
             entries.push(Entry {
                 path: path.to_string(),
-                size: size.parse().unwrap_or(u64::MAX),
                 oid: Some((*oid).to_string()),
             });
         }
@@ -386,8 +394,41 @@ impl Snapshot {
         }
         Ok(Snapshot {
             source: Source::Head,
+            rev: crate::git::is_oid(rev).then(|| rev.to_string()),
             entries,
         })
+    }
+
+    fn sizes(&self, repo: &Path, files: &[&Entry]) -> Result<Vec<u64>, String> {
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.source == Source::Tree {
+            return files
+                .iter()
+                .map(|e| {
+                    std::fs::metadata(e.path.split('/').fold(repo.to_path_buf(), |p, s| p.join(s)))
+                        .map(|m| m.len())
+                        .map_err(|err| format!("{}: {err}", e.path))
+                })
+                .collect();
+        }
+        let out = Snapshot::cat(repo, "--batch-check", files)?;
+        let text = String::from_utf8_lossy(&out);
+        let got: Vec<u64> = text
+            .lines()
+            .map(|l| match l.split(' ').collect::<Vec<_>>()[..] {
+                [_, "blob", n] => n.parse().map_err(|_| l),
+                _ => Err(l),
+            })
+            .collect::<Result<_, _>>()
+            .map_err(|head| {
+                crate::t!("git cat-file 출력을 읽지 못했습니다: {head}", head = head)
+            })?;
+        if got.len() != files.len() {
+            return Err(crate::t!("git cat-file 출력이 잘렸습니다.").into());
+        }
+        Ok(got)
     }
 
     pub fn read(&self, repo: &Path, files: &[&Entry]) -> Result<Vec<Vec<u8>>, String> {
@@ -429,7 +470,7 @@ impl Snapshot {
         Ok(have.into_iter().map(Option::unwrap_or_default).collect())
     }
 
-    fn read_git(repo: &Path, files: &[&Entry]) -> Result<Vec<Vec<u8>>, String> {
+    fn cat(repo: &Path, how: &str, files: &[&Entry]) -> Result<Vec<u8>, String> {
         let mut input = String::new();
         for e in files {
             input.push_str(e.oid.as_deref().unwrap_or_default());
@@ -437,7 +478,7 @@ impl Snapshot {
         }
         let out = crate::git::run(
             repo,
-            &["cat-file", "--batch"],
+            &["cat-file", how],
             &crate::git::Opts::new(GIT_TIME)
                 .read_only()
                 .stdin(input.into_bytes()),
@@ -449,7 +490,11 @@ impl Snapshot {
                 detail = out.detail()
             ));
         }
-        let b = out.stdout;
+        Ok(out.stdout)
+    }
+
+    fn read_git(repo: &Path, files: &[&Entry]) -> Result<Vec<Vec<u8>>, String> {
+        let b = Snapshot::cat(repo, "--batch", files)?;
         let mut at = 0;
         let mut got = Vec::with_capacity(files.len());
         for _ in files {
@@ -551,10 +596,9 @@ fn walk_tree(repo: &Path, dir: &Path, out: &mut Vec<Entry>) {
         let p = e.path();
         if p.is_dir() {
             walk_tree(repo, &p, out);
-        } else if let (Ok(rel), Ok(md)) = (p.strip_prefix(repo), e.metadata()) {
+        } else if let (Ok(rel), Ok(_)) = (p.strip_prefix(repo), e.metadata()) {
             out.push(Entry {
                 path: rel.to_string_lossy().replace('\\', "/"),
-                size: md.len(),
                 oid: None,
             });
         }
@@ -675,12 +719,23 @@ pub fn plugin_files(repo: &Path, snap: &Snapshot) -> Option<CompanyPlugin> {
             .filter(|e| same_name(&e.path, &part) || under_name(&e.path, &part))
             .filter(|e| !cp.files.iter().any(|(p, _)| *p == e.path))
             .collect();
-        if let Some(e) = picked.iter().find(|e| e.size > PLUGIN_MAX_BYTES) {
+        let sizes = match snap.sizes(repo, &picked) {
+            Ok(n) => n,
+            Err(e) => {
+                fail(&mut cp, e);
+                return Some(cp);
+            }
+        };
+        if let Some((e, size)) = picked
+            .iter()
+            .zip(sizes)
+            .find(|(_, size)| *size > PLUGIN_MAX_BYTES)
+        {
             fail(
                 &mut cp,
                 crate::t!(
                     "회사 skill 파일이 너무 큽니다({size}바이트, 끝 {max}): {path}",
-                    size = e.size,
+                    size = size,
                     max = PLUGIN_MAX_BYTES,
                     path = e.path
                 ),

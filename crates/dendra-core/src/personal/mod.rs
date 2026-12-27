@@ -1,3 +1,4 @@
+mod called;
 mod carry;
 pub mod company;
 pub mod compose;
@@ -15,9 +16,11 @@ pub mod people;
 pub mod pick;
 pub mod rules_note;
 pub mod scan;
+mod shape;
 mod shipped;
 pub mod shorter;
 pub mod slim;
+mod spread;
 pub mod store;
 pub mod suspect;
 #[cfg(test)]

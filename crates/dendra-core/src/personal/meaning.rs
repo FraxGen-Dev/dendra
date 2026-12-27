@@ -2,6 +2,8 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 
+use super::spread;
+
 const DIM: usize = 1024;
 const ROW: usize = DIM / 2;
 const WORD_CHARS: usize = 100;
@@ -228,19 +230,24 @@ fn pieces(tables: &[Table], word: &str) -> Vec<(usize, usize)> {
     out
 }
 
+pub(super) fn bare(w: &str) -> &str {
+    let korean = w.chars().any(|c| ('가'..='힣').contains(&c));
+    if !korean || w.chars().count() <= 2 {
+        return w;
+    }
+    match ENDINGS.iter().find_map(|e| w.strip_suffix(e)) {
+        Some(b) if !b.is_empty() => b,
+        _ => w,
+    }
+}
+
 pub(super) fn words(text: &str) -> Vec<String> {
     let mut seen = HashSet::new();
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .filter_map(|w| {
-            let korean = w.chars().any(|c| ('가'..='힣').contains(&c));
-            let bare = if korean && w.chars().count() > 2 {
-                ENDINGS.iter().find_map(|e| w.strip_suffix(e)).unwrap_or(w)
-            } else {
-                w
-            };
-            let w = if bare.is_empty() { w } else { bare };
+            let w = bare(w);
             (w.chars().count() <= WORD_CHARS && seen.insert(w)).then(|| w.to_string())
         })
         .collect()
@@ -275,6 +282,8 @@ fn vector(tables: &[Table], word: &str) -> Option<Box<[f32]>> {
 fn key(word: &str) -> u64 {
     BuildHasherDefault::<DefaultHasher>::default().hash_one(word)
 }
+
+const PART: usize = 512;
 
 fn rare(lines: usize, found: u32) -> f32 {
     (1.0 + lines as f32 / (1.0 + found as f32)).ln()
@@ -313,7 +322,8 @@ impl Meaning {
         if tables.is_empty() {
             return Meaning::default();
         }
-        let said: Vec<Vec<String>> = texts.map(words).collect();
+        let texts: Vec<&str> = texts.collect();
+        let said: Vec<Vec<String>> = spread::map(&texts, |t| words(t));
         let n = said.len();
         let mut count: HashMap<&str, u32> = HashMap::new();
         for w in said.iter().flatten() {
@@ -325,41 +335,66 @@ impl Meaning {
             .map(|(w, c)| (*w, *c))
             .collect();
         often.sort_by_key(|(w, c)| (Reverse(*c), *w));
-        let cache: HashMap<&str, Option<Box<[f32]>>> = often
-            .into_iter()
-            .take(CACHED)
-            .map(|(w, _)| (w, vector(tables, w)))
-            .collect();
-        let mut mean = vec![0.0f32; DIM];
+        often.truncate(CACHED);
+        let cache: HashMap<&str, Option<Box<[f32]>>> =
+            spread::map(&often, |(w, _)| (*w, vector(tables, w)))
+                .into_iter()
+                .collect();
         let mut lines = vec![Line::default(); n];
         let mut cells = vec![0i8; n * DIM];
-        let mut sum = vec![0.0f32; DIM];
-        for ((words, line), out) in said
-            .iter()
-            .zip(&mut lines)
-            .zip(cells.as_chunks_mut::<DIM>().0)
-        {
-            sum.fill(0.0);
-            for w in words {
-                let weight = rare(n, count[w.as_str()]);
-                match cache.get(w.as_str()) {
-                    Some(v) => v.iter().for_each(|v| add(&mut sum, v, weight)),
-                    None => {
-                        if let Some(v) = vector(tables, w) {
-                            add(&mut sum, &v, weight);
+        type Part<'a> = ((&'a [Vec<String>], &'a mut [Line]), &'a mut [i8]);
+        let count_part = |((said, lines), cells): Part<'_>| {
+            let mut mean = vec![0.0f32; DIM];
+            let mut sum = vec![0.0f32; DIM];
+            for ((words, line), out) in said.iter().zip(lines).zip(cells.as_chunks_mut::<DIM>().0) {
+                sum.fill(0.0);
+                for w in words {
+                    let weight = rare(n, count[w.as_str()]);
+                    match cache.get(w.as_str()) {
+                        Some(v) => v.iter().for_each(|v| add(&mut sum, v, weight)),
+                        None => {
+                            if let Some(v) = vector(tables, w) {
+                                add(&mut sum, &v, weight);
+                            }
                         }
                     }
                 }
+                if !unit(&mut sum) {
+                    continue;
+                }
+                add(&mut mean, &sum, 1.0 / n as f32);
+                line.step = sum.iter().fold(0.0f32, |m, x| m.max(x.abs())) / 127.0;
+                out.iter_mut()
+                    .zip(&sum)
+                    .for_each(|(o, x)| *o = (x / line.step).round() as i8);
             }
-            if !unit(&mut sum) {
-                continue;
+            mean
+        };
+        let mut parts: Vec<(usize, Part<'_>)> = said
+            .chunks(PART)
+            .zip(lines.chunks_mut(PART))
+            .zip(cells.chunks_mut(PART * DIM))
+            .enumerate()
+            .collect();
+        let each = parts.len().div_ceil(spread::threads(n)).max(1);
+        let mut means: Vec<(usize, Vec<f32>)> = std::thread::scope(|s| {
+            let mut run = Vec::new();
+            while !parts.is_empty() {
+                let some = parts.split_off(parts.len().saturating_sub(each));
+                let count_part = &count_part;
+                run.push(s.spawn(move || {
+                    some.into_iter()
+                        .map(|(at, p)| (at, count_part(p)))
+                        .collect::<Vec<_>>()
+                }));
             }
-            add(&mut mean, &sum, 1.0 / n as f32);
-            line.step = sum.iter().fold(0.0f32, |m, x| m.max(x.abs())) / 127.0;
-            out.iter_mut()
-                .zip(&sum)
-                .for_each(|(o, x)| *o = (x / line.step).round() as i8);
-        }
+            run.into_iter()
+                .flat_map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        });
+        means.sort_by_key(|(at, _)| *at);
+        let mut mean = vec![0.0f32; DIM];
+        means.iter().for_each(|(_, m)| add(&mut mean, m, 1.0));
         for (line, x) in lines.iter_mut().zip(cells.as_chunks::<DIM>().0) {
             if line.step > 0.0 {
                 let square: f32 = x
