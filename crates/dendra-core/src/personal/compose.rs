@@ -380,12 +380,11 @@ pub(super) fn api_prompt(
                  - 규칙: 이번 일 밖에서도 지킬 말이다(\"우리는 …한다\", 하지 말 것, 쓰지 않을 낱말, 서명, 정한 것). \"앞으로\"가 없어도 \
                  뜻으로 알아본다. 이번 일에도 바로 따르고 한 줄씩 올린다: {rule}. 바꾸는 옛 줄이 있으면 뒤에 --replaces \"<그 줄 \
                  그대로>\"(역할 소개의 줄도 이렇게 바꾼다), 글 쓰는 법은 --file {file}, 일하는 기준은 --file company/rules/work.md, 한 서비스만의 원칙은 --file \
-                 없이, 역할이 있는 일이면 --for all(모두)이나 --for role(이 역할)과 --why \"<짧은 까닭>\"을 붙인다. 규칙 파일은 고치지 \
-                 않는다. 올렸으면 이 말로 알린다: 회사 규칙 제안을 올렸습니다. 승인하는 분이 이 답 아래나 폴폴의 지식 정리 칸에서 \
+                 없이. 역할의 일이면 늘 --for role(이 팀이 맡은 일)이나 --for all(휴가, 비용처럼 누구나 하는 일)과 --why \"<짧은 까닭>\"을 붙인다. 규칙 파일은 고치지 않는다. 올렸으면 이 말로 알린다: 회사 규칙 제안을 올렸습니다. 승인하는 분이 이 답 아래나 폴폴의 지식 정리 칸에서 \
                  \"넣기\"를 누르면 다음 메시지부터 적용됩니다. 거절되면 까닭을 쉬운 말로 전하고 다시 올리지 않는다(직원 자리라 거절되면 승인하는 분께 전해 달라고 한다).\n\
                  - 사실: 가격, 전화, 주소, 시간, 환불 기준처럼 수첩에 없는 회사의 값이다. 지나가며 말한 것도 답을 쓰기 전에 한 \
                  번에 모두 올린다: {fact}. 사람이 쓴 글자 그대로 옮기고, 까닭과 예외는 값에, 끝에 \"(다른 말: 셋까지)\"를 적는다. \
-                 있던 값을 바꿀 때는 말하지 않은 옛 조건을 남긴다.\n\
+                 있던 값을 바꿀 때는 말하지 않은 옛 조건을 남긴다. 이 팀만의 값이면 끝에 --team을 붙인다.\n\
                  - 해 본 일: 해 본 것과 그 결과는 같은 명령 뒤에 --tried <이름> <결과>로 잇는다(예: --tried \"하트 시스템\" \"D7 \
                  13.1% → 9.8%로 떨어져 뺐다\"). 권하는 것과 비슷한 지난 결과가 있으면 먼저 말한다.\n\
                  - 올리지 않는다: 이번 한 번만의 지시와 값, 한 사람의 개인 정보, 비밀번호와 계좌, 사람이 말하지 않은 것. 권한, 돈, \
@@ -1250,6 +1249,22 @@ fn role_prompt(l: Lang, law: &NodeLaw) -> String {
         ));
     }
     p
+}
+
+pub fn line_owner(repo: &Path, law: &NodeLaw) -> Option<String> {
+    if law.is_review() {
+        return None;
+    }
+    let team = super::team::members(repo);
+    law.roles
+        .iter()
+        .filter(|r| r.file.is_some() && !r.base)
+        .max_by_key(|r| {
+            r.dir()
+                .and_then(|d| team.iter().find(|m| m.dir == d))
+                .map_or(0, |m| m.chain.len())
+        })
+        .and_then(|r| super::facts::owner_name(&role_text(r.shown())))
 }
 
 pub fn whose_note(l: Lang, law: &NodeLaw, service: Option<&str>) -> String {

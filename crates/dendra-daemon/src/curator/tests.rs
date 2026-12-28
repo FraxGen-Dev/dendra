@@ -3418,6 +3418,8 @@ fn propose(e: &Env, node: i64, pairs: &[(&str, &str)]) -> Response {
             tried: Vec::new(),
             by: Some(format!("노드 {node}의 에이전트")),
             node: Some(node),
+            company: false,
+            team: false,
         },
     )
 }
@@ -3451,6 +3453,7 @@ fn pick(i: &Item, which: &[usize]) -> CuratorOp {
             .map(|k| FactPick {
                 index: *k as u32,
                 keep: false,
+                company: None,
                 old: lines[*k].old.clone(),
             })
             .collect(),
@@ -3583,6 +3586,7 @@ fn 바꾸기는_본_옛_줄이_그대로일_때만이고_사람은_화면에서_
         value: value.map(str::to_string),
         tried: false,
         by: Some("이 수진".into()),
+        owner: None,
     };
     std::fs::remove_file(native(&e.repo, "company/facts.md")).unwrap();
     git(&e.repo, &["commit", "-qam", "수첩 없음"]);
@@ -3871,6 +3875,8 @@ fn 해_본_일은_수첩과_함께_올리고_누르면_적히고_되돌린다() 
             ],
             by: Some("노드의 에이전트".into()),
             node: Some(node),
+            company: false,
+            team: false,
         },
     );
     let Response::Curator { view } = r else {
@@ -4708,5 +4714,331 @@ fn 함께_올린_다른_말은_눌러_적은_줄에_남고_값만_바꿔도_남�
         file().contains("- 스캐너: 무선 스캐너를 쓴다 (다른 말: 바코드 리더기, 리더)\n"),
         "{}",
         file()
+    );
+}
+
+fn role_node(e: &Env, role: &str) -> i64 {
+    let file = format!("roles/{role}/role.md");
+    if !native(&e.repo, &file).exists() {
+        let text = format!("# {role}\n\n- 담당: {role} 일\n- 권한: 코드 쓰기\n- 급: 팀원\n");
+        commit_file(e, &file, &text, "역할");
+    }
+    let ask = |r: Request| crate::cards::handle(&r, &e.s);
+    let Response::CardChange { change } = ask(Request::CardNew {
+        title: format!("{role} 일"),
+        service: None,
+        feature: None,
+        role: Some(role.into()),
+        conditions: Vec::new(),
+        body: None,
+        requester: None,
+    }) else {
+        panic!()
+    };
+    let r = ask(Request::CardSession {
+        number: change.cards[0].number,
+        cwd: None,
+    });
+    let Response::CardSession { node, .. } = r else {
+        panic!("{r:?}")
+    };
+    node.id
+}
+
+fn said(e: &Env, node: i64, name: &str, value: &str) {
+    add_request(e, node, &format!("{name}은 {value}야"), None);
+    let r = propose(e, node, &[(name, value)]);
+    assert!(matches!(r, Response::Curator { .. }), "{r:?}");
+}
+
+fn raw_book(e: &Env) -> Vec<String> {
+    dendra_core::personal::facts::committed(&e.repo)
+        .lines()
+        .filter(|l| l.starts_with("- "))
+        .map(str::to_string)
+        .collect()
+}
+
+fn newest(e: &Env) -> Item {
+    view(&e.s)
+        .unwrap()
+        .items
+        .into_iter()
+        .filter(|i| i.kind == "facts" && i.state == "confirm")
+        .max_by_key(|i| i.id)
+        .expect("수첩 제안이 없다")
+}
+
+#[test]
+fn 수첩의_줄은_역할마다_따로_남고_같은_역할만_바꾼다() {
+    let e = env("수첩 주인");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "# 수첩\n\n- 배포 마감: 월요일\n",
+        "수첩",
+    );
+    let ui = role_node(&e, "화면");
+    let server = role_node(&e, "서버");
+    let accept = |i: &Item| op(&e, pick_as(i, Some(false)));
+
+    said(&e, ui, "배포 마감", "금요일");
+    let i = newest(&e);
+    let l = lines_of(&i)[0].clone();
+    assert_eq!((l.owner.as_deref(), l.wide), (Some("화면"), true));
+    assert_eq!(l.old.as_deref(), Some("배포 마감: 월요일"));
+    assert_eq!(l.old_company, l.old);
+    accept(&i);
+    said(&e, server, "배포 마감", "수요일");
+    accept(&newest(&e));
+    let three = [
+        "- 배포 마감: 월요일",
+        "- 배포 마감: 금요일 (누구의 것: 역할 화면)",
+        "- 배포 마감: 수요일 (누구의 것: 역할 서버)",
+    ];
+    assert_eq!(raw_book(&e), three);
+    let before = read(&e, "company/facts.md");
+
+    said(&e, ui, "배포 마감", "목요일");
+    let i = newest(&e);
+    assert!(!lines_of(&i)[0].wide);
+    assert_eq!(lines_of(&i)[0].old.as_deref(), Some("배포 마감: 금요일"));
+    let v = accept(&i);
+    assert_eq!(
+        raw_book(&e)[1],
+        "- 배포 마감: 목요일 (누구의 것: 역할 화면)"
+    );
+    assert_eq!(raw_book(&e)[2], three[2]);
+    assert_eq!(v.facts.unwrap()[2].owner.as_deref(), Some("서버"));
+    op(&e, CuratorOp::Undo { id: i.id, by: None });
+    assert_eq!(read(&e, "company/facts.md"), before);
+
+    let edit = |value: Option<&str>| CuratorOp::FactEdit {
+        old: Some("배포 마감: 수요일".into()),
+        name: "배포 마감".into(),
+        value: value.map(str::to_string),
+        tried: false,
+        by: Some("이 수진".into()),
+        owner: Some("서버".into()),
+    };
+    op(&e, edit(Some("화요일")));
+    assert_eq!(
+        raw_book(&e)[2],
+        "- 배포 마감: 화요일 (누구의 것: 역할 서버)"
+    );
+    assert_eq!(raw_book(&e)[..2], three[..2]);
+}
+
+#[test]
+fn 사람이_회사_전체로_바꾸거나_에이전트가_company로_올리면_회사_줄이다() {
+    let e = env("수첩 회사 전체");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "# 수첩\n\n- 배포 마감: 월요일\n",
+        "수첩",
+    );
+    let ui = role_node(&e, "화면");
+    said(&e, ui, "배포 마감", "금요일");
+    op(&e, pick_as(&newest(&e), Some(true)));
+    assert_eq!(raw_book(&e), ["- 배포 마감: 금요일"]);
+    add_request(&e, ui, "점심 시간은 12시야", None);
+    let r = handle(
+        &e.s,
+        &CuratorOp::Fact {
+            pairs: vec![("점심 시간".into(), "12시".into())],
+            tried: Vec::new(),
+            by: None,
+            node: Some(ui),
+            company: true,
+            team: false,
+        },
+    );
+    assert!(matches!(r, Response::Curator { .. }), "{r:?}");
+    assert_eq!(lines_of(&newest(&e))[0].owner, None);
+}
+
+#[test]
+fn 다른_말이_붙은_줄과_영어_회사의_주인이_남는다() {
+    let e = env("수첩 영어 주인");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "# Notebook\n\n- Release day: Monday (whose: role 화면) (also: ship day)\n",
+        "수첩",
+    );
+    let ui = role_node(&e, "화면");
+    said(&e, ui, "Release day", "Friday");
+    let i = newest(&e);
+    op(&e, pick(&i, &[0]));
+    let line = raw_book(&e)[0].clone();
+    assert!(
+        line.starts_with("- Release day: Friday (") && line.ends_with("(also: ship day)"),
+        "{line}"
+    );
+    let f = dendra_core::personal::facts::parse(&line);
+    assert_eq!(
+        (f[0].owner.as_deref(), f[0].value.as_str()),
+        (Some("화면"), "Friday")
+    );
+}
+
+fn pick_as(i: &Item, company: Option<bool>) -> CuratorOp {
+    let l = lines_of(i)[0].clone();
+    let old = match company {
+        Some(true) => l.old_company.clone(),
+        Some(false) if l.wide => None,
+        _ => l.old.clone(),
+    };
+    CuratorOp::FactsAccept {
+        id: i.id,
+        shown: vec![format!("{}: {}", l.name, l.value)],
+        picks: vec![FactPick {
+            index: 0,
+            old,
+            keep: false,
+            company,
+        }],
+        by: Some("이 수진".into()),
+    }
+}
+
+#[test]
+fn 회사_줄의_새_값은_기본이_회사_줄_바꾸기다() {
+    let e = env("수첩 기본 회사");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "# 수첩\n\n- 대표 전화: 02-111-2222\n",
+        "수첩",
+    );
+    let ui = role_node(&e, "화면");
+    said(&e, ui, "대표 전화", "02-333-4444");
+    let i = newest(&e);
+    assert!(lines_of(&i)[0].wide);
+    let old: CuratorOp = serde_json::from_value(serde_json::json!({
+        "op": "facts_accept", "id": i.id, "shown": ["대표 전화: 02-333-4444"],
+        "picks": [{"index": 0, "old": "대표 전화: 02-111-2222"}]
+    }))
+    .unwrap();
+    op(&e, old);
+    assert_eq!(raw_book(&e), ["- 대표 전화: 02-333-4444"]);
+    op(&e, CuratorOp::Undo { id: i.id, by: None });
+    assert_eq!(raw_book(&e), ["- 대표 전화: 02-111-2222"]);
+
+    said(&e, ui, "대표 전화", "02-555-6666");
+    op(
+        &e,
+        CuratorOp::Confirm {
+            id: newest(&e).id,
+            approve: true,
+            replaces: Some("대표 전화: 02-111-2222".into()),
+            confirm: None,
+            by: None,
+        },
+    );
+    assert_eq!(raw_book(&e), ["- 대표 전화: 02-555-6666"]);
+}
+
+#[test]
+fn 사람이_역할의_것으로_바꾸거나_team으로_올리면_둘이_남는다() {
+    let e = env("수첩 팀 값");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "# 수첩\n\n- 회의 요일: 월요일\n",
+        "수첩",
+    );
+    let ui = role_node(&e, "화면");
+    said(&e, ui, "회의 요일", "금요일");
+    op(&e, pick_as(&newest(&e), Some(false)));
+    assert_eq!(
+        raw_book(&e),
+        [
+            "- 회의 요일: 월요일",
+            "- 회의 요일: 금요일 (누구의 것: 역할 화면)"
+        ]
+    );
+
+    let server = role_node(&e, "서버");
+    add_request(&e, server, "우리 팀 회의 요일은 수요일이야", None);
+    let team = |company: bool| CuratorOp::Fact {
+        pairs: vec![("회의 요일".into(), "수요일".into())],
+        tried: Vec::new(),
+        by: None,
+        node: Some(server),
+        company,
+        team: true,
+    };
+    assert!(op_err(&e, team(true)).contains("함께"));
+    op(&e, team(false));
+    let i = newest(&e);
+    let l = lines_of(&i)[0].clone();
+    assert_eq!(
+        (l.owner.as_deref(), l.wide, l.old),
+        (Some("서버"), false, None)
+    );
+    op(&e, pick_as(&i, None));
+    assert_eq!(
+        raw_book(&e)[2],
+        "- 회의 요일: 수요일 (누구의 것: 역할 서버)"
+    );
+    assert_eq!(raw_book(&e).len(), 3);
+}
+
+#[test]
+fn 처음_말한_값도_기본은_회사의_것이다() {
+    let e = env("수첩 새 값");
+    commit_file(&e, "company/facts.md", "# 수첩\n", "수첩");
+    let ui = role_node(&e, "화면");
+    said(&e, ui, "대표 전화", "02-333-4444");
+    let i = newest(&e);
+    let l = lines_of(&i)[0].clone();
+    assert_eq!((l.owner.as_deref(), l.wide), (Some("화면"), true));
+    assert_eq!((l.old, l.old_company), (None, None));
+    op(&e, pick_as(&i, None));
+    assert_eq!(raw_book(&e), ["- 대표 전화: 02-333-4444"]);
+
+    said(&e, ui, "목록 줄 수", "20줄");
+    op(&e, pick_as(&newest(&e), Some(false)));
+    assert_eq!(raw_book(&e)[1], "- 목록 줄 수: 20줄 (누구의 것: 역할 화면)");
+}
+
+#[test]
+fn 기본이_회사인_제안의_거절과_대기() {
+    let e = env("수첩 기본 거절");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "# 수첩\n\n- 마감 요일: 월요일\n",
+        "수첩",
+    );
+    let ui = role_node(&e, "화면");
+    said(&e, ui, "마감 요일", "금요일");
+    said(&e, ui, "마감 요일", "금요일");
+    let i = newest(&e);
+    assert_eq!(lines_of(&i).len(), 1);
+    op(
+        &e,
+        CuratorOp::Confirm {
+            id: i.id,
+            approve: false,
+            replaces: None,
+            confirm: None,
+            by: None,
+        },
+    );
+    let Response::Curator { view } = propose(&e, ui, &[("마감 요일", "금요일")]) else {
+        panic!()
+    };
+    assert!(
+        view.notices.iter().any(|n| n.contains("적지 않겠다고")),
+        "{:?}",
+        view.notices
+    );
+    assert!(
+        view.items
+            .iter()
+            .all(|i| i.kind != "facts" || i.state != "confirm")
     );
 }

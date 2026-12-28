@@ -462,14 +462,23 @@ fn 새_규칙의_자리는_두_곳을_보이고_사람이_누른다() {
         };
         (path.clone(), i.sides.clone())
     };
-    let v = op(&e, rule("새 객체를 만들지 않는다", None));
+    let why = op_err(&e, rule("새 객체를 만들지 않는다", None));
+    assert!(
+        why.contains("--for role") && why.contains("--for all"),
+        "{why}"
+    );
+    let all = Whom {
+        role: false,
+        why: String::new(),
+    };
+    let v = op(&e, rule("새 객체를 만들지 않는다", Some(all.clone())));
     let (path, s) = sides(&v, "새 객체를 만들지 않는다");
     let s = s.unwrap();
     assert_eq!(
         (path, &s.all, s.role.as_str()),
         (WORK.to_string(), &WORK.to_string(), DEV)
     );
-    assert_eq!(s.whom, None);
+    assert_eq!(s.whom, Some(all));
     let v = op(
         &e,
         rule(
@@ -485,6 +494,46 @@ fn 새_규칙의_자리는_두_곳을_보이고_사람이_누른다() {
     assert_eq!(s.unwrap().whom.unwrap().why, "코드 일");
     let v = op(&e, rule("모든 결과는 짧게 적는다", None));
     assert_eq!(sides(&v, "모든 결과는 짧게 적는다").1, None);
+
+    add_request(
+        &e,
+        node.id,
+        "우리 팀은 장애 보고서를 이틀 안에 메일로 보내",
+        None,
+    );
+    let team = Whom {
+        role: true,
+        why: "팀의 일".into(),
+    };
+    let line = "장애 보고서는 이틀 안에 메일로 보낸다";
+    let v = op(&e, rule(line, Some(team)));
+    let (path, s) = sides(&v, line);
+    assert_eq!((path.as_str(), s.unwrap().role.as_str()), (WORK, DEV));
+    let id = v
+        .items
+        .iter()
+        .find(|i| matches!(&i.change, Change::Add { line: l, .. } if l == line))
+        .unwrap()
+        .id;
+    op(
+        &e,
+        CuratorOp::RulePlace {
+            id,
+            file: DEV.into(),
+        },
+    );
+    let accept = |word: Option<&str>| CuratorOp::Confirm {
+        id,
+        approve: true,
+        replaces: None,
+        confirm: word.map(str::to_string),
+        by: None,
+    };
+    op_err(&e, accept(None));
+    assert!(!native(&e.repo, DEV).exists());
+    op(&e, accept(Some("수락")));
+    assert!(read(&e, DEV).contains(line));
+    assert!(!native(&e.repo, WORK).exists());
 }
 
 #[test]

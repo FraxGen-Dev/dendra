@@ -1,4 +1,7 @@
 {
+  "회사 전체의 줄은 그대로 둡니다: {line}": "The company-wide line stays as it is: {line}",
+  "역할 {name}만의 것으로 적기": "Save it for role {name} only",
+  "역할 {name}": "role {name}",
   "회사 안내": "Company notes",
   "기본 규칙이 짧아졌습니다. 약 {n}토큰을 아낍니다": "The built-in rules got shorter. This saves about {n} tokens",
   "기본 규칙이 짧아졌습니다": "The built-in rules got shorter",

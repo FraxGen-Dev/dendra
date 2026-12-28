@@ -955,7 +955,10 @@ impl Known {
             words: HashMap::new(),
             idx: idx.clone(),
         };
-        for f in book::parse(&book::committed_at(repo, book::PATH)) {
+        for f in book::parse(&book::committed_at(repo, book::PATH))
+            .into_iter()
+            .filter(|f| f.owner.is_none())
+        {
             let text = f.line();
             if let Some((name, value)) = book::split(&text) {
                 let value = book::split_also(&value).0.to_string();
@@ -975,7 +978,10 @@ impl Known {
                 _ => {}
             }
         }
-        for f in book::parse(&book::committed_at(repo, book::TRIED_PATH)) {
+        for f in book::parse(&book::committed_at(repo, book::TRIED_PATH))
+            .into_iter()
+            .filter(|f| f.owner.is_none())
+        {
             let text = f.line();
             if let Some((name, value)) = book::split(&text) {
                 k.push(Kind::Tried, Some(&name), &value, &text, book::TRIED_PATH);
@@ -1498,6 +1504,9 @@ fn put(
                     delete: true,
                     tried: false,
                     pasted: false,
+                    owner: None,
+                    old_company: None,
+                    wide: false,
                 },
             ));
         }
@@ -1534,6 +1543,9 @@ fn put(
                                 delete: false,
                                 tried,
                                 pasted: false,
+                                owner: None,
+                                old_company: None,
+                                wide: false,
                             },
                         ));
                     }
@@ -1658,6 +1670,9 @@ fn fix_in_place(
                 delete: false,
                 tried: false,
                 pasted: false,
+                owner: None,
+                old_company: None,
+                wide: false,
             });
         } else {
             rules::check("", &rule_line(line)?)?;

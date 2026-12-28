@@ -88,6 +88,10 @@ pub enum CuratorOp {
         by: Option<String>,
         #[serde(default)]
         node: Option<i64>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        company: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        team: bool,
     },
     FactsAccept {
         id: u32,
@@ -112,6 +116,8 @@ pub enum CuratorOp {
         tried: bool,
         #[serde(default)]
         by: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
     },
     WithLinks {
         keys: Vec<String>,
@@ -205,11 +211,15 @@ impl CuratorOp {
                 tried,
                 by,
                 node,
+                company,
+                team,
             } => CuratorOp::Fact {
                 pairs,
                 tried,
                 by: fill(by),
                 node,
+                company,
+                team,
             },
             CuratorOp::FactsAccept {
                 id,
@@ -232,12 +242,14 @@ impl CuratorOp {
                 value,
                 tried,
                 by,
+                owner,
             } => CuratorOp::FactEdit {
                 old,
                 name,
                 value,
                 tried,
                 by: fill(by),
+                owner,
             },
             CuratorOp::Allow { what, by } => CuratorOp::Allow { what, by: fill(by) },
             CuratorOp::Rule {
@@ -491,6 +503,25 @@ pub struct FactLine {
     pub tried: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pasted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_company: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wide: bool,
+}
+
+impl FactLine {
+    pub fn lands_on(&self) -> Option<&str> {
+        self.owner.as_deref().filter(|_| !self.wide)
+    }
+
+    pub fn settle(&mut self, company: Option<bool>) {
+        if company.unwrap_or(self.wide) {
+            self.owner = None;
+        }
+        self.wide = false;
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -501,6 +532,8 @@ pub struct FactPick {
     pub old: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -523,6 +556,8 @@ pub struct PlaceRow {
 pub struct FactRow {
     pub name: String,
     pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<LinkRow>,
     #[serde(default)]

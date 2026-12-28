@@ -2147,7 +2147,7 @@ const FILL_SHOWN = 6;
 function bookLineOf(name) {
   const key = s => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const facts = window.Curator ? window.Curator.facts() : null;
-  return (facts || []).find(f => key(f.name) === key(name)) || null;
+  return (facts || []).find(f => !f.owner && key(f.name) === key(name)) || null;
 }
 
 function fillText(drafts, st) {

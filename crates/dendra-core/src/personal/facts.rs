@@ -24,6 +24,7 @@ pub struct Fact {
     pub at: usize,
     pub name: String,
     pub value: String,
+    pub owner: Option<String>,
 }
 
 impl Fact {
@@ -59,6 +60,84 @@ pub fn split_also(value: &str) -> (&str, Vec<&str>) {
         return (value, Vec::new());
     }
     (bare, words)
+}
+
+const WHOSE: [&str; 2] = ["(누구의 것:", "(whose:"];
+const WHOSE_ROLE: [&str; 2] = ["역할 ", "role "];
+const OWNER_CHARS: usize = 40;
+
+pub fn owner_name(name: &str) -> Option<String> {
+    let flat: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '(' | ')') || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+    let kept: String = flat.chars().take(OWNER_CHARS).collect();
+    Some(kept.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+pub fn split_owner(value: &str) -> (&str, Option<String>) {
+    let v = value.trim_end();
+    let Some(body) = v.strip_suffix(')') else {
+        return (value, None);
+    };
+    let Some((at, head)) = WHOSE
+        .iter()
+        .filter_map(|h| body.rfind(h).map(|at| (at, *h)))
+        .max()
+    else {
+        return (value, None);
+    };
+    let rest = body[at + head.len()..].trim();
+    let Some(name) = WHOSE_ROLE.iter().find_map(|r| rest.strip_prefix(r)) else {
+        return (value, None);
+    };
+    let (bare, name) = (v[..at].trim_end(), name.trim());
+    if bare.is_empty() || name.is_empty() || name.contains(['(', ')']) {
+        return (value, None);
+    }
+    (bare, Some(name.to_string()))
+}
+
+pub fn owner_suffix(l: Lang, owner: Option<&str>) -> String {
+    owner.and_then(owner_name).map_or_else(String::new, |name| {
+        t_in!(l, " (누구의 것: 역할 {name})", name = name)
+    })
+}
+
+pub fn without_owner(line: &str) -> String {
+    let (bare, _) = split_also(line);
+    let (kept, owner) = split_owner(bare);
+    match owner {
+        Some(_) => format!("{kept}{}", &line.trim_end()[bare.trim_end().len()..]),
+        None => line.to_string(),
+    }
+}
+
+fn tag(l: Lang, tried: bool, owner: Option<&str>) -> String {
+    let Some(owner) = owner else {
+        return String::new();
+    };
+    let kind = if tried {
+        t_in!(l, "해 본 일")
+    } else {
+        t_in!(l, "수첩")
+    };
+    let who = shown(&t_in!(l, "역할 {name}", name = owner));
+    format!("[{kind} · {who}] ")
+}
+
+pub(super) fn mark_owned(line: &str, owner: Option<&str>) -> String {
+    match owner {
+        Some(o) => mark(&format!("{line}\u{1}{o}")),
+        None => mark(line),
+    }
 }
 
 pub fn also_suffix(l: Lang, words: &[&str]) -> String {
@@ -119,8 +198,14 @@ pub fn parse(text: &str) -> Vec<Fact> {
         let Some((name, value)) = split(rest) else {
             continue;
         };
-        let value = split_also(&value).0.to_string();
-        out.push(Fact { at, name, value });
+        let (value, owner) = split_owner(split_also(&value).0);
+        let value = value.to_string();
+        out.push(Fact {
+            at,
+            name,
+            value,
+            owner,
+        });
     }
     out
 }
@@ -264,12 +349,17 @@ pub fn note(l: Lang, text: &str) -> String {
 }
 
 pub fn note_for(l: Lang, text: &str, q: &Query) -> Noted {
-    let lines = lines_of(&parse(text));
+    let parsed = parse(text);
+    let lines = lines_of(&parsed);
     if lines.is_empty() {
         return Noted::default();
     }
-    let size = |x: &String| x.chars().count() + 3;
-    let over = lines.iter().map(size).sum::<usize>() > NOTE_MAX;
+    let tags: Vec<String> = parsed
+        .iter()
+        .map(|f| tag(l, false, f.owner.as_deref()))
+        .collect();
+    let size = |i: usize| lines[i].chars().count() + 3 + tags[i].chars().count();
+    let over = (0..lines.len()).map(size).sum::<usize>() > NOTE_MAX;
     let mut out = book_head(l, over);
     let order: Vec<usize> = if over {
         q.order(&lines)
@@ -280,12 +370,12 @@ pub fn note_for(l: Lang, text: &str, q: &Query) -> Noted {
     let mut marks = Vec::new();
     for i in order {
         let line = &lines[i];
-        if used + size(line) > NOTE_MAX {
+        if used + size(i) > NOTE_MAX {
             continue;
         }
-        used += size(line);
-        out.push_str(&format!("- {line}\n"));
-        marks.push(mark(line));
+        used += size(i);
+        out.push_str(&format!("- {}{line}\n", tags[i]));
+        marks.push(mark_owned(line, parsed[i].owner.as_deref()));
     }
     if over {
         out.push_str(&t_in!(
@@ -322,8 +412,12 @@ pub fn tried_note_for(l: Lang, text: &str, q: &Query) -> Noted {
         return Noted::default();
     }
     let mut out = tried_head(l);
-    let size = |x: &String| x.chars().count() + 3;
-    let over = lines.iter().map(size).sum::<usize>() > TRIED_NOTE_MAX;
+    let tags: Vec<String> = parsed
+        .iter()
+        .map(|f| tag(l, true, f.owner.as_deref()))
+        .collect();
+    let size = |i: usize| lines[i].chars().count() + 3 + tags[i].chars().count();
+    let over = (0..lines.len()).map(size).sum::<usize>() > TRIED_NOTE_MAX;
     let order: Vec<usize> = if over {
         q.order(&lines)
     } else {
@@ -334,20 +428,20 @@ pub fn tried_note_for(l: Lang, text: &str, q: &Query) -> Noted {
     let mut rest = Vec::new();
     for i in order {
         let line = &lines[i];
-        if used + size(line) > TRIED_NOTE_MAX {
+        if used + size(i) > TRIED_NOTE_MAX {
             rest.push(i);
             continue;
         }
-        used += size(line);
-        out.push_str(&format!("- {line}\n"));
-        marks.push(mark(line));
+        used += size(i);
+        out.push_str(&format!("- {}{line}\n", tags[i]));
+        marks.push(mark_owned(line, parsed[i].owner.as_deref()));
     }
     if !rest.is_empty() {
         let mut names = String::new();
         let mut more = 0;
         let mut len = 0;
         for i in rest {
-            let name = shown(&parsed[i].name);
+            let name = format!("{}{}", tags[i], shown(&parsed[i].name));
             let n = name.chars().count();
             if len + n > TRIED_NAMES_MAX {
                 more += 1;
@@ -378,9 +472,10 @@ pub fn tried_note_for(l: Lang, text: &str, q: &Query) -> Noted {
 }
 
 pub fn find(l: Lang, facts: &str, tried: &str, words: &str) -> Vec<String> {
-    let mut lines = lines_of(&parse(facts));
+    let (book, past) = (parse(facts), parse(tried));
+    let mut lines = lines_of(&book);
     let tried_from = lines.len();
-    lines.extend(lines_of(&parse(tried)));
+    lines.extend(lines_of(&past));
     let score = Query::words(words).scores(&lines);
     let mut at: Vec<usize> = (0..lines.len()).filter(|i| score[*i] > 0.0).collect();
     at.sort_by(|a, b| score[*b].total_cmp(&score[*a]));
@@ -400,10 +495,14 @@ pub fn find(l: Lang, facts: &str, tried: &str, words: &str) -> Vec<String> {
         if lines[i].chars().count() > FIND_CHARS {
             line.push('…');
         }
-        let kind = if i >= tried_from {
-            t_in!(l, "(해 본 일) ")
+        let fact = book.iter().chain(&past).nth(i);
+        let owner = fact.and_then(|f| f.owner.as_deref());
+        let kind = if owner.is_some() {
+            tag(l, i >= tried_from, owner)
+        } else if i >= tried_from {
+            t_in!(l, "(해 본 일) ").to_string()
         } else {
-            ""
+            String::new()
         };
         out.push(format!("- {kind}{line}"));
     }
@@ -581,6 +680,70 @@ pub fn version(note: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 줄의_주인을_읽고_쓴다() {
+        let f = parse(
+            "- 마감: 금요일 (누구의 것: 역할 화면) (다른 말: 끝, 기한)\n- Due: Friday (whose: role Design)\n- 회의: 월요일\n",
+        );
+        assert_eq!(
+            (f[0].value.as_str(), f[0].owner.as_deref()),
+            ("금요일", Some("화면"))
+        );
+        assert_eq!(f[0].line(), "마감: 금요일");
+        assert_eq!(
+            (f[1].value.as_str(), f[1].owner.as_deref()),
+            ("Friday", Some("Design"))
+        );
+        assert_eq!(f[2].owner, None);
+        assert_eq!(
+            owner_suffix(Lang::Ko, Some("화면(앱)")),
+            " (누구의 것: 역할 화면 앱)"
+        );
+        assert_eq!(
+            owner_suffix(Lang::En, Some("Design")),
+            " (whose: role Design)"
+        );
+        assert_eq!(owner_suffix(Lang::Ko, None), "");
+        assert_eq!(
+            without_owner("마감: 금요일 (누구의 것: 역할 화면) (다른 말: 끝)"),
+            "마감: 금요일 (다른 말: 끝)"
+        );
+    }
+
+    #[test]
+    fn 비슷한_괄호가_있는_옛_줄은_값_그대로다() {
+        for value in [
+            "3만 원 (누구의 것: 회사)",
+            "3만 원 (누구의 것: 역할 )",
+            "3만 원 (누구의 것: 역할 화면) 까지",
+            "3만 원 (누구의 것은 담당자)",
+            "(누구의 것: 역할 화면)",
+            "3만 원 (누구의 것: 역할 화면(앱))",
+            "3만 원 (whose: the buyer)",
+            "3만 원 (부가세 별도)",
+        ] {
+            let f = parse(&format!("- 값: {value}\n"));
+            assert_eq!((f[0].value.as_str(), f[0].owner.as_deref()), (value, None));
+        }
+    }
+
+    #[test]
+    fn 주인_있는_줄만_알림과_찾기에_이름표가_붙는다() {
+        let book = "- 마감: 금요일 (누구의 것: 역할 화면)\n- 전화: 02-111-2222\n";
+        let n = note(Lang::Ko, book);
+        assert!(
+            n.ends_with("- [수첩 · 역할 화면] 마감: 금요일\n- 전화: 02-111-2222\n"),
+            "{n}"
+        );
+        let found = find(Lang::En, "- Due: Friday (whose: role Design)\n", "", "Due");
+        assert_eq!(found[1], "- [Notebook · role Design] Due: Friday");
+        let tried = tried_note(Lang::Ko, "- 행사: 손해 (누구의 것: 역할 서버)\n");
+        assert!(
+            tried.ends_with("- [해 본 일 · 역할 서버] 행사: 손해\n"),
+            "{tried}"
+        );
+    }
 
     #[test]
     fn 수첩_줄을_읽는다() {

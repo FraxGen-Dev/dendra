@@ -157,6 +157,8 @@ fn is_zero(n: &u32) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Declined {
     line: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner: Option<String>,
     #[serde(default)]
     node: Option<i64>,
     #[serde(default)]
@@ -4334,6 +4336,7 @@ fn decline(sessions: &Sessions, st: &mut State, i: &Item) {
         }
         st.declined.retain(|d| !rules::near_equal(&d.line, l));
         st.declined.push(Declined {
+            owner: None,
             line: l.chars().take(RULE_MAX).collect(),
             node: i.node,
             after: after_id,
@@ -4544,7 +4547,17 @@ pub fn handle(sessions: &Sessions, op: &CuratorOp) -> Response {
             tried,
             by,
             node,
-        } => facts::propose(sessions, pairs, tried, by.as_deref(), *node),
+            company,
+            team,
+        } => facts::propose(
+            sessions,
+            pairs,
+            tried,
+            by.as_deref(),
+            *node,
+            *company,
+            *team,
+        ),
         CuratorOp::FactsAccept {
             id,
             shown,
@@ -4558,6 +4571,7 @@ pub fn handle(sessions: &Sessions, op: &CuratorOp) -> Response {
             value,
             tried,
             by,
+            owner,
         } => facts::edit(
             sessions,
             old.as_deref(),
@@ -4565,6 +4579,7 @@ pub fn handle(sessions: &Sessions, op: &CuratorOp) -> Response {
             value.as_deref(),
             *tried,
             by.as_deref(),
+            owner.as_deref(),
         ),
     };
     let r = r.and_then(
@@ -5446,8 +5461,7 @@ fn suggest(
     let sides = job.last().and_then(|own| {
         if found.is_some()
             || chained.is_some()
-            || team::says_for_all(&line)
-            || rules::about(&line).any()
+            || (team::says_for_all(&line) && !whom.is_some_and(|w| w.role))
         {
             return None;
         }
@@ -5474,8 +5488,16 @@ fn suggest(
     });
     let sides = sides.or_else(|| {
         let s = chained.as_ref()?.sides.clone()?;
-        (!team::says_for_all(&line) && !rules::about(&line).any()).then_some(s)
+        (!team::says_for_all(&line)).then_some(s)
     });
+    if node.is_some() && sides.as_ref().is_some_and(|s| s.whom.is_none()) {
+        return Err(t!(
+            "아직 올리지 않았습니다. 누가 지킬 규칙인지 붙여 같은 줄을 다시 올리십시오. 이 팀이 맡은 일을 하는 법이면 \
+             --for role, 휴가, 비용, 보안처럼 어느 팀이나 하는 일이면 --for all이고, 뒤에 --why \"<짧은 까닭>\"을 붙입니다. \
+             사람에게 묻지 않습니다. 화면이 두 자리를 함께 보이고 사람이 고릅니다."
+        )
+        .into());
+    }
     let path = match &sides {
         Some(s) => s.all.clone(),
         None => path,
@@ -5598,6 +5620,7 @@ fn suggest(
         },
     );
     let id = st.next;
+    let both = st.items.last().and_then(|i| i.sides.clone());
     save(sessions, &st)?;
     drop(_g);
     let mut note = vec![match &found {
@@ -5609,6 +5632,25 @@ fn suggest(
             path = path,
             old = old,
             line = line
+        ),
+        None if both.is_some() => t!(
+            "회사 규칙 제안({id})을 올렸습니다: \"{line}\". 승인하는 분의 화면(웹 화면이면 이 대화의 답 아래나 폴폴의 지식 \
+             정리 칸)에 \"일하는 기준에 넣기\"처럼 모두의 자리와 {role} 역할의 자리가 단추로 나란히 보이고, {marked} 자리를 \
+             권한 것으로 표시했습니다. 누른 자리에 들어가고 다음 메시지부터 적용됩니다. 그 전에는 이 대화의 일에만 따르십시오.",
+            id = id,
+            line = line,
+            role = both
+                .as_ref()
+                .map(|s| team::role_of(&s.role).unwrap_or_default())
+                .unwrap_or_default(),
+            marked = if both
+                .as_ref()
+                .is_some_and(|s| s.whom.as_ref().is_some_and(|w| w.role))
+            {
+                t!("역할의")
+            } else {
+                t!("모두의")
+            }
         ),
         None => t!(
             "회사 규칙 제안({id})을 올렸습니다: \"{line}\" → {path} 끝. 승인하는 분이 화면(웹 화면이면 이 대화의 답 \
@@ -5916,10 +5958,17 @@ pub fn view(sessions: &Sessions) -> Result<View, String> {
                     continue;
                 };
                 let key = dendra_core::personal::facts::key(&l.name);
-                l.old = known
-                    .iter()
-                    .find(|f| dendra_core::personal::facts::key(&f.name) == key)
-                    .map(|f| f.line());
+                let line_of = |owner: Option<&str>| {
+                    known
+                        .iter()
+                        .find(|f| {
+                            f.owner.as_deref() == owner
+                                && dendra_core::personal::facts::key(&f.name) == key
+                        })
+                        .map(|f| f.line())
+                };
+                l.old = line_of(l.lands_on());
+                l.old_company = l.owner.is_some().then(|| line_of(None)).flatten();
             }
         }
     }
@@ -6010,6 +6059,7 @@ fn rows_of(
             FactRow {
                 name: f.name,
                 value: f.value,
+                owner: f.owner,
                 links: Vec::new(),
                 used,
                 last,

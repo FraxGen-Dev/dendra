@@ -351,10 +351,14 @@ fn propose_also(
         return Ok(());
     };
     let text = committed_text(repo, &fact.path)?;
-    let Some(before) = text
-        .lines()
-        .find(|line| line.starts_with("- ") && line.contains(fact.name.as_str()))
-    else {
+    let owned = |line: &str| {
+        use dendra_core::personal::facts::{split_also, split_owner};
+        let owner = split_owner(split_also(line).0).1;
+        owner.map(|o| t_in!(lang::repo(repo), "역할 {name}", name = o))
+    };
+    let Some(before) = text.lines().find(|line| {
+        line.starts_with("- ") && line.contains(fact.name.as_str()) && owned(line) == fact.owner
+    }) else {
         return Ok(());
     };
     let (value, mut also) = dendra_core::personal::facts::split_also(before);

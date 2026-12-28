@@ -60,13 +60,16 @@ pub static GROUP: Group = Group {
         Command {
             verb: "fact",
             usage: || {
-                t!("curator fact [<이름> <값> ...] [--tried <이름> <결과> ...] [--by <이름>]")
+                t!(
+                    "curator fact [<이름> <값> ...] [--tried <이름> <결과> ...] [--company|--team] [--by <이름>]"
+                )
             },
             about: || {
                 t!(
                     "회사 수첩(company/facts.md)에 적자고 올린다(사람이 \"기억하기\"를 눌러야 적힌다). 쌍을 여러 개 이어\n\
                     한 번에 올린다. 에이전트 턴 안에서는 사람이 그 대화에 직접 보낸 턴에서만 받고, 값의 숫자와 주소는\n\
-                    사람이 쓴 말에 있어야 한다."
+                    사람이 쓴 말에 있어야 한다. 역할의 대화에서도 회사의 것으로 올린다. 그 역할만의 값이면\n\
+                    --team을 붙인다."
                 )
             },
             model: false,
@@ -195,15 +198,17 @@ fn parse(a: &[String]) -> Result<(CuratorOp, bool), Fail> {
             )
         }
         "fact" => {
-            let usage =
-                t!("curator fact [<이름> <값> ...] [--tried <이름> <결과> ...] [--by <이름>]");
+            let usage = t!(
+                "curator fact [<이름> <값> ...] [--tried <이름> <결과> ...] [--company|--team] [--by <이름>]"
+            );
             let at = rest.iter().position(|a| a == "--tried");
             let (head, tail) = match at {
                 Some(at) => (&rest[..at], &rest[at + 1..]),
                 None => (rest, &rest[rest.len()..]),
             };
-            let p = args::parse("curator fact", head, &by_opt)?;
-            let t = args::parse("curator fact", tail, &by_opt)?;
+            let opts = [value("--by"), flag("--company"), flag("--team")];
+            let p = args::parse("curator fact", head, &opts)?;
+            let t = args::parse("curator fact", tail, &opts)?;
             let n = p.positional.len() + t.positional.len();
             if n == 0 || p.positional.len() % 2 != 0 || t.positional.len() % 2 != 0 {
                 return Err(Fail::usage(t!("사용법: dndr {usage}", usage = usage)));
@@ -217,6 +222,8 @@ fn parse(a: &[String]) -> Result<(CuratorOp, bool), Fail> {
                     tried: pairs(&t.positional),
                     by: p.value("--by").or_else(|| t.value("--by")),
                     node: None,
+                    company: p.flag("--company") || t.flag("--company"),
+                    team: p.flag("--team") || t.flag("--team"),
                 },
                 false,
             )
@@ -367,9 +374,20 @@ fn text(v: &View, out: &mut dyn Output) {
         }
         if let dendra_core::proto::curator::Change::Facts { lines } = &i.change {
             for l in lines {
-                out.line(&format!("      - {}: {}", l.name, l.value));
+                match l.lands_on() {
+                    Some(o) => out.line(&t!(
+                        "      - {name}: {value} (역할 {role})",
+                        name = l.name,
+                        value = l.value,
+                        role = o
+                    )),
+                    None => out.line(&format!("      - {}: {}", l.name, l.value)),
+                }
                 if let Some(old) = &l.old {
                     out.line(&t!("      지금 있는 비슷한 줄: - {line}", line = old));
+                }
+                if let Some(old) = l.old_company.as_ref().filter(|o| l.old.as_ref() != Some(o)) {
+                    out.line(&t!("      회사 전체의 같은 이름 줄: - {line}", line = old));
                 }
             }
         }

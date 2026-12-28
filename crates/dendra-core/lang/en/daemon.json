@@ -1,4 +1,9 @@
 {
+  "회사 규칙 제안({id})을 올렸습니다: \"{line}\". 승인하는 분의 화면(웹 화면이면 이 대화의 답 아래나 폴폴의 지식 정리 칸)에 \"일하는 기준에 넣기\"처럼 모두의 자리와 {role} 역할의 자리가 단추로 나란히 보이고, {marked} 자리를 권한 것으로 표시했습니다. 누른 자리에 들어가고 다음 메시지부터 적용됩니다. 그 전에는 이 대화의 일에만 따르십시오.": "Company rule suggestion ({id}) raised: \"{line}\". The approver sees two buttons side by side (below this answer on the web screen, or in Dusty's knowledge box): one for everyone and one for role {role}, with the place for {marked} marked as suggested. It goes where they press and applies from the next message. Until then follow it in this conversation only.",
+  "역할의": "the role",
+  "모두의": "everyone",
+  "아직 올리지 않았습니다. 누가 지킬 규칙인지 붙여 같은 줄을 다시 올리십시오. 이 팀이 맡은 일을 하는 법이면 --for role, 휴가, 비용, 보안처럼 어느 팀이나 하는 일이면 --for all이고, 뒤에 --why \"<짧은 까닭>\"을 붙입니다. 사람에게 묻지 않습니다. 화면이 두 자리를 함께 보이고 사람이 고릅니다.": "Not proposed yet. Propose the same line again and say who follows it: --for role if it is how this team does its own work, --for all if every team does it, like leave, expenses or security; then --why \"<short reason>\". Do not ask the person. The screen shows both places and the person picks one.",
+  "--company와 --team은 함께 쓰지 않습니다.": "--company and --team cannot be used together.",
   "그림이 담긴 임시 파일의 주소는 사람이 열 수 없으니 답에 적지 않습니다.": "Do not write the path of the temporary image file in your answer. The person cannot open it.",
   "합친 한 줄이 없습니다: {path}": "There is no merged line: {path}",
   "합칠 줄은 그 파일에 꼭 한 번 있는 서로 다른 목록 줄 2~{max}개여야 합니다: {path}": "Lines to merge must be 2 to {max} different list lines that each appear exactly once in that file: {path}",

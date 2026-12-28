@@ -53,6 +53,7 @@ fn edit_fact(e: &Env, old: &str, value: &str) -> View {
             value: Some(value.into()),
             tried: false,
             by: Some("홍길동".into()),
+            owner: None,
         },
     )
 }
@@ -727,6 +728,7 @@ fn 빠지는_옛_조건은_보이고_그대로_두고_적을_수_있다() {
                 index: 0,
                 old: lines[0].old.clone(),
                 keep: true,
+                company: None,
             }],
             by: Some("홍길동".into()),
         },

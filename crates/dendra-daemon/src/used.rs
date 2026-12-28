@@ -50,6 +50,7 @@ fn others(repo: &Path) -> Vec<(Kind, facts::Fact, String)> {
                 at: 0,
                 name: name.to_string(),
                 value: value.to_string(),
+                owner: None,
             };
             Some((kind, fact, i.path.clone()))
         })

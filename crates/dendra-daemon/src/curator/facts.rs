@@ -15,6 +15,23 @@ const PENDING_MAX: usize = 40;
 const SOURCES_MAX: u32 = 100;
 const FROM_MAX: usize = 200;
 
+fn same_line(f: &Fact, key: &str, owner: Option<&str>) -> bool {
+    f.owner.as_deref() == owner && facts::key(&f.name) == key
+}
+
+fn same_spot(a: &FactLine, b: &FactLine) -> bool {
+    a.tried == b.tried && a.lands_on() == b.lands_on() && facts::key(&a.name) == facts::key(&b.name)
+}
+
+fn written(repo: &Path, l: &FactLine) -> String {
+    format!(
+        "{}: {}{}",
+        l.name,
+        l.value,
+        facts::owner_suffix(lang::repo(repo), l.owner.as_deref())
+    )
+}
+
 const HEAD_KO: &str = include_str!("../../../../template/ko/company/facts.md");
 const HEAD_EN: &str = include_str!("../../../../template/en/company/facts.md");
 const TRIED_HEAD_KO: &str = include_str!("../../../../template/ko/company/tried.md");
@@ -763,7 +780,12 @@ pub(super) fn propose(
     tried: &[(String, String)],
     by: Option<&str>,
     node: Option<i64>,
+    company: bool,
+    team: bool,
 ) -> Result<Response, String> {
+    if company && team {
+        return Err(t!("--company와 --team은 함께 쓰지 않습니다.").into());
+    }
     if sessions
         .data_dir()
         .is_some_and(dendra_core::hosting::me::is_staff)
@@ -781,6 +803,10 @@ pub(super) fn propose(
     let known = committed_facts(&repo, false);
     let known_tried = committed_facts(&repo, true);
     let said = node.map(|n| sources(sessions, n, None));
+    let role = node.filter(|_| !company).and_then(|n| {
+        let law = sessions.role_law(n, Some(&repo));
+        dendra_core::personal::compose::line_owner(&repo, &law)
+    });
     let today = sessions.store().today().ok().and_then(|d| Day::parse(&d));
     let by = who(by);
     let _g = lock();
@@ -795,6 +821,11 @@ pub(super) fn propose(
     for (name, value, tried) in all {
         let (value, words) = facts::split_also(&value);
         let also = facts::also_suffix(lang::repo(&repo), &words);
+        let (value, typed) = facts::split_owner(value);
+        let owner = match node {
+            Some(_) => role.clone(),
+            None => typed.filter(|_| !company),
+        };
         let value = &value.to_string();
         let known = if tried { &known_tried } else { &known };
         let checked = check(name, value).and_then(|(name, value)| {
@@ -815,11 +846,14 @@ pub(super) fn propose(
             }
         };
         let key = facts::key(&name);
+        let wide =
+            !team && owner.is_some() && !known.iter().any(|f| same_line(f, &key, owner.as_deref()));
+        let lands = owner.as_deref().filter(|_| !wide);
         let spoken = value.clone();
         if let Some(day) = today {
             let mut v = when::dated(&value, day);
             if !tried
-                && let Some(old) = known.iter().find(|f| facts::key(&f.name) == key)
+                && let Some(old) = known.iter().find(|f| same_line(f, &key, lands))
                 && let Some(both) = when::keep_current(&old.value, &v, day)
             {
                 v = both;
@@ -828,17 +862,17 @@ pub(super) fn propose(
                 value = v;
             }
         }
-        if known
-            .iter()
-            .any(|f| facts::key(&f.name) == key && same_value(&f.value, &value))
-        {
+        if known.iter().any(|f| {
+            (same_line(f, &key, lands) || same_line(f, &key, None)) && same_value(&f.value, &value)
+        }) {
             notes.push(t!("{name}: 수첩에 이미 같은 값이 있습니다.", name = name));
             continue;
         }
         if let Some(n) = node
             && st.declined_facts.iter().any(|d| {
                 facts::split(&d.line).is_some_and(|(dn, dv)| {
-                    facts::key(&dn) == key
+                    d.owner.as_deref() == lands
+                        && facts::key(&dn) == key
                         && same_value(&dv, &value)
                         && ground(&name, &spoken, &sources(sessions, n, Some(d.after))).is_err()
                 })
@@ -851,10 +885,12 @@ pub(super) fn propose(
             continue;
         }
         let pending = st.items.iter().filter_map(waiting_lines).flatten();
-        if pending
-            .chain(add.iter())
-            .any(|l| l.tried == tried && facts::key(&l.name) == key && same_value(&l.value, &value))
-        {
+        if pending.chain(add.iter()).any(|l| {
+            l.tried == tried
+                && l.lands_on() == lands
+                && facts::key(&l.name) == key
+                && same_value(&l.value, &value)
+        }) {
             notes.push(t!("{name}: 이미 올려 두었습니다.", name = name));
             continue;
         }
@@ -869,6 +905,9 @@ pub(super) fn propose(
             delete: false,
             tried,
             pasted,
+            owner,
+            old_company: None,
+            wide,
         });
     }
     if add.is_empty() {
@@ -898,8 +937,12 @@ pub(super) fn propose(
         Some(p) => {
             if let Change::Facts { lines } = &mut st.items[p].change {
                 lines.retain(|l| {
-                    !add.iter()
-                        .any(|a| a.tried == l.tried && facts::key(&a.name) == facts::key(&l.name))
+                    !add.iter().any(|a| {
+                        same_spot(a, l)
+                            || (a.tried == l.tried
+                                && facts::key(&a.name) == facts::key(&l.name)
+                                && same_value(&a.value, &l.value))
+                    })
                 });
                 lines.extend(add);
                 let what = what_of(&repo, lines);
@@ -992,13 +1035,17 @@ fn apply_lines(repo: &Path, i: &mut Item, by: &str) -> Result<(), String> {
     };
     let mut edits: Vec<Edit> = Vec::new();
     for l in lines.iter_mut() {
+        l.settle(None);
         let edit = edit_of(repo, &mut edits, l.tried)?;
         let new = &mut edit.new;
         let known = facts::parse(new);
         let key = facts::key(&l.name);
         let found = match &l.old {
             Some(seen) => {
-                let hit: Vec<&Fact> = known.iter().filter(|f| f.line() == *seen).collect();
+                let hit: Vec<&Fact> = known
+                    .iter()
+                    .filter(|f| f.line() == *seen && f.owner == l.owner)
+                    .collect();
                 let [f] = hit[..] else {
                     return Err(changed_line(edit.path));
                 };
@@ -1009,14 +1056,14 @@ fn apply_lines(repo: &Path, i: &mut Item, by: &str) -> Result<(), String> {
         if !l.delete
             && known
                 .iter()
-                .any(|f| facts::key(&f.name) == key && Some(f.at) != found)
+                .any(|f| same_line(f, &key, l.owner.as_deref()) && Some(f.at) != found)
         {
             return Err(t!(
                 "수첩에 \"{name}\" 줄이 이미 있습니다. 그 줄을 보고 다시 정하십시오.",
                 name = l.name
             ));
         }
-        let line = format!("{}: {}", l.name, l.value);
+        let line = written(repo, l);
         match found {
             Some(at) => {
                 let mut parts: Vec<String> =
@@ -1095,7 +1142,7 @@ pub(super) fn undo(repo: &Path, i: &mut Item) -> Result<(), String> {
             let was = l.was.as_deref().unwrap_or_default();
             if facts::parse(new)
                 .iter()
-                .any(|f| facts::key(&f.name) == facts::key(&l.name))
+                .any(|f| same_line(f, &facts::key(&l.name), l.owner.as_deref()))
             {
                 return Err(changed_line(edit.path));
             }
@@ -1107,7 +1154,7 @@ pub(super) fn undo(repo: &Path, i: &mut Item) -> Result<(), String> {
         }
         let hit: Vec<usize> = facts::parse(new)
             .into_iter()
-            .filter(|f| f.line() == line)
+            .filter(|f| f.line() == line && f.owner == l.owner)
             .map(|f| f.at)
             .collect();
         let [at] = hit[..] else {
@@ -1140,8 +1187,15 @@ pub(super) fn remember_declined(
     let after = sessions.store().ledger_high_water().unwrap_or(0);
     for l in lines {
         let line = format!("{}: {}", l.name, l.value);
-        st.declined_facts.retain(|d| d.line != line);
-        st.declined_facts.push(Declined { line, node, after });
+        let owner = l.lands_on().map(str::to_string);
+        st.declined_facts
+            .retain(|d| d.line != line || d.owner != owner);
+        st.declined_facts.push(Declined {
+            line,
+            node,
+            after,
+            owner,
+        });
     }
     let over = st.declined_facts.len().saturating_sub(DECLINED_KEEP);
     st.declined_facts.drain(..over);
@@ -1191,6 +1245,9 @@ pub(super) fn accept(
             old: p.old.clone(),
             ..l.clone()
         };
+        if let Some(company) = p.company {
+            line.settle(Some(company));
+        }
         if p.keep {
             let x = super::linked::index(&repo);
             line.value = line
@@ -1246,7 +1303,7 @@ pub(super) fn confirm_all(
             let known = if l.tried { &tried } else { &notebook };
             l.old = known
                 .iter()
-                .find(|f| facts::key(&f.name) == key)
+                .find(|f| same_line(f, &key, l.lands_on()))
                 .map(Fact::line);
             if let Some(old) = &l.old
                 && replaces != Some(old.as_str())
@@ -1268,6 +1325,7 @@ pub(super) fn edit(
     value: Option<&str>,
     tried: bool,
     by: Option<&str>,
+    owner: Option<&str>,
 ) -> Result<Response, String> {
     if sessions
         .data_dir()
@@ -1277,8 +1335,19 @@ pub(super) fn edit(
     }
     let repo = repo_of(sessions)?;
     let by = who(by);
+    let mut owner = owner.map(str::to_string);
+    if owner.is_none()
+        && let Some(seen) = old
+    {
+        let known = committed_facts(&repo, tried);
+        let hit: Vec<&Fact> = known.iter().filter(|f| f.line() == seen).collect();
+        if let [f] = hit[..] {
+            owner = f.owner.clone();
+        }
+    }
     let line = match value {
         Some(v) => {
+            let v = facts::split_owner(v).0;
             let (name, value) = check(name, v)?;
             FactLine {
                 also: String::new(),
@@ -1290,6 +1359,9 @@ pub(super) fn edit(
                 delete: false,
                 tried,
                 pasted: false,
+                owner,
+                old_company: None,
+                wide: false,
             }
         }
         None => {
@@ -1306,6 +1378,9 @@ pub(super) fn edit(
                 delete: true,
                 tried,
                 pasted: false,
+                owner,
+                old_company: None,
+                wide: false,
             }
         }
     };
@@ -1374,10 +1449,7 @@ pub(super) fn fill(
                     name = name
                 ));
             }
-            let same: Vec<&Fact> = known
-                .iter()
-                .filter(|f| facts::key(&f.name) == key)
-                .collect();
+            let same: Vec<&Fact> = known.iter().filter(|f| same_line(f, &key, None)).collect();
             if same.iter().any(|f| same_value(&f.value, &value)) {
                 return Ok(None);
             }
@@ -1402,6 +1474,9 @@ pub(super) fn fill(
                 delete: false,
                 tried: false,
                 pasted: false,
+                owner: None,
+                old_company: None,
+                wide: false,
             }))
         });
         match checked {

@@ -1,4 +1,6 @@
 {
+  "      회사 전체의 같은 이름 줄: - {line}": "      Company-wide line with the same name: - {line}",
+  "      - {name}: {value} (역할 {role})": "      - {name}: {value} (role {role})",
   "      지금 있는 줄: - {line}": "      Current line: - {line}",
   "      합친 줄: - {line}": "      Merged line: - {line}",
  "시작과 상태": "Start and status",
@@ -715,8 +717,8 @@
  "연결하려면 `--yes`를 붙여 다시 실행하십시오.": "To connect, run it again with `--yes`.",
   "      지금 있는 비슷한 줄: - {line}": "      A similar line that is already there: - {line}",
   "      받으려면 --word 뒤에 \"수락\"(영어 화면은 \"accept\")을 붙입니다.": "      To accept it, add --word followed by \"accept\" (on a Korean screen, the Korean word the screen asks you to type).",
- "회사 수첩(company/facts.md)에 적자고 올린다(사람이 \"기억하기\"를 눌러야 적힌다). 쌍을 여러 개 이어\n한 번에 올린다. 에이전트 턴 안에서는 사람이 그 대화에 직접 보낸 턴에서만 받고, 값의 숫자와 주소는\n사람이 쓴 말에 있어야 한다.": "Proposes facts for the company notebook (company/facts.md; written only when a person presses \"Remember\").\nGive several pairs at once. Inside an agent turn it is taken only from a turn a person sent directly in that chat,\nand numbers and addresses in a value must be in what the person typed.",
- "curator fact [<이름> <값> ...] [--tried <이름> <결과> ...] [--by <이름>]": "curator fact [<name> <value> ...] [--tried <name> <result> ...] [--by <name>]",
+  "회사 수첩(company/facts.md)에 적자고 올린다(사람이 \"기억하기\"를 눌러야 적힌다). 쌍을 여러 개 이어\n한 번에 올린다. 에이전트 턴 안에서는 사람이 그 대화에 직접 보낸 턴에서만 받고, 값의 숫자와 주소는\n사람이 쓴 말에 있어야 한다. 역할의 대화에서도 회사의 것으로 올린다. 그 역할만의 값이면\n--team을 붙인다.": "Proposes facts for the company notebook (company/facts.md; written only when a person presses \"Remember\").\nGive several pairs at once. Inside an agent turn it is taken only from a turn a person sent directly in that chat,\nand numbers and addresses in a value must be in what the person typed. It is proposed as the company's even in a role's conversation; add --team\nfor a value that is that role's own.",
+  "curator fact [<이름> <값> ...] [--tried <이름> <결과> ...] [--company|--team] [--by <이름>]": "curator fact [<name> <value> ...] [--tried <name> <result> ...] [--company|--team] [--by <name>]",
  "끝낸 일에서 찾지 못했습니다.": "Nothing found in finished work.",
  "끝낸 일을 새 것부터 보인다. 낱말을 붙이면 제목, 결과, 조건, 기록에서 찾는다": "List finished work, newest first. With words, search titles, results, conditions and records",
  "card find [<낱말>…]": "card find [<word>…]",

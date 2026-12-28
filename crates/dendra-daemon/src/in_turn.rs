@@ -244,6 +244,8 @@ fn outside(req: &Request) -> Option<Request> {
                     tried,
                     by,
                     node: Some(_),
+                    company,
+                    team,
                 },
         } => Some(Request::Curator {
             op: CuratorOp::Fact {
@@ -251,6 +253,8 @@ fn outside(req: &Request) -> Option<Request> {
                 tried: tried.clone(),
                 by: by.clone(),
                 node: None,
+                company: *company,
+                team: *team,
             },
         }),
         _ => None,
@@ -364,7 +368,14 @@ pub fn guard(
             ) =>
         {
             let Request::Curator {
-                op: CuratorOp::Fact { pairs, tried, .. },
+                op:
+                    CuratorOp::Fact {
+                        pairs,
+                        tried,
+                        company,
+                        team,
+                        ..
+                    },
             } = req
             else {
                 unreachable!();
@@ -383,6 +394,8 @@ pub fn guard(
                     tried: tried.clone(),
                     by: Some(agent_by(sessions, node)),
                     node: Some(node),
+                    company: *company,
+                    team: *team,
                 },
             }))
         }
@@ -1887,6 +1900,8 @@ mod tests {
                 tried: Vec::new(),
                 by: Some("대표".into()),
                 node,
+                company: false,
+                team: false,
             },
         };
         for chain in [&[7_i64][..], &[7, 8][..]] {
@@ -1924,6 +1939,7 @@ mod tests {
                 value: Some("1".into()),
                 tried: false,
                 by: None,
+                owner: None,
             },
             CuratorOp::Confirm {
                 id: 1,

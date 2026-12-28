@@ -1321,6 +1321,9 @@ impl Sessions {
         {
             whole.push('\n');
             whole.push_str(&f.line());
+            if let Some(o) = &f.owner {
+                whole.push_str(o);
+            }
         }
         let now = facts::version(&whole);
         let again =

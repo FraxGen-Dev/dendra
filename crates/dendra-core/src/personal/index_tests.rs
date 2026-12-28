@@ -154,6 +154,7 @@ fn a_copied_decision_is_counted_as_used() {
             at: 0,
             name: "결제 대행".into(),
             value: "한 곳만 쓰고 수수료 2.9%를 넘기지 않는다".into(),
+            owner: None,
         },
         "company/decisions/0001-pay.md".to_string(),
     )];
@@ -988,4 +989,103 @@ fn what_goes_with_a_question_fits_the_question() {
             .toc
             .contains(told)
     );
+}
+
+#[test]
+fn notebook_owner_is_shown_and_survives_a_rebuild() {
+    let owned = files(&[(
+        "company/facts.md",
+        "- 배포 마감: 금요일 (누구의 것: 역할 화면)\n- 배포 마감: 수요일 (누구의 것: 역할 서버)\n- 대표 전화: 02-111-2222\n",
+    )]);
+    let first = index::build(Lang::Ko, &owned, &[]);
+    let again = index::build_on(Some(&first), Lang::Ko, &owned, &[]);
+    for x in [&first, &again] {
+        assert_eq!(x.items[0].owner.as_deref(), Some("역할 화면"));
+        assert_eq!(x.items[1].owner.as_deref(), Some("역할 서버"));
+        assert_eq!(x.items[2].owner, None);
+        assert_eq!(x.items[0].text, "배포 마감: 금요일");
+        let start = x.start(Lang::Ko, &Query::words("배포 마감"), &Scope::default());
+        assert!(start.book.text.ends_with(
+            "- [수첩 · 역할 화면] 배포 마감: 금요일\n- [수첩 · 역할 서버] 배포 마감: 수요일\n- 대표 전화: 02-111-2222\n"
+        ), "{}", start.book.text);
+        let found = x.find(Lang::Ko, &["배포 마감".to_string()]).join("\n");
+        assert!(
+            found.contains("- [수첩 · 역할 화면 · 지금] 배포 마감: 금요일 (company/facts.md)"),
+            "{found}"
+        );
+        assert!(
+            found.contains("- [수첩 · 역할 서버 · 지금] 배포 마감: 수요일 (company/facts.md)"),
+            "{found}"
+        );
+    }
+    let filled: String = owned[0].1.clone()
+        + &(0..30)
+            .map(|i| format!("- 항목{i}: 값{i}\n"))
+            .collect::<String>();
+    let many = index::build(Lang::Ko, &files(&[("company/facts.md", &filled)]), &[]);
+    let later = many.later(Lang::Ko, &Query::words("배포 마감"), &Scope::default(), &[]);
+    assert!(
+        later
+            .text
+            .contains("- [수첩 · 역할 서버] 배포 마감: 수요일\n"),
+        "{}",
+        later.text
+    );
+    let none = first.later(Lang::Ko, &Query::words("서버"), &Scope::default(), &[]);
+    assert!(none.text.is_empty(), "{}", none.text);
+}
+
+#[test]
+fn a_notebook_without_owners_reads_as_before() {
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            (
+                "company/facts.md",
+                "- 대표 전화: 02-111-2222 (다른 말: 연락처)\n- 마감: 금요일 (누구의 것: 회사)\n",
+            ),
+            ("company/tried.md", "- 할인 행사: 손해였다\n"),
+        ]),
+        &[],
+    );
+    assert!(x.items.iter().all(|i| i.owner.is_none()));
+    let start = x.start(Lang::Ko, &Query::words("전화"), &Scope::default());
+    let body = |t: &str| {
+        t.split_once('\n')
+            .map(|v| v.1.to_string())
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        body(&start.book.text),
+        "- 대표 전화: 02-111-2222\n- 마감: 금요일 (누구의 것: 회사)\n"
+    );
+    assert_eq!(body(&start.tried.text), "- 할인 행사: 손해였다\n");
+    assert_eq!(
+        start.book.shown[0],
+        super::facts::mark("대표 전화: 02-111-2222")
+    );
+    let found = x.find(Lang::Ko, &["대표 전화".to_string()]).join("\n");
+    assert!(
+        found.contains("- [수첩 · 지금] 대표 전화: 02-111-2222 (company/facts.md)"),
+        "{found}"
+    );
+}
+
+#[test]
+fn another_teams_line_is_not_retired_by_a_change() {
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            (
+                "company/facts.md",
+                "- 검토 기한: 열흘 뒤 (누구의 것: 역할 화면)\n- 검토 기한: 사흘 뒤 (누구의 것: 역할 서버)\n",
+            ),
+            (
+                "company/changes.md",
+                "- 2026-12-01: 검토 기한: 사흘 뒤 → 검토 기한: 열흘 뒤 (김 대리)\n",
+            ),
+        ]),
+        &[],
+    );
+    assert!(x.current(0) && x.current(1));
 }

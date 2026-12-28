@@ -96,6 +96,13 @@ impl Item {
         self.line().chars().count() + 3 + self.owned().chars().count()
     }
 
+    fn tag(&self, l: Lang) -> String {
+        match &self.owner {
+            Some(_) => format!("[{}{}] ", self.kind.name(l), self.owned()),
+            None => String::new(),
+        }
+    }
+
     fn owned(&self) -> String {
         self.owner
             .as_ref()
@@ -138,9 +145,12 @@ impl Reuse<'_> {
                 marks.resize(items.len(), String::new());
                 marks.push(old.marks[i].clone());
             }
+            let owner = matches!(x.kind, Kind::Fact | Kind::Tried)
+                .then(|| x.owner.clone())
+                .flatten();
             items.push(Item {
                 mark: None,
-                owner: None,
+                owner,
                 ..x.clone()
             });
         }
@@ -324,8 +334,12 @@ fn parse_file(l: Lang, path: &str, text: &str, items: &mut Vec<Item>, marks: &mu
             let lines = facts::lines_of(&parsed);
             for (fact, line) in parsed.into_iter().zip(lines) {
                 marks.resize(items.len(), String::new());
-                marks.push(facts::mark(&line));
+                marks.push(facts::mark_owned(&line, fact.owner.as_deref()));
                 let mut x = item(kind, path, &fact.name, safe(&fact.line(), ITEM_CHARS));
+                x.owner = fact
+                    .owner
+                    .as_deref()
+                    .map(|o| t_in!(l, "역할 {name}", name = safe(o, 40)));
                 if let Some((_, value)) = raw.get(fact.at).and_then(|l| facts::split(l)) {
                     x.also = safe(&facts::split_also(&value).1.join(" "), 80);
                 }
@@ -562,6 +576,14 @@ fn finish(
     let past = links::past_changes(changes);
     if !past.is_empty() {
         let flat: Vec<String> = items.iter().map(|x| links::squeeze(&x.text)).collect();
+        let teams: HashSet<String> = items
+            .iter()
+            .filter(|x| x.kind == Kind::Fact && x.owner.is_some())
+            .map(|x| facts::key(&x.name))
+            .collect();
+        let team = |x: &Item| {
+            !teams.is_empty() && x.kind == Kind::Fact && teams.contains(&facts::key(&x.name))
+        };
         for c in &past {
             let cut = |s: &str| links::squeeze(facts::split_also(s).0.trim_end_matches('…'));
             let (was, now) = (cut(&c.old), cut(&c.new));
@@ -573,6 +595,7 @@ fn finish(
                 if matches!(items[i].kind, Kind::Fact | Kind::Rule | Kind::Howto)
                     && s.contains(&was)
                     && !s.contains(&now)
+                    && !team(&items[i])
                 {
                     old.insert(i, new);
                 }
@@ -1246,7 +1269,8 @@ impl Index {
             };
             let mut marks = Vec::new();
             for i in &order {
-                out.push_str(&format!("- {}\n", self.items[*i].line()));
+                let x = &self.items[*i];
+                out.push_str(&format!("- {}{}\n", x.tag(l), x.line()));
                 marks.push(self.marks[*i].clone());
             }
             if over {
@@ -1322,6 +1346,7 @@ impl Index {
             }
             used += x.size();
             let kind = match x.kind {
+                Kind::Fact | Kind::Tried if x.owner.is_some() => x.tag(l),
                 Kind::Fact => String::new(),
                 Kind::Tried => t_in!(l, "(해 본 일) ").to_string(),
                 k => {
@@ -1416,6 +1441,9 @@ impl Index {
                     && scores[*j] >= pick::MATCH
                     && suspect::comparable(y.kind)
                     && !matches!((&x.service, &y.service), (Some(a), Some(b)) if a != b)
+                    && !(matches!(x.kind, Kind::Fact | Kind::Tried)
+                        && matches!(y.kind, Kind::Fact | Kind::Tried)
+                        && x.owner != y.owner)
                     && !(x.kind == Kind::Decision && x.path == y.path)
                     && self.now(*j) == Some(*j)
                     && suspect::value(y) != value
@@ -1661,9 +1689,11 @@ impl Index {
             let mut place = x.path.clone();
             if let Some(n) = x.card {
                 place = format!("card {n:03}");
-                if let Some(o) = &x.owner {
-                    place = format!("{place}, {o}");
-                }
+            }
+            if x.card.is_some()
+                && let Some(o) = &x.owner
+            {
+                place = format!("{place}, {o}");
             }
             if !x.date.is_empty() {
                 place = format!("{}, {place}", x.date);
@@ -1701,8 +1731,13 @@ impl Index {
             } else {
                 ""
             };
+            let whose = if matches!(x.kind, Kind::Fact | Kind::Tried) {
+                x.owned()
+            } else {
+                String::new()
+            };
             out.push(format!(
-                "- [{} · {now}] {}{cut} ({place})",
+                "- [{}{whose} · {now}] {}{cut} ({place})",
                 x.kind.name(l),
                 short(&x.line(), FIND_CHARS)
             ));

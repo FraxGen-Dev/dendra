@@ -268,9 +268,30 @@ fn role_guard(repo: &Path, e: &LineEdit) -> bool {
     put_line(&text, &probe).is_some_and(|t| role_fields(&t) != role_fields(&text))
 }
 
+fn other_teams(repo: &Path, c: &Said) -> Vec<usize> {
+    use dendra_core::personal::facts;
+    let Some((name, _)) = facts::split(&c.old).filter(|_| c.path == facts::PATH) else {
+        return Vec::new();
+    };
+    let key = facts::key(&name);
+    let same: Vec<facts::Fact> = facts::parse(&facts::committed(repo))
+        .into_iter()
+        .filter(|f| facts::key(&f.name) == key)
+        .collect();
+    if same.iter().all(|f| f.owner.is_none()) {
+        return Vec::new();
+    }
+    same.iter().map(|f| f.at).collect()
+}
+
 fn hits(repo: &Path, x: &Index, c: &Said) -> Vec<LineEdit> {
+    let theirs = other_teams(repo, c);
     links::find(x, c)
         .into_iter()
+        .filter(|h| {
+            let e = &x.entries[h.at];
+            e.path != dendra_core::personal::facts::PATH || !theirs.contains(&e.line)
+        })
         .filter(|h| {
             let e = &x.entries[h.at];
             h.has_old || h.kind == Kind::Certain || !locked(&e.path, &e.raw, "", &[])
@@ -463,7 +484,11 @@ fn all_changes(repo: &Path, i: &Item) -> Vec<Said> {
             .iter()
             .filter(|l| !l.tried && !l.delete)
             .filter_map(|l| {
-                let old = l.was.as_deref().map(rules::bare).or(l.old.as_deref())?;
+                let was = l
+                    .was
+                    .as_deref()
+                    .map(|w| dendra_core::personal::facts::without_owner(rules::bare(w)));
+                let old = was.as_deref().or(l.old.as_deref())?;
                 let new = format!("{}: {}", l.name, l.value);
                 Some(said(dendra_core::personal::facts::PATH, old, &new))
             })

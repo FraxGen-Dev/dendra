@@ -2572,6 +2572,7 @@ pub fn write_request(path: &str, body: &[u8]) -> Option<Result<Request, String>>
                 name: b.name,
                 value: b.value,
                 tried: b.tried,
+                owner: b.owner,
                 by: None,
             },
         }),
@@ -3057,6 +3058,8 @@ struct KeepLineBody {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FactEditBody {
+    #[serde(default)]
+    owner: Option<String>,
     #[serde(default)]
     tried: bool,
     #[serde(default)]

@@ -1,4 +1,5 @@
 {
+  " (누구의 것: 역할 {name})": " (whose: role {name})",
   "큰 표의 열: {columns}": "Columns of a large table: {columns}",
   "(임시 파일)": "(temporary file)",
   "{name} 규칙": "{name} rules",

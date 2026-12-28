@@ -67,7 +67,7 @@
     } else if (c.type === 'facts') {
       const ops = (c.lines || []).flatMap(l => [
         ...(l.was ? [{ t: 'del', l: l.was }] : []),
-        ...(l.delete ? [] : [{ t: 'add', l: '- ' + l.name + ': ' + l.value }]),
+        ...(l.delete ? [] : [{ t: 'add', l: '- ' + l.name + ': ' + l.value + (l.owner && !l.wide ? ' · ' + whose(l.owner) : '') }]),
       ]);
       const tried = (c.lines || []).map(l => !!l.tried);
       const names = [...(tried.includes(false) ? [t('회사 수첩')] : []), ...(tried.includes(true) ? [t('해 본 일')] : [])].join(', ');
@@ -443,9 +443,11 @@
   }
 
   const unticked = new Set();
+  const wide = new Map();
+  const whose = name => t('역할 {name}', { name });
   function factsItem(it) {
     const lines = (it.change || {}).lines || [];
-    const keyOf = l => it.id + ':' + l.name + ':' + l.value;
+    const keyOf = l => it.id + ':' + l.name + ':' + l.value + ':' + (l.owner || '');
     const yes = el('button', { type: 'button', class: 'primary' }, t('기억하기'));
     const no = el('button', { type: 'button' }, t('적지 않기'));
     let busy = false;
@@ -467,10 +469,32 @@
         b.addEventListener('change', () => { if (b.checked) kept.add(keyOf(l)); else kept.delete(keyOf(l)); });
         keep = el('label', { for: kid, class: 'keep-old', dir: 'auto' }, b, ' ', t('옛 말 그대로 두고 적기: {line}', { line: lost.new }));
       }
+      const before = el('div', {});
+      const also = el('div', {});
+      const companyWide = () => (wide.has(keyOf(l)) ? wide.get(keyOf(l)) : !!l.wide);
+      const drawn = () => {
+        const all = !!l.owner && companyWide();
+        const old = all ? l.old_company : l.wide ? null : l.old;
+        before.replaceChildren(...(old ? [el('p', { class: 'fact-old', dir: 'auto' }, t('지금: {line}', { line: old })),
+          el('p', { class: 'fact-tag' }, t('새 값으로 바꾸기'))] : []));
+        also.replaceChildren(...(!all && l.old_company
+          ? [el('p', { class: 'fact-from', dir: 'auto' }, t('회사 전체의 줄은 그대로 둡니다: {line}', { line: l.old_company }))] : []));
+        if (keep) keep.hidden = !!l.owner && all !== !!l.wide;
+      };
+      let owned = null;
+      if (l.owner) {
+        const wid = id + '-own';
+        const b = el('input', { type: 'checkbox', id: wid });
+        b.checked = !companyWide();
+        b.addEventListener('change', () => { wide.set(keyOf(l), !b.checked); drawn(); });
+        owned = el('label', { for: wid, class: 'keep-old', dir: 'auto' }, b, ' ', t('역할 {name}만의 것으로 적기', { name: l.owner }));
+      }
+      drawn();
       return el('li', {}, box, el('div', { class: 'fact-body' },
-        l.old ? el('p', { class: 'fact-old', dir: 'auto' }, t('지금: {line}', { line: l.old })) : null,
-        l.old ? el('p', { class: 'fact-tag' }, t('새 값으로 바꾸기')) : null,
+        before,
         now,
+        owned,
+        also,
         l.from ? el('p', { class: 'fact-from', dir: 'auto' }, t('말한 곳: "{from}"', { from: l.from })) : null,
         l.pasted ? el('p', { class: 'fact-tag' }, t('붙여 넣은 긴 글에서 왔습니다. 남이 쓴 글이면 맞는지 확인하세요.')) : null,
         lost ? lostNote(lost, keep) : null));
@@ -484,7 +508,13 @@
     const only = lines.length && lines.every(l => l.tried);
     const links = linkList(it);
     yes.addEventListener('click', async () => {
-      const picks = lines.map((l, k) => ({ index: k, old: l.old || null, ...(kept.has(keyOf(l)) ? { keep: true } : {}) })).filter((p, k) => boxes[k].checked);
+      const picks = lines.map((l, k) => {
+        const keep = kept.has(keyOf(l)) ? { keep: true } : {};
+        if (!l.owner) return { index: k, old: l.old || null, ...keep };
+        const all = wide.has(keyOf(l)) ? wide.get(keyOf(l)) : !!l.wide;
+        const old = all ? l.old_company : l.wide ? null : l.old;
+        return { index: k, old: old || null, company: all, ...(all === !!l.wide ? keep : {}) };
+      }).filter((p, k) => boxes[k].checked);
       busy = true; sync();
       try { await act('/api/facts/accept', { id: it.id, shown: lines.map(bookLine), picks, links: links.keys() }, t('회사 수첩에 적었습니다. 다음 일부터 씁니다.')); }
       catch (e) { busy = false; sync(); }
@@ -533,13 +563,15 @@
 
   function bookRow(f, tried) {
     const line = bookLine(f);
-    const key = (tried ? 'tried:' : '') + line;
+    const found = (tried ? 'tried:' : '') + line;
+    const key = found + (f.owner ? '\u0001' + f.owner : '');
+    const owner = f.owner || null;
     if (editing === key) {
       const cancel = el('button', { type: 'button' }, t('그만두기'));
       cancel.addEventListener('click', () => { editing = null; renderBook(); });
       const { form } = bookForm(f.name, f.value, async (name, value) => {
         editing = null;
-        const ok = await saveFact({ old: line, name, value, tried }, t('수첩에 적었습니다.'));
+        const ok = await saveFact({ old: line, name, value, tried, owner }, t('수첩에 적었습니다.'));
         if (!ok) editing = key;
         renderBook(true);
         return ok;
@@ -551,13 +583,14 @@
     fix.addEventListener('click', () => { editing = key; renderBook(true); const x = document.querySelector('#notebook .book-row.editing input:nth-of-type(2)'); if (x) x.focus(); });
     del.addEventListener('click', async () => {
       del.disabled = true;
-      if (!(await saveFact({ old: line, tried }, t('수첩에서 지웠습니다. 폴폴 칸에서 되돌릴 수 있습니다.')))) del.disabled = false;
+      if (!(await saveFact({ old: line, tried, owner }, t('수첩에서 지웠습니다. 폴폴 칸에서 되돌릴 수 있습니다.')))) del.disabled = false;
       renderBook(true);
     });
     const day = String(f.last || '').split('-');
     const count = f.used ? el('span', { class: 'book-used' }, t('{n}번 씀 · {day}', { n: f.used, day: Number(day[1]) + '/' + Number(day[2]) })) : null;
-    return el('li', { class: key === spot ? 'book-row spot' : 'book-row' },
-      el('div', { class: 'book-text' }, el('b', { dir: 'auto' }, f.name), el('span', { dir: 'auto' }, f.value), count,
+    return el('li', { class: found === spot ? 'book-row spot' : 'book-row' },
+      el('div', { class: 'book-text' }, el('b', { dir: 'auto' }, f.name), el('span', { dir: 'auto' }, f.value),
+        f.owner ? el('span', { class: 'book-used', dir: 'auto' }, whose(f.owner)) : null, count,
         connected(f.links, 'fact:' + key)),
       el('div', { class: 'book-act' }, fix, del));
   }
@@ -964,7 +997,7 @@
       return (v.view && v.view.notices) || [];
     },
     ruleKey(it) {
-      const facts = ((it.change || {}).lines || []).map(l => (l.tried ? '!' : '') + l.name + '=' + l.value + '<' + (l.old || '')).join(';');
+      const facts = ((it.change || {}).lines || []).map(l => (l.tried ? '!' : '') + l.name + '=' + l.value + '<' + (l.old || '') + '@' + (l.owner || '') + '<' + (l.old_company || '') + (l.wide ? '*' : '')).join(';');
       return [it.id, it.near ? it.near.line : '', it.word ? 1 : 0, revealed.has(it.id) ? 1 : 0, facts].join(':');
     },
   };
