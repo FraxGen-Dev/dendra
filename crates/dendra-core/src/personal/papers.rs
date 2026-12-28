@@ -85,18 +85,29 @@ type Key = (Lang, Vec<(String, PathBuf, Option<String>)>);
 
 pub fn of(l: Lang, services: &[(String, PathBuf)]) -> Arc<Index> {
     static KEPT: Mutex<Vec<(Key, Arc<Index>)>> = Mutex::new(Vec::new());
+    static MAKING: Mutex<()> = Mutex::new(());
     let kept = || KEPT.lock().unwrap_or_else(|p| p.into_inner());
     let at: Vec<(String, PathBuf, Option<String>)> = services
         .iter()
         .filter_map(|(n, r)| Some((n.clone(), r.clone(), Some(Snapshot::head(r).ok()??))))
         .collect();
     let key = (l, at);
-    if let Some((_, x)) = kept().iter().find(|(k, _)| *k == key) {
-        return x.clone();
+    let ready = || {
+        kept()
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, x)| x.clone())
+    };
+    if let Some(x) = ready() {
+        return x;
+    }
+    let _making = MAKING.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(x) = ready() {
+        return x;
     }
     let mut files = Vec::new();
-    for (name, repo, _) in &key.1 {
-        match read(l, name, repo) {
+    for got in super::spread::few(&key.1, |(name, repo, _)| read(l, name, repo)) {
+        match got {
             Ok(f) => files.extend(f),
             Err(e) => eprintln!("dndr daemon: {e}"),
         }

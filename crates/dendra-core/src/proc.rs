@@ -162,7 +162,9 @@ impl Spawned {
 }
 
 #[cfg(windows)]
-pub use win::{Job, image_path, process_table, spawn_in_job, spawn_in_job_loose};
+pub use win::{
+    Job, image_path, process_table, spawn_alone_in_job, spawn_in_job, spawn_in_job_loose,
+};
 
 #[cfg(windows)]
 mod low;
@@ -172,6 +174,25 @@ pub use low::{
     LOW_RID, LOW_SID, LowChild, MEDIUM_RID, as_low, is_admin, own_files_as_user, process_rid,
     spawn_low_in_job, token_rid,
 };
+
+pub fn wait_most(child: &Child, most: Duration) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+        let ms = u32::try_from(most.as_millis()).unwrap_or(1000);
+        let r = unsafe { WaitForSingleObject(child.as_raw_handle().cast(), ms) };
+        if !matches!(r, WAIT_OBJECT_0 | WAIT_TIMEOUT) {
+            std::thread::sleep(most);
+        }
+    }
+    #[cfg(unix)]
+    {
+        let _ = child;
+        std::thread::sleep(most);
+    }
+}
 
 pub struct Launched {
     pub pid: u32,
@@ -269,6 +290,11 @@ pub fn launch(cmd: &mut Command, low: bool) -> io::Result<Launched> {
 pub use unix::{Job, process_table, spawn_in_job, start_of};
 
 #[cfg(unix)]
+pub fn spawn_alone_in_job(cmd: &mut Command) -> io::Result<(Child, Job)> {
+    spawn_in_job(cmd)
+}
+
+#[cfg(unix)]
 pub fn spawn_in_job_loose(cmd: &mut Command) -> io::Result<(Child, Job)> {
     spawn_in_job(cmd)
 }
@@ -296,7 +322,8 @@ mod win {
         QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
+        CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS, OpenThread, ResumeThread,
+        THREAD_SUSPEND_RESUME,
     };
 
     pub struct Job(
@@ -483,6 +510,22 @@ mod win {
         let job = Job::new()?;
         cmd.env(ENV_JOB, format!("{}", std::process::id()));
         spawn_into(job, cmd)
+    }
+
+    pub fn spawn_alone_in_job(cmd: &mut Command) -> io::Result<(Child, Job)> {
+        let job = Job::new()?;
+        cmd.env(ENV_JOB, format!("{}", std::process::id()));
+        cmd.creation_flags(DETACHED_PROCESS);
+        let mut child = cmd.spawn()?;
+        if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) } == 0 {
+            let e = io::Error::last_os_error();
+            if child.try_wait()?.is_none() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+        }
+        Ok((child, job))
     }
 
     pub fn spawn_in_job_loose(cmd: &mut Command) -> io::Result<(Child, Job)> {

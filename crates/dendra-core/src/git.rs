@@ -108,7 +108,11 @@ impl<'a> Opts<'a> {
 pub fn run(dir: &Path, args: &[&str], opts: &Opts<'_>) -> Result<Out, Fail> {
     #[cfg(test)]
     STARTED.with(|n| n.set(n.get() + 1));
-    let mut c = Command::new(opts.program);
+    let straight = straight(args, opts);
+    let mut c = match &straight {
+        Some(inner) => Command::new(inner),
+        None => Command::new(opts.program),
+    };
     c.args([
         "-c",
         "core.fsmonitor=false",
@@ -152,7 +156,12 @@ pub fn run(dir: &Path, args: &[&str], opts: &Opts<'_>) -> Result<Out, Fail> {
     }
     let lock_before = opts.index_lock.map(|p| p.exists());
     let started = SystemTime::now();
-    let (mut child, job) = proc::spawn_in_job(&mut c).map_err(|e| Fail::Spawn(e.to_string()))?;
+    let started_in_job = if straight.is_some() {
+        proc::spawn_alone_in_job(&mut c)
+    } else {
+        proc::spawn_in_job(&mut c)
+    };
+    let (mut child, job) = started_in_job.map_err(|e| Fail::Spawn(e.to_string()))?;
     if let (Some(bytes), Some(mut w)) = (opts.stdin.clone(), child.stdin.take()) {
         std::thread::spawn(move || {
             use std::io::Write;
@@ -234,7 +243,7 @@ pub fn run(dir: &Path, args: &[&str], opts: &Opts<'_>) -> Result<Out, Fail> {
                 });
             }
             Ok(None) if Instant::now() < opts.deadline && !opts.stop_when.is_some_and(|f| f()) => {
-                std::thread::sleep(Duration::from_millis(5));
+                proc::wait_most(&child, Duration::from_millis(5));
             }
             _ => {
                 let all_gone = matches!(job.kill_all(Duration::from_secs(2)), Ok(true));
@@ -349,6 +358,55 @@ fn words(args: &[&str], done: Result<Out, Fail>) -> Result<String, String> {
             Err(m)
         }
     }
+}
+
+fn straight(args: &[&str], opts: &Opts<'_>) -> Option<PathBuf> {
+    let reads = matches!(args.first(), Some(&("rev-parse" | "ls-tree" | "cat-file")))
+        && !args
+            .iter()
+            .any(|a| a.starts_with("--textconv") || a.starts_with("--filters"));
+    if !cfg!(windows)
+        || !reads
+        || opts.program != "git"
+        || opts.env.iter().any(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+    {
+        return None;
+    }
+    type Known = Option<(std::ffi::OsString, Option<PathBuf>)>;
+    static KNOWN: std::sync::Mutex<Known> = std::sync::Mutex::new(None);
+    let path = std::env::var_os("PATH")?;
+    let mut known = KNOWN.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((p, inner)) = known.as_ref()
+        && *p == path
+    {
+        return inner.clone();
+    }
+    let inner = inner_git(&path);
+    *known = Some((path, inner.clone()));
+    inner
+}
+
+fn inner_git(path: &OsStr) -> Option<PathBuf> {
+    const INNER: [&str; 3] = ["ucrt64", "mingw64", "clangarm64"];
+    let named = |d: &Path, name: &str| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name));
+    let dir =
+        std::env::split_paths(path).find(|d| d.is_absolute() && d.join("git.exe").is_file())?;
+    if named(&dir, "bin")
+        && INNER
+            .iter()
+            .any(|n| dir.parent().is_some_and(|p| named(p, n)))
+    {
+        return Some(dir.join("git.exe"));
+    }
+    if !named(&dir, "cmd") {
+        return None;
+    }
+    let mut found = INNER
+        .iter()
+        .map(|n| dir.with_file_name(n).join("bin").join("git.exe"))
+        .filter(|p| p.is_file());
+    let one = found.next()?;
+    found.next().is_none().then_some(one)
 }
 
 pub fn text_in(dir: &Path, args: &[&str]) -> Result<String, String> {
@@ -548,6 +606,76 @@ mod tests {
 
     fn temp(name: &str) -> crate::scratch::Scratch {
         crate::scratch::Scratch::new(&format!("git {name}"))
+    }
+
+    #[test]
+    fn 안쪽_git은_기본_설치의_모양일_때만_바로_켠다() {
+        let top = temp("안쪽 고르기");
+        let file = |p: &str| {
+            let p = top.join(crate::paths::native(p));
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "").unwrap();
+            p
+        };
+        let path = |dirs: &[&str]| {
+            std::env::join_paths(dirs.iter().map(|d| top.join(crate::paths::native(d)))).unwrap()
+        };
+        file(r"깃 하나\cmd\git.exe");
+        assert_eq!(inner_git(&path(&[r"깃 하나\cmd"])), None);
+        let inner = file(r"깃 하나\ucrt64\bin\git.exe");
+        assert_eq!(
+            inner_git(&path(&["없음", r"깃 하나\cmd"])),
+            Some(inner.clone())
+        );
+        assert_eq!(inner_git(&path(&[r"깃 하나\ucrt64\bin"])), Some(inner));
+        file(r"다른 것\git.exe");
+        assert_eq!(inner_git(&path(&["다른 것", r"깃 하나\cmd"])), None);
+        file(r"깃 하나\mingw64\bin\git.exe");
+        assert_eq!(inner_git(&path(&[r"깃 하나\cmd"])), None);
+        assert_eq!(inner_git(&path(&["없음"])), None);
+    }
+
+    #[test]
+    fn 바로_켠_git의_답이_같다() {
+        let dir = temp("바로 켜기");
+        for a in [
+            &["init", "-q", "-b", "main"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "가",
+            ],
+        ] {
+            text_in(&dir, a).unwrap();
+        }
+        let plain = std::ffi::OsString::from("git.exe");
+        let program = if cfg!(windows) { plain } else { "git".into() };
+        for a in [
+            &["rev-parse", "HEAD"][..],
+            &["cat-file", "-p", "HEAD"],
+            &["ls-tree", "없음"],
+        ] {
+            let far = Instant::now() + TIMEOUT;
+            let x = run(&dir, a, &Opts::until(far)).unwrap();
+            let y = run(&dir, a, &opts_with_program(&program, far)).unwrap();
+            assert_eq!(
+                (x.code, x.stdout, x.stderr),
+                (y.code, y.stdout, y.stderr),
+                "{a:?}"
+            );
+        }
+        let out = run(
+            &dir,
+            &["cat-file", "--batch"],
+            &Opts::until(Instant::now()).stdin(Vec::new()),
+        );
+        assert_eq!(out.unwrap_err(), Fail::TimedOut { lock: None });
     }
 
     #[cfg(windows)]

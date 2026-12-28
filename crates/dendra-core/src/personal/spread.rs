@@ -9,8 +9,15 @@ pub(super) fn threads(n: usize) -> usize {
 }
 
 pub(super) fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let n = threads(items.len());
-    if n == 1 {
+    spread(items, threads(items.len()), f)
+}
+
+pub(super) fn few<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    spread(items, items.len().min(MOST), f)
+}
+
+fn spread<T: Sync, R: Send>(items: &[T], n: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    if n <= 1 {
         return items.iter().map(f).collect();
     }
     let f = &f;
@@ -24,4 +31,17 @@ pub(super) fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> 
             .flat_map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
             .collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn 나눠_해도_차례가_그대로다() {
+        for n in [0usize, 1, 2, 5, 11, 4001] {
+            let v: Vec<usize> = (0..n).collect();
+            let want: Vec<usize> = v.iter().map(|x| x * 3).collect();
+            assert_eq!(super::few(&v, |x| x * 3), want);
+            assert_eq!(super::map(&v, |x| x * 3), want);
+        }
+    }
 }

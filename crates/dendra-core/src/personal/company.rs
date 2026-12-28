@@ -457,7 +457,13 @@ impl Snapshot {
             .map(|(e, _)| *e)
             .collect();
         if !miss.is_empty() {
-            let mut new = Snapshot::read_git(repo, &miss)?.into_iter();
+            let part = miss.len().div_ceil(super::spread::threads(miss.len()));
+            let parts: Vec<&[&Entry]> = miss.chunks(part).collect();
+            let mut new = Vec::with_capacity(miss.len());
+            for got in super::spread::few(&parts, |p| Snapshot::read_git(repo, p)) {
+                new.extend(got?);
+            }
+            let mut new = new.into_iter();
             kept(|k| {
                 for (e, slot) in files.iter().zip(&mut have).filter(|(_, h)| h.is_none()) {
                     *slot = new.next();

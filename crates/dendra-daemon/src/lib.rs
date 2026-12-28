@@ -244,8 +244,9 @@ pub fn run_with(
 const WARM_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 
 fn keep_warm(sessions: Arc<Sessions>) {
+    let mine = Arc::clone(&sessions);
     std::thread::spawn(move || {
-        let mut done = None;
+        let sessions = mine;
         let mut papers_done = Vec::new();
         loop {
             if let Ok(Some(repo)) = sessions.knowledge_repo() {
@@ -262,6 +263,12 @@ fn keep_warm(sessions: Arc<Sessions>) {
                     papers_done = now;
                 }
             }
+            std::thread::sleep(WARM_TICK);
+        }
+    });
+    std::thread::spawn(move || {
+        let mut done = None;
+        loop {
             if let Ok(Some(repo)) = sessions.knowledge_repo()
                 && let Some(head) = dendra_core::git::quick_head(&repo)
             {
