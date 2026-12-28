@@ -74,6 +74,8 @@
  "파일       {file}": "File         {file}",
  "상태       {state}": "State        {state}",
  "알 수 없음 ({s})": "unknown ({s})",
+ "할 일:": "To do:",
+ "  (할 일이 {n}자라 앞 {shown}자만 보였다. 나머지는 위의 카드 파일에 있다.)": "  (The to-do text has {n} characters and only the first {shown} are shown. The rest is in the card file above.)",
  "서비스/기능 {scope}": "Service      {scope}",
  "요청자     {who}": "Requester    {who}",
  "담당 역할   {role}": "Role         {role}",

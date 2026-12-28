@@ -165,6 +165,17 @@ fn uncalled(word: &str) -> Option<&str> {
         .filter(|w| w.chars().count() > 1)
 }
 
+pub fn joined(text: &str) -> String {
+    text.split_whitespace().collect::<String>().to_lowercase()
+}
+
+pub fn bare_words(phrase: &str) -> Vec<String> {
+    runs(phrase)
+        .map(|w| meaning::bare(&w).to_lowercase())
+        .filter(|w| w.chars().count() > 1)
+        .collect()
+}
+
 pub fn look(phrases: &[String], hay: &[Hay]) -> Vec<Option<Called>> {
     let mut done: HashMap<String, Option<Called>> = HashMap::new();
     phrases

@@ -544,16 +544,14 @@ fn serve(
             }
             resp
         }
-        r @ Request::Find { words } => {
-            let mut resp = answer(r, sessions);
-            if let Response::CardFound { lines } = &mut resp
-                && (outside || !chain.is_empty())
-                && let Ok(Some(repo)) = sessions.knowledge_repo()
-            {
-                let node = chain.first().copied();
-                lines.extend(papers::lines(sessions, &repo, node, words));
-            }
-            resp
+        Request::Find { words } => {
+            let beside = match sessions.knowledge_repo() {
+                Ok(Some(repo)) if outside || !chain.is_empty() => {
+                    papers::lines(sessions, &repo, chain.first().copied(), words)
+                }
+                _ => Vec::new(),
+            };
+            found(sessions, words, beside)
         }
         other => answer(other, sessions),
     };
@@ -599,6 +597,28 @@ fn serve(
         std::process::exit(0);
     }
     Ok(())
+}
+
+fn found(sessions: &Sessions, words: &[String], beside: Vec<String>) -> Response {
+    let repo = match sessions.knowledge_repo() {
+        Ok(Some(repo)) => repo,
+        Ok(None) => {
+            return Response::Error {
+                message: t!("연결된 회사 지식 저장소가 없습니다.").into(),
+            };
+        }
+        Err(message) => return Response::Error { message },
+    };
+    let x = match dendra_core::personal::index::of(&repo) {
+        Ok(x) => x,
+        Err(message) => return Response::Error { message },
+    };
+    if let Err(e) = curator::care::found(sessions, &repo, words) {
+        eprintln!("dndr daemon: {e}");
+    }
+    let mut lines = x.find_beside(dendra_core::lang::repo(&repo), words, &beside);
+    lines.extend(beside);
+    Response::CardFound { lines }
 }
 
 fn answer(req: &Request, sessions: &Sessions) -> Response {
@@ -687,23 +707,7 @@ fn answer(req: &Request, sessions: &Sessions) -> Response {
             },
             Err(message) => Response::Error { message },
         },
-        Request::Find { words } => match sessions.knowledge_repo() {
-            Ok(Some(repo)) => match dendra_core::personal::index::of(&repo) {
-                Ok(x) => {
-                    if let Err(e) = curator::care::found(sessions, &repo, words) {
-                        eprintln!("dndr daemon: {e}");
-                    }
-                    Response::CardFound {
-                        lines: x.find(dendra_core::lang::repo(&repo), words),
-                    }
-                }
-                Err(message) => Response::Error { message },
-            },
-            Ok(None) => Response::Error {
-                message: t!("연결된 회사 지식 저장소가 없습니다.").into(),
-            },
-            Err(message) => Response::Error { message },
-        },
+        Request::Find { words } => found(sessions, words, Vec::new()),
         Request::LedgerStats => match sessions.store().ledger_stats() {
             Ok(counts) => Response::LedgerStats { counts },
             Err(message) => Response::Error { message },

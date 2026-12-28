@@ -62,6 +62,8 @@ pub fn cards(cards: &[Card], out: &mut dyn Output) {
     }
 }
 
+const TODO_CHARS: usize = 4000;
+
 pub fn card(c: &Card, out: &mut dyn Output) {
     out.line(&t!(
         "카드 {no} {title}",
@@ -117,6 +119,21 @@ pub fn card(c: &Card, out: &mut dyn Output) {
     if !c.reviewers.is_empty() {
         let r: Vec<String> = c.reviewers.iter().map(|n| t!("노드 {n}", n = n)).collect();
         out.line(&t!("검토 세션   {nodes}", nodes = r.join(", ")));
+    }
+    if !c.todo.is_empty() {
+        out.line(t!("할 일:"));
+        let n = c.todo.chars().count();
+        let shown: String = c.todo.chars().take(TODO_CHARS).collect();
+        for l in shown.lines() {
+            out.line(&format!("  {}", one_line(l)));
+        }
+        if n > TODO_CHARS {
+            out.line(&t!(
+                "  (할 일이 {n}자라 앞 {shown}자만 보였다. 나머지는 위의 카드 파일에 있다.)",
+                n = n,
+                shown = TODO_CHARS
+            ));
+        }
     }
     let done = c.conditions.iter().filter(|x| x.checked).count();
     out.line(&t!(
@@ -225,6 +242,37 @@ pub fn services(services: &[ServiceRepo], out: &mut dyn Output) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 카드에_할_일이_보이고_자르면_밝힌다() {
+        let show = |todo: &str| {
+            let c: Card = serde_json::from_value(serde_json::json!({
+                "number": 12,
+                "file": "board/cards/012-결제.md",
+                "title": "결제",
+                "state_text": "진행",
+                "workers": [],
+                "conditions": [],
+                "todo": todo
+            }))
+            .unwrap();
+            let mut out = crate::cli::output::Captured::default();
+            card(&c, &mut out);
+            out.out
+        };
+        let text = show("어제 기록\n09:41 서버\u{202E} 멈춤");
+        assert!(
+            text.contains("할 일:\n  어제 기록\n  09:41 서버 멈춤\n"),
+            "{text}"
+        );
+        assert!(!text.contains("만 보였다"), "{text}");
+        assert!(!show("").contains("할 일"));
+        let long = show(&"가나다라마 ".repeat(1000));
+        assert!(
+            long.contains("할 일이 6000자라 앞 4000자만 보였다"),
+            "{long}"
+        );
+    }
 
     #[test]
     fn 카드_줄은_글_방향_문자와_제어_문자를_뺀다() {

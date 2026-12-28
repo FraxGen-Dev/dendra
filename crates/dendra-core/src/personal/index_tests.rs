@@ -906,6 +906,41 @@ fn lines_about_the_asked_name_come_first() {
 }
 
 #[test]
+fn a_word_in_pasted_material_is_not_called_unknown() {
+    let body: String = (0..30)
+        .map(|i| format!("- 창고 {i}번: 요금은 {i}원, 담당은 {i}조\n"))
+        .collect();
+    let card = "# 024 검토해 줘\n\n- 상태: 완료\n\n## 할 일\n현재 카메라 3대\n== 머리카락 ==\n- 검출률 71%\n\n## 완료 조건\n- [x] 됨\n\n## 기록\n- 2026-12-20: 머리핀 얘기\n";
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            ("company/facts.md", &body),
+            ("board/cards/024-검토해-줘.md", card),
+        ]),
+        &[],
+    );
+    let say = |w: &[&str], beside: &[&str]| {
+        let own = |v: &[&str]| v.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        x.find_beside(Lang::Ko, &own(w), &own(beside)).join("\n")
+    };
+    let got = say(&["머리카락 검출률", "머리카락 몇 %"], &[]);
+    assert!(!got.contains("한 번도 나오지 않는"), "{got}");
+    assert!(got.contains("- 머리카락 / 검출률 71% (card 024)"), "{got}");
+    assert!(!got.contains("카메라 3대"), "{got}");
+    let none = say(&["가람물산 요금", "가람물산 담당"], &[]);
+    assert!(
+        none.contains("한 번도 나오지 않는 말: 「가람물산」"),
+        "{none}"
+    );
+    assert!(!none.contains("card show"), "{none}");
+    let doc = say(
+        &["가람물산 요금", "가람물산 담당"],
+        &["    - 가람 물산 요금은 월 9만원"],
+    );
+    assert!(!doc.contains("한 번도 나오지 않는"), "{doc}");
+}
+
+#[test]
 fn what_goes_with_a_question_fits_the_question() {
     let mut all = Vec::new();
     for n in 1..=60 {
