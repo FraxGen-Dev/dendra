@@ -80,6 +80,91 @@ fn names(short: &str, hay: &[Hay]) -> Vec<String> {
         .collect()
 }
 
+fn fits_past_one(short: &[char], words: &[String]) -> Option<usize> {
+    let (mut at, mut past) = (0, 0);
+    for (n, w) in words.iter().take(NAME_WORDS).enumerate() {
+        let next = short.get(at);
+        let deep = at > 0 && short.len() > 2 && w.chars().any(|c| next == Some(&c));
+        if next == w.chars().next().as_ref() || deep {
+            for c in w.chars() {
+                if short.get(at) == Some(&c) {
+                    at += 1;
+                }
+            }
+            if at == short.len() {
+                return (n > 0).then_some(n + 1);
+            }
+        } else {
+            past += 1;
+            if past > 1 {
+                return None;
+            }
+        }
+    }
+    None
+}
+
+fn loose_names(short: &str, hay: &[Hay]) -> Vec<String> {
+    let chars: Vec<char> = short.chars().collect();
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for h in hay {
+        let words = h.words();
+        let inside = |w: &String| {
+            chars.len() > 2 && w.contains(short) && !w.starts_with(short) && !w.ends_with(short)
+        };
+        let n = if words.first().is_some_and(inside) {
+            1
+        } else {
+            match fits_past_one(&chars, words) {
+                Some(n) => n,
+                None => continue,
+            }
+        };
+        let mut name = words[..n].to_vec();
+        if let Some(last) = name.last_mut() {
+            *last = meaning::bare(last).to_string();
+        }
+        *seen.entry(name.join(" ")).or_default() += 1;
+    }
+    let mut all: Vec<(String, usize)> = seen.into_iter().filter(|x| x.1 >= NAME_LINES).collect();
+    all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    if all.len() > NAMES {
+        return Vec::new();
+    }
+    all.into_iter().map(|x| x.0).collect()
+}
+
+fn middle_name(short: &str, whole: bool, hay: &[Hay]) -> Option<String> {
+    let cuts: Vec<(&str, &str)> = short
+        .char_indices()
+        .skip(2)
+        .map(|(i, _)| short.split_at(i))
+        .collect();
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    for h in hay {
+        let Some(name) = h.words().first().map(|w| meaning::bare(w)) else {
+            continue;
+        };
+        let cut = cuts.iter().any(|(a, b)| {
+            name.find(a)
+                .is_some_and(|i| i > 0 && name[i + a.len()..].contains(b))
+        });
+        if (cut && !name.ends_with(short)) || (whole && name.contains(short)) {
+            *seen.entry(name).or_default() += 1;
+        }
+    }
+    let mut all = seen.into_iter().filter(|x| x.1 >= NAME_LINES);
+    let one = all.next()?;
+    all.next().is_none().then(|| one.0.to_string())
+}
+
+fn uncalled(word: &str) -> Option<&str> {
+    ["님", "네", "측"]
+        .iter()
+        .find_map(|x| word.strip_suffix(x))
+        .filter(|w| w.chars().count() > 1)
+}
+
 pub fn look(phrases: &[String], hay: &[Hay]) -> Vec<Option<Called>> {
     let mut done: HashMap<String, Option<Called>> = HashMap::new();
     phrases
@@ -105,6 +190,27 @@ pub fn look(phrases: &[String], hay: &[Hay]) -> Vec<Option<Called>> {
                             if !found.is_empty() {
                                 return Some(Called::Short(w.clone(), found));
                             }
+                        }
+                    }
+                    for w in [&word, &first] {
+                        if SHORT.contains(&w.chars().count()) {
+                            let found = loose_names(w, hay);
+                            if !found.is_empty() {
+                                return Some(Called::Short(w.clone(), found));
+                            }
+                        }
+                    }
+                    if SHORT.contains(&word.chars().count())
+                        && let Some(name) = middle_name(&word, false, hay)
+                    {
+                        return Some(Called::Short(word.clone(), vec![name]));
+                    }
+                    if let Some(w) = uncalled(&word) {
+                        if let Some(name) = middle_name(w, true, hay) {
+                            return Some(Called::Short(word.clone(), vec![name]));
+                        }
+                        if known(w) {
+                            return None;
                         }
                     }
                     (!hay.iter().any(|h| h.holds(&word))).then(|| Called::Unknown(word.clone()))
@@ -178,5 +284,63 @@ mod tests {
             Some(Called::Unknown("가람물산".into()))
         );
         assert_eq!(one("전오", &h), Some(Called::Unknown("전오".into())));
+    }
+
+    #[test]
+    fn a_short_name_may_pass_over_one_word_of_the_name() {
+        let h = hay(&[
+            "세트 상품 구성 담당자: 김하나",
+            "세트 상품 구성 결과: 8건 줄었다",
+            "세트 상품 구성 끄는 법",
+            "출입증 카드 프린터 청소: 붓으로 쓴다",
+            "출입증 카드 프린터 수리: 가온물산",
+            "출입증 카드 프린터는 2층에 있다",
+            "큰바람결제약 결제일: 25일",
+            "큰바람결제약 담당자: 이두리",
+            "큰바람결제약은 메일로 연락한다",
+            "가온정밀 결제일: 1일",
+            "가온정밀 담당자: 박세찬",
+            "가온정밀 주소: 2층",
+            "나래정밀 결제일: 2일",
+            "나래정밀 담당자: 최마루",
+            "나래정밀 주소: 3층",
+        ]);
+        let full = |s: &str, n: &str| Some(Called::Short(s.into(), vec![n.into()]));
+        assert_eq!(one("세구 결과", &h), full("세구", "세트 상품 구성"));
+        assert_eq!(one("카프 청소", &h), full("카프", "출입증 카드 프린터"));
+        assert_eq!(one("바람결 결제일", &h), full("바람결", "큰바람결제약"));
+        assert_eq!(one("정밀 담당자", &h), None);
+        assert_eq!(one("트성 결과", &h), Some(Called::Unknown("트성".into())));
+    }
+
+    #[test]
+    fn a_short_name_may_come_from_the_middle_of_the_name() {
+        let mut lines: Vec<String> = Vec::new();
+        for name in [
+            "새물길상공인공제",
+            "수레국화번역쎈터",
+            "표가람 작곡가",
+            "먹물상표",
+            "한들꽃농원",
+            "두들꽃농원",
+        ] {
+            for item in ["담당자: 김하나", "결제일: 25일", "주소: 2층"] {
+                lines.push(format!("{name} {item}"));
+            }
+        }
+        let h = hay(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+        let full = |s: &str, n: &str| Some(Called::Short(s.into(), vec![n.into()]));
+        assert_eq!(
+            one("물길공제 결제일", &h),
+            full("물길공제", "새물길상공인공제")
+        );
+        assert_eq!(one("국화쎈 담당자", &h), full("국화쎈", "수레국화번역쎈터"));
+        assert_eq!(one("가람님 주소", &h), full("가람님", "표가람"));
+        assert_eq!(one("먹물네 담당자", &h), full("먹물네", "먹물상표"));
+        assert_eq!(one("담당자님 주소", &h), None);
+        assert_eq!(
+            one("들꽃원 주소", &h),
+            Some(Called::Unknown("들꽃원".into()))
+        );
     }
 }
