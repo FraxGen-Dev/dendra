@@ -1276,7 +1276,13 @@ impl Index {
             done: picked.iter().filter_map(|i| self.items[*i].card).collect(),
             more,
             toc: if all > BUDGET {
-                self.toc(l, job, scope, &shown)
+                let told = t_in!(
+                    l,
+                    "위에 실은 줄은 회사 지식 전부에서 이번 말에 가까운 것을 이미 찾아 온 것이다. 물은 것의 답이 그 줄에 다 있으면 같은 것을 \
+                     다시 찾거나 카드와 파일을 열지 않고 그 줄로 바로 답한다. 지금 코드나 파일이 어떤지 묻거나, 물은 값이 줄에 없거나, \
+                     줄끼리 어긋나거나, 만들고 고치는 일이면 연다.\n"
+                );
+                format!("{told}{}", self.toc(l, job, scope, &shown))
             } else {
                 String::new()
             },

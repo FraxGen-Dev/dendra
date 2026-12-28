@@ -939,4 +939,18 @@ fn what_goes_with_a_question_fits_the_question() {
     assert!(staff <= 4, "{staff}");
     let (staff, _) = start("인력계획에서 신설한 담당은 왜 만들었어?");
     assert!((1..=4).contains(&staff), "{staff}");
+    let mut job = Query::default();
+    job.add_message("창고 37동 점검에서 고칠 곳이 몇 군데였지?");
+    let told = "그 줄로 바로 답한다";
+    assert!(
+        x.start(Lang::Ko, &job, &Scope::default())
+            .toc
+            .contains(told)
+    );
+    let few = index::build(Lang::Ko, &all[..3], &[]);
+    assert!(
+        !few.start(Lang::Ko, &job, &Scope::default())
+            .toc
+            .contains(told)
+    );
 }
