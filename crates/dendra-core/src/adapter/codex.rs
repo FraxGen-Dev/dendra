@@ -1696,6 +1696,7 @@ mod tests {
                     profile: &prof,
                     auth: &auth,
                     ask_permission: false,
+                    drafts: false,
                 },
             )
             .err()

@@ -79,6 +79,7 @@ fn turn_in(
             profile: &profile,
             auth: &auth,
             ask_permission: false,
+            drafts: false,
         })
         .unwrap();
     opened.control.send(message).unwrap();

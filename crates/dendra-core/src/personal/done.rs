@@ -427,6 +427,32 @@ pub fn note(l: Lang, cards: &[Finished]) -> String {
     out
 }
 
+pub fn note_near(l: Lang, cards: &[Finished]) -> String {
+    if cards.is_empty() {
+        return String::new();
+    }
+    let mut out = head(l);
+    for f in cards {
+        out.push_str(&format!("- {}", line_of(l, f, RESULT_MAX)));
+        let last = repeat_key(&f.title).and_then(|k| {
+            cards
+                .iter()
+                .filter(|g| g.service == f.service && repeat_key(&g.title).as_ref() == Some(&k))
+                .map(|g| (&g.date, g.number))
+                .max()
+        });
+        if let Some((_, n)) = last.filter(|(_, n)| *n != f.number) {
+            out.push_str(&t_in!(
+                l,
+                " [옛 답. 같은 일의 마지막 답은 카드 {card}]",
+                card = format!("{n:03}")
+            ));
+        }
+        out.push('\n');
+    }
+    out
+}
+
 pub fn news(l: Lang, cards: &[Finished], left: usize) -> String {
     if cards.is_empty() {
         return String::new();

@@ -135,12 +135,34 @@ struct Plan {
     needs: Option<(String, String)>,
 }
 
+struct Later<T> {
+    job: Mutex<Option<std::thread::JoinHandle<T>>>,
+    done: std::sync::OnceLock<T>,
+}
+
+impl<T: Default + Send + 'static> Later<T> {
+    fn start(f: impl FnOnce() -> T + Send + 'static) -> Self {
+        Later {
+            job: Mutex::new(Some(std::thread::spawn(f))),
+            done: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn get(&self) -> &T {
+        self.done.get_or_init(|| {
+            let job = self.job.lock().unwrap_or_else(|e| e.into_inner()).take();
+            job.and_then(|j| j.join().ok()).unwrap_or_default()
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Ask<'a> {
     message: &'a str,
     options: &'a TurnOptions,
     on: &'a dyn Fn(Progress),
     asks: bool,
+    before: &'a Later<Option<GitSnapshot>>,
     auth: AuthWant,
     unattended: bool,
     starts_cards: bool,
@@ -316,6 +338,7 @@ pub enum Progress {
         tools: usize,
         steps: Vec<words::Step>,
     },
+    Draft(String),
     ToolDone {
         id: String,
         ok: bool,
@@ -1322,7 +1345,11 @@ impl Sessions {
                 given.iter().chain(&news).map(|f| f.number).collect(),
             );
         }
-        let finished = dendra_core::personal::done::note(l, &given);
+        let finished = if start.over {
+            dendra_core::personal::done::note_near(l, &given)
+        } else {
+            dendra_core::personal::done::note(l, &given)
+        };
         let block = join(&[
             &names,
             &whose,
@@ -2290,7 +2317,10 @@ impl Sessions {
         let started = Instant::now();
         let requested_at = self.store().now()?;
         let cwd = plan.cwd.clone();
-        let before = GitSnapshot::take(Path::new(&cwd));
+        let before = Later::start({
+            let cwd = cwd.clone();
+            move || GitSnapshot::take(Path::new(&cwd))
+        });
 
         let (sent, notified) = crate::delegate::before_turn(self, node_id, message);
         let mut facts = Facts::default();
@@ -2304,6 +2334,7 @@ impl Sessions {
             auth: by.auth,
             unattended,
             asks,
+            before: &before,
             starts_cards: by.cause == "person" && by.via.is_empty(),
             said: by.person_written().then_some(message),
         };
@@ -2386,6 +2417,7 @@ impl Sessions {
         let wall_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
 
         let after = before
+            .get()
             .as_ref()
             .and_then(|_| GitSnapshot::take(Path::new(&cwd)));
         if let Some(note) = self.import_card(Path::new(&cwd))
@@ -2393,7 +2425,7 @@ impl Sessions {
         {
             r.notices.push(note);
         }
-        let git_files = match (&before, &after) {
+        let git_files = match (before.get(), &after) {
             (Some(b), Some(a)) => b.changed(a),
             _ => None,
         };
@@ -2579,6 +2611,7 @@ impl Sessions {
             auth,
             unattended,
             asks,
+            before,
             starts_cards,
             said,
         } = *ask;
@@ -2690,6 +2723,7 @@ impl Sessions {
                 &notices,
             ));
         }
+        before.get();
         let opened = adapter
             .open(&OpenRequest {
                 cwd: Path::new(&cwd),
@@ -2698,6 +2732,7 @@ impl Sessions {
                 profile: &profile,
                 auth: &auth,
                 ask_permission: asks || !(unattended || empty || options.no_prompts),
+                drafts: asks && options.data_only.is_none(),
             })
             .map_err(|e| with_notices(e, &notices))?;
         if starts_cards {
@@ -2732,6 +2767,7 @@ impl Sessions {
         let mut uuids: Vec<String> = Vec::new();
         let mut end: Option<TurnEnd> = None;
         let mut failure: Option<String> = None;
+        let mut draft = Draft::default();
 
         if let Err(e) = control.send(message) {
             failure = Some(t!("메시지를 보낼 수 없습니다: {e}", e = e));
@@ -2777,6 +2813,7 @@ impl Sessions {
                         parts,
                         model,
                     } => {
+                        draft = Draft::default();
                         if model.is_some() {
                             facts.model = model;
                         }
@@ -2795,6 +2832,12 @@ impl Sessions {
                         facts.said_at = Some(Instant::now());
                         uuids.push(uuid);
                         facts.edits.extend(edits);
+                        Ok(false)
+                    }
+                    Event::Draft { text, new } => {
+                        if let Some(text) = draft.add(&text, new, Instant::now()) {
+                            on(Progress::Draft(text));
+                        }
                         Ok(false)
                     }
                     Event::ToolResults(results) => {
@@ -3540,6 +3583,58 @@ fn slow_finish(node_id: i64, f: &Facts) {
     );
 }
 
+const DRAFT_EVERY: Duration = Duration::from_millis(100);
+
+#[derive(Default)]
+struct Draft {
+    text: String,
+    sent: Option<Instant>,
+}
+
+impl Draft {
+    fn add(&mut self, piece: &str, new: bool, now: Instant) -> Option<String> {
+        if new {
+            self.text.clear();
+        }
+        self.text.push_str(piece);
+        if self
+            .sent
+            .is_some_and(|t| now.duration_since(t) < DRAFT_EVERY)
+        {
+            return None;
+        }
+        let shown = draft_shown(&self.text);
+        (!shown.trim().is_empty()).then(|| {
+            self.sent = Some(now);
+            shown
+        })
+    }
+}
+
+fn draft_shown(text: &str) -> String {
+    let mut t = text;
+    for (open, close) in [("<!--", "-->"), ("```dendra-", "\n```")] {
+        if let Some(at) = t.rfind(open)
+            && !t[at + open.len()..].contains(close)
+        {
+            t = &t[..at];
+        }
+    }
+    for part in ["<!-", "<!", "<"] {
+        t = t.strip_suffix(part).unwrap_or(t);
+    }
+    let last = t.rfind('\n').map_or(0, |i| i + 1);
+    let line = &t[last..];
+    if ["\\", ":/", "~", ".claude"]
+        .iter()
+        .any(|m| line.contains(m))
+        || line.starts_with("```")
+    {
+        t = &t[..last];
+    }
+    dendra_core::paths::without_claude_paths(t)
+}
+
 fn said_and_steps(parts: &[Part], cwd: &Path) -> (String, Vec<words::Step>) {
     let mut said: Vec<&str> = Vec::new();
     let mut steps = Vec::new();
@@ -3856,6 +3951,34 @@ mod tests {
             state,
             n.id,
         )
+    }
+
+    #[test]
+    fn 쓰는_중인_답은_숨길_것을_빼고_보인다() {
+        let t0 = Instant::now();
+        let mut d = Draft::default();
+        assert_eq!(d.add("", true, t0), None);
+        assert_eq!(d.add("마감은 ", false, t0).as_deref(), Some("마감은 "));
+        assert_eq!(d.add("25일", false, t0 + Duration::from_millis(40)), None);
+        assert_eq!(
+            d.add("입니다", false, t0 + DRAFT_EVERY).as_deref(),
+            Some("마감은 25일입니다")
+        );
+        assert_eq!(
+            d.add("둘째", true, t0 + DRAFT_EVERY * 2).as_deref(),
+            Some("둘째")
+        );
+        for (text, shown) in [
+            ("답입니다.\n\n<!-- result: 마감을", "답입니다.\n\n"),
+            ("답입니다.\n<!", "답입니다.\n"),
+            ("답 <!-- 가 --> 끝", "답 <!-- 가 --> 끝"),
+            ("좋습니다.\n```dendra-check\nok", "좋습니다.\n"),
+            ("첫 줄\n파일은 C:\\Users\\가\\.cla", "첫 줄\n"),
+            ("첫 줄\n파일은 C:/Us", "첫 줄\n"),
+            ("1. 하나\n2. 둘", "1. 하나\n2. 둘"),
+        ] {
+            assert_eq!(draft_shown(text), shown, "{text}");
+        }
     }
 
     #[test]

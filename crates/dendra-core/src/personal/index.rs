@@ -17,6 +17,9 @@ pub const RULES_ALL_MAX: usize = 8000;
 const RULES_KEPT_MAX: usize = 12_000;
 const WORK_RULES: &str = "company/rules/work.md";
 const LATER_MAX: usize = 800;
+pub const NEAR_MAX: usize = 3500;
+const STAFF_TOP: usize = 20;
+const STAFF_MAX: usize = 4;
 pub const TOC_MAX: usize = 480;
 pub const FIND_LINES: usize = 20;
 const FIND_CHARS: usize = 300;
@@ -78,6 +81,13 @@ impl Item {
             Some(m) => format!("{} {m}", self.text),
             None => self.text.clone(),
         }
+    }
+
+    fn staffing(&self) -> bool {
+        self.kind == Kind::Decision
+            && [Lang::Ko, Lang::En]
+                .iter()
+                .any(|l| self.path.ends_with(t_in!(*l, "-인력계획.md")))
     }
 
     pub fn size(&self) -> usize {
@@ -1101,7 +1111,13 @@ impl Index {
         budget: usize,
     ) -> Vec<usize> {
         let ranked = self.rank_with(std::slice::from_ref(job), outer, scope);
-        let ranked = self.follow(&ranked, scope);
+        let small = self.size_of(scope) <= BUDGET;
+        let near = self.follow(&ranked, scope);
+        let ranked = if small {
+            near
+        } else {
+            self.with_past(near, &ranked, std::slice::from_ref(job))
+        };
         let mut rest: Vec<usize> = (0..self.items.len())
             .filter(|i| {
                 !matches!(self.items[*i].kind, Kind::Howto | Kind::Rule)
@@ -1116,18 +1132,26 @@ impl Index {
             };
             k(*a).cmp(&k(*b))
         });
-        if self.size_of(scope) > BUDGET {
+        if !small {
             rest.clear();
         }
         let (mut used, mut cards, mut card_chars) = (0, 0, 0);
+        let mut staff = 0;
         let mut seen = HashSet::new();
         ranked
             .into_iter()
             .chain(rest)
-            .filter_map(|i| {
+            .enumerate()
+            .filter_map(|(at, i)| {
                 let i = &i;
                 let x = &self.items[*i];
-                let done = x.kind == Kind::Done;
+                let done = small && x.kind == Kind::Done;
+                if !small && x.staffing() {
+                    if at >= STAFF_TOP || staff == STAFF_MAX {
+                        return None;
+                    }
+                    staff += 1;
+                }
                 if !seen.insert(*i)
                     || used + x.size() > budget
                     || (done
@@ -1177,11 +1201,7 @@ impl Index {
 
     pub fn start(&self, l: Lang, job: &Query, scope: &Scope) -> Start {
         let all = self.size_of(scope);
-        let budget = if all <= BUDGET {
-            BUDGET
-        } else {
-            BUDGET - TOC_MAX
-        };
+        let budget = if all <= BUDGET { BUDGET } else { NEAR_MAX };
         let picked = self.with_book(self.pick(job, scope, budget), scope, budget);
         let shown: HashSet<usize> = picked.iter().copied().collect();
         let section = |kind: Kind| {

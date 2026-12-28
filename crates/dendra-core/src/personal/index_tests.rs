@@ -904,3 +904,39 @@ fn lines_about_the_asked_name_come_first() {
     let got = say(&["혹시 보내는 시각", "받는 사람"]);
     assert!(!got.iter().any(|l| l.contains("한 번도 나오지 않는")));
 }
+
+#[test]
+fn what_goes_with_a_question_fits_the_question() {
+    let mut all = Vec::new();
+    for n in 1..=60 {
+        all.push((
+            format!("board/cards/{n:03}-a.md"),
+            format!("# {n:03} 창고 {n}동 점검\n\n- 상태: 완료\n\n## 기록\n\n- 2026-12-01: 결과 한 줄: 창고 {n}동 점검에서 고칠 곳 {n}군데를 찾아 담당에게 넘기고 다음 날짜를 잡음\n"),
+        ));
+    }
+    for n in 1..=40 {
+        all.push((
+            format!("company/decisions/{n:04}-인력계획.md"),
+            format!("# {n:04}. 인력계획 반영\n\n- 날짜: 2026-12-02\n- 상태: 정함\n\n## 정한 것\n\n- 신설 roles/창고{n}/role.md: 창고 {n}동 점검 결과를 챙길 담당이 없음\n"),
+        ));
+    }
+    let x = index::build(Lang::Ko, &all, &[]);
+    let start = |q: &str| {
+        let mut job = Query::default();
+        job.add_message(q);
+        let picked = x.pick(&job, &Scope::default(), index::NEAR_MAX);
+        let size: usize = picked.iter().map(|i| x.items[*i].size()).sum();
+        assert!(size <= index::NEAR_MAX, "{size}");
+        let staff = picked
+            .iter()
+            .filter(|i| x.items[**i].kind == Kind::Decision)
+            .count();
+        let cards = picked.iter().filter_map(|i| x.items[*i].card).collect();
+        (staff, cards)
+    };
+    let (staff, cards): (usize, Vec<u32>) = start("창고 37동 점검에서 고칠 곳이 몇 군데였지?");
+    assert!(cards.contains(&37) && cards.len() > 8, "{cards:?}");
+    assert!(staff <= 4, "{staff}");
+    let (staff, _) = start("인력계획에서 신설한 담당은 왜 만들었어?");
+    assert!((1..=4).contains(&staff), "{staff}");
+}

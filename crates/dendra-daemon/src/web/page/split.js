@@ -222,9 +222,10 @@ const Split = (() => {
   async function run(c, plan, told) {
     if (busy.has(c.number)) return views.get(c.number);
     busy.add(c.number);
-    let node = null, live = null, failed = null;
+    let node = null, live = null, failed = null, draft = null;
     const over = () => {
       if (node == null) return;
+      draft.clear();
       live.remove();
       Work.end(node);
       running.delete(node);
@@ -247,6 +248,7 @@ const Split = (() => {
           running.add(node);
           live = logItem('note live', t('일하는 중'));
           sending.set(node, { node, live, items: [], text: '' });
+          draft = drafts(node, live);
           loadTree();
           loadCards().then(async () => {
             if (currentCard !== c.number) return;
@@ -260,7 +262,10 @@ const Split = (() => {
           }
           else failed = data.message || t('보내지 못했습니다.');
         } else if (node != null && data.node_id === node) {
-          if (name === 'assistant') {
+          if (name === 'draft') {
+            draft.show(data.text);
+          } else if (name === 'assistant') {
+            draft.clear();
             if (data.text) addLog(node, agentItem(node, data.text));
             if (data.steps && data.steps.length) Work.steps(node, data.steps, live);
             addLog(node, live);

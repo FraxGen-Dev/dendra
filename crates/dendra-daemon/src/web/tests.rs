@@ -4040,7 +4040,7 @@ fn 바뀜_신호가_바뀌면_알림을_다시_보낸다() {
     assert_eq!(snap["mark"], 3, "{snap}");
     let js = include_str!("page/app.js");
     assert!(js.contains("if (newId !== lastId || markMoved) refreshCards();"));
-    assert!(js.contains("refreshCards();\n      } else if (name === 'assistant')"));
+    assert!(js.contains("refreshCards();\n      } else if (name === 'draft')"));
 }
 
 #[test]

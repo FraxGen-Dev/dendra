@@ -3550,7 +3550,7 @@ function logItem(cls, text, at) {
   return el('li', { class: cls }, at ? el('span', { class: 'when' }, when(at)) : null, el('span', { class: 'text' }, text));
 }
 
-function agentItem(node, text, at) {
+function agentItem(node, text, at, writing = false) {
   const card = cardByNode.get(node);
   const tool = providerOf(node);
   text = String(text || '').replace(/```dendra-(check|split)[\s\S]*?```/g, '').trim() || t('판정을 냈습니다.');
@@ -3566,7 +3566,39 @@ function agentItem(node, text, at) {
       el('span', { class: 'when' }, when(at || new Date().toISOString()))),
     el('div', { class: 'text' }, said),
     rest && passed.length ? el('details', { class: 'passed' }, el('summary', {}, t('다음 차례로 넘긴 것')), el('div', { class: 'text' }, md(passed.join('\n\n').replace(/^/gm, '- ')))) : null,
-    typeof Work !== 'undefined' ? Work.replyBar(said, text) : null);
+    typeof Work !== 'undefined' && !writing ? Work.replyBar(said, text) : null);
+}
+
+function drafts(node, live) {
+  let li = null;
+  return {
+    show(text) {
+      const m = $('midscroll');
+      const end = m.scrollHeight - m.scrollTop - m.clientHeight < 80;
+      const now = agentItem(node, text, null, true);
+      now.setAttribute('aria-busy', 'true');
+      const items = sending.get(node)?.items;
+      if (li) {
+        const k = items ? items.indexOf(li) : -1;
+        if (k >= 0) items[k] = now;
+        if (li.isConnected) li.replaceWith(now);
+      } else if (items) {
+        const k = items.indexOf(live);
+        items.splice(k < 0 ? items.length : k, 0, now);
+        if (chatNode === node && live.isConnected) live.before(now);
+      }
+      li = now;
+      if (end && chatNode === node) toEnd();
+    },
+    clear() {
+      if (!li) return;
+      const items = sending.get(node)?.items;
+      const k = items ? items.indexOf(li) : -1;
+      if (k >= 0) items.splice(k, 1);
+      li.remove();
+      li = null;
+    },
+  };
 }
 
 function addLog(node, item) {
@@ -3799,6 +3831,7 @@ async function sendTo(node, text) {
     if (after.isConnected) after.after(li);
     topNotes.push({ n, li });
   };
+  const draft = drafts(node, live);
   let streaming = false;
   const free = await Slots.take(node, () => {
     live.textContent = t('앞의 일이 끝나면 시작합니다.');
@@ -3831,7 +3864,10 @@ async function sendTo(node, text) {
         running.add(node);
         renderAll();
         refreshCards();
+      } else if (name === 'draft') {
+        draft.show(v.text);
       } else if (name === 'assistant') {
+        draft.clear();
         if (v.text) { texts.push(v.text); gotText = true; lastAgent = agentItem(node, v.text); addLog(node, lastAgent); }
         if (v.steps && v.steps.length) { usedTools = true; Work.steps(node, v.steps, live); }
         addLog(node, live);
@@ -3880,6 +3916,7 @@ async function sendTo(node, text) {
     if (streaming && e instanceof TypeError) addLog(node, logItem('note', cutText('restart')));
     else if (!(e instanceof Reopen)) addLog(node, logItem('err', t('보내지 못했습니다: {why}', { why: e.message })));
   } finally {
+    draft.clear();
     live.remove();
     Work.end(node);
     finishing.delete(node);

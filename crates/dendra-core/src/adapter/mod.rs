@@ -119,6 +119,7 @@ pub struct OpenRequest<'a> {
     pub profile: &'a SessionProfile,
     pub auth: &'a AuthUse,
     pub ask_permission: bool,
+    pub drafts: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -277,6 +278,10 @@ pub enum Event {
         edits: Vec<FileEdit>,
         parts: Vec<Part>,
         model: Option<String>,
+    },
+    Draft {
+        text: String,
+        new: bool,
     },
     Permission(PermissionAsk),
     ToolResults(Vec<ToolResult>),

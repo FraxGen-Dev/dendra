@@ -1633,6 +1633,7 @@ impl Server {
                 "assistant",
                 serde_json::json!({ "text": text, "tools": tools, "steps": steps }),
             ),
+            Progress::Draft(text) => ("draft", serde_json::json!({ "text": text })),
             Progress::ToolDone { id, ok } => {
                 ("tool_done", serde_json::json!({ "id": id, "ok": ok }))
             }

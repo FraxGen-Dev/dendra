@@ -3735,6 +3735,7 @@ mkdir objects refs
                         profile: &profile,
                         auth: &auth,
                         ask_permission: false,
+                        drafts: false,
                     },
                 )
                 .unwrap();

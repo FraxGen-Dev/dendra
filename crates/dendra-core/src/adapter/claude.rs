@@ -70,6 +70,7 @@ impl ClaudeAdapter {
         };
         cmd.args(isolation_args(req.profile))
             .args(permission_args(req.ask_permission))
+            .args(draft_args(req.drafts))
             .args(build_args(&req.open, &options))
             .current_dir(req.cwd);
         for (k, _) in std::env::vars_os() {
@@ -631,6 +632,14 @@ pub fn permission_args(ask: bool) -> Vec<String> {
     }
 }
 
+pub fn draft_args(on: bool) -> Vec<String> {
+    if on {
+        vec!["--include-partial-messages".into()]
+    } else {
+        Vec::new()
+    }
+}
+
 pub fn build_args(open: &Open, opts: &TurnOptions) -> Vec<String> {
     let mut a: Vec<String> = [
         "-p",
@@ -816,6 +825,24 @@ pub fn parse_event(line: &str) -> Event {
                 edits,
                 parts,
                 model,
+            }
+        }
+        ("stream_event", _) if v.get("parent_tool_use_id").is_none_or(Value::is_null) => {
+            let at = |p: &str| v.pointer(p).and_then(Value::as_str);
+            match (
+                at("/event/type"),
+                at("/event/content_block/type"),
+                at("/event/delta/type"),
+            ) {
+                (Some("content_block_start"), Some("text"), _) => Event::Draft {
+                    text: at("/event/content_block/text").unwrap_or("").into(),
+                    new: true,
+                },
+                (Some("content_block_delta"), _, Some("text_delta")) => Event::Draft {
+                    text: at("/event/delta/text").unwrap_or("").into(),
+                    new: false,
+                },
+                _ => Event::Other { kind: ty },
             }
         }
         ("control_request", _) => {
@@ -1393,6 +1420,7 @@ mod tests {
                         profile: &p,
                         auth: &auth,
                         ask_permission: false,
+                        drafts: false,
                     },
                 )
                 .err()
@@ -1796,6 +1824,48 @@ mod tests {
     fn 허락을_묻는_인자는_켤_때만_붙는다() {
         assert!(permission_args(false).is_empty());
         assert_eq!(permission_args(true), ["--permission-prompt-tool", "stdio"]);
+    }
+
+    #[test]
+    fn 쓰는_중인_글을_토막으로_읽는다() {
+        assert!(draft_args(false).is_empty());
+        assert_eq!(draft_args(true), ["--include-partial-messages"]);
+        let ev = |event: &str, parent: &str| {
+            parse_event(&format!(
+                r#"{{"type":"stream_event","event":{event},"session_id":"S1","parent_tool_use_id":{parent},"uuid":"U1"}}"#
+            ))
+        };
+        let start =
+            r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#;
+        let word = r#"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"25일"}}"#;
+        assert_eq!(
+            ev(start, "null"),
+            Event::Draft {
+                text: String::new(),
+                new: true
+            }
+        );
+        assert_eq!(
+            ev(word, "null"),
+            Event::Draft {
+                text: "25일".into(),
+                new: false
+            }
+        );
+        for other in [
+            ev(word, r#""toolu_1""#),
+            ev(
+                r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"음"}}"#,
+                "null",
+            ),
+            ev(
+                r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{"}}"#,
+                "null",
+            ),
+            ev(r#"{"type":"message_stop"}"#, "null"),
+        ] {
+            assert!(matches!(other, Event::Other { .. }), "{other:?}");
+        }
     }
 
     #[test]
