@@ -953,14 +953,17 @@ ul.cond.proposed li + li::before { left: 14px; }
 .rfread .rfname { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 12.5px; font-weight: 600; color: var(--label2); overflow-wrap: anywhere; }
 .rfread .rfname .i { width: 14px; height: 14px; flex: none; }
 .rfread .pv { max-height: 360px; overflow: auto; }
-.chat .log li.finish, .chat .log li.short { white-space: normal; max-width: 640px; padding: 12px 14px; border-radius: 14px; background: var(--raised); box-shadow: var(--sh-card); }
+.chat .log li.finish, .chat .log li.short, .chat .log li.outcheck.found { white-space: normal; max-width: 640px; padding: 12px 14px; border-radius: 14px; background: var(--raised); box-shadow: var(--sh-card); }
 .finish .fin-h { margin: 0 0 8px; font-size: 13px; color: var(--label); }
 .finish .fin-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .finish .fin-f { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 200px; }
 .finish .fin-f label { font-size: 12px; color: var(--label2); }
 .finish button.primary { display: inline-flex; align-items: center; gap: 6px; }
-.undone:not([hidden]) ~ .finish button.primary { background: var(--btn-bg); color: var(--label); box-shadow: var(--btn-sh); }
+.undone:not([hidden]) ~ .finish button.primary, .outcheck.found ~ .finish button.primary { background: var(--btn-bg); color: var(--label); box-shadow: var(--btn-sh); }
 .finish .msg:empty { display: none; }
+.outcheck .out-spots { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.5; }
+.outcheck .out-spots li + li { margin-top: 8px; }
+.outcheck .out-spots p { margin: 0; overflow-wrap: anywhere; }
 .finish .fin-cond { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.5; }
 .finish .fin-files li { overflow-wrap: anywhere; font-family: var(--mono, monospace); font-size: 12px; }
 .finish .fill-ask[hidden] { display: none; }

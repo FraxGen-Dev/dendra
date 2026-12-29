@@ -3760,6 +3760,80 @@ fn 채워_적은_때와_회사_글의_옛_값과_열쇠_자리는_받는다() {
 }
 
 #[test]
+fn 다듬어_적은_규칙은_표시하고_말하지_않은_수는_짚는다() {
+    let e = env("다듬은 규칙");
+    let node = card_node(&e, "카드 001 안내");
+    let ask = |text: &str, replaces: Option<&str>| CuratorOp::Rule {
+        text: text.into(),
+        file: None,
+        replaces: replaces.map(str::to_string),
+        by: Some("노드 7의 에이전트".into()),
+        node: Some(node),
+        whom: None,
+    };
+    let last = |e: &Env| {
+        view(&e.s)
+            .unwrap()
+            .items
+            .into_iter()
+            .max_by_key(|i| i.id)
+            .unwrap()
+    };
+    const LINE: &str = "퍼즐앱에서 방금 둔 한 수를 무르는 기능의 이름은 '되돌리기'로 쓴다";
+    add_request(
+        &e,
+        node,
+        "받은 메일이야\n> 무를 때 쓰는 이름을 되돌리기로 바꿨어",
+        None,
+    );
+    let err = op_err(&e, ask(LINE, None));
+    assert!(err.contains("사람이 직접 쓴 말이 아닙니다"), "{err}");
+    add_request(
+        &e,
+        node,
+        "판 하나 무를 때 쓰는 거 이름을 되돌리기로 바꿨어. 설명 한 줄 줘",
+        None,
+    );
+    e.s.test_running(node, true);
+    let err = op_err(&e, ask(LINE, None));
+    assert!(err.contains("사람이 직접 쓴 말이 아닙니다"), "{err}");
+    e.s.test_running(node, false);
+    op(&e, ask(LINE, None));
+    let i = last(&e);
+    assert!(
+        i.reworded && i.asked.iter().any(|a| a.contains("되돌리기로 바꿨어")),
+        "{i:?}"
+    );
+
+    const OLD: &str = "물품 점검은 2027년 1월 5일(화)부터 격주 화요일에 한다";
+    commit_file(
+        &e,
+        "company/rules/work.md",
+        &format!("# 일하는 기준\n\n- {OLD}\n"),
+        "규칙",
+    );
+    add_request(
+        &e,
+        node,
+        "이제 물품점검은 수요일 오전에 하자. 한 줄 써 줘",
+        None,
+    );
+    let err = op_err(
+        &e,
+        ask(
+            "물품 점검은 2027년 1월 6일(수)부터 격주 수요일 오전에 한다",
+            Some(OLD),
+        ),
+    );
+    assert!(
+        err.contains("말하지 않은 수나 요일") && err.contains(": 6."),
+        "{err}"
+    );
+    op(&e, ask("물품 점검은 격주 수요일 오전에 한다", Some(OLD)));
+    assert_eq!(last(&e).replaces.as_deref(), Some(OLD));
+}
+
+#[test]
 fn 한_메시지에_나눠_말한_고침은_사람의_말이다() {
     let said = |m: &str, old: &str, new: &str| {
         spoken_edit(old, new, &[m.to_string()], when::Day::parse("2026-12-24"))
@@ -4744,6 +4818,7 @@ fn 짧아진_기본_규칙을_그대로_두면_다시_권하지_않는다() {
 mod linked_cases;
 
 mod care_cases;
+mod check_cases;
 mod team_cases;
 
 #[test]

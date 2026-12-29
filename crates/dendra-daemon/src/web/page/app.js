@@ -1921,6 +1921,7 @@ function replyExtras(node, anchor) {
     Work.replyFiles(node, anchor).finally(() => {
       if (!a) return;
       a.reading = false;
+      renderChatRules();
       renderFinish();
     });
   }
@@ -1930,6 +1931,7 @@ function replyExtras(node, anchor) {
 }
 
 function renderChatRules() {
+  if (typeof OutCheck !== 'undefined') OutCheck.render();
   const log = $('log');
   const old = log.querySelector(':scope > li.chatrules');
   const node = chatNode;
@@ -3891,7 +3893,7 @@ async function sendTo(node, text) {
           if (rep.is_error && !cutKind(rep.outcome)) addLog(node, errorItem(rep.outcome, rep.text, text));
           else if (!gotText && rep.text) { texts.push(rep.text); lastAgent = agentItem(node, rep.text); addLog(node, lastAgent); }
           const done = rep.outcome === 'completed' && !rep.is_error;
-          if (done && lastAgent && chatNode === node) answer = { node, ledger: rep.ledger_id, li: lastAgent, texts, tools: usedTools };
+          if (done && lastAgent && chatNode === node) answer = { node, ledger: rep.ledger_id, li: lastAgent, texts, tools: usedTools, fresh: true };
           if (done && lastAgent) {
             const li = lastAgent;
             api('/api/session/used?node=' + node).then(u => {

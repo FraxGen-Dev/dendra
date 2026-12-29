@@ -393,6 +393,7 @@
       near && !place ? el('p', { class: 'muted' }, nm(c.path)) : null,
       el('p', { class: 'areason' }, asked.length ? t('근거(사람이 대화에서 한 말):') : t('사람이 직접 올렸습니다.')),
       asked.length ? el('ul', { class: 'asked' }, ...asked.map(a => el('li', {}, '"' + a + '"'))) : null,
+      it.reworded ? el('p', { class: 'areason' }, t('에이전트가 다듬어 적은 문장입니다. 하신 말씀과 뜻이 같은지 보십시오.')) : null,
       it.agreed ? el('p', { class: 'areason' }, t('앞 답에서 에이전트가 쓴 문장:')) : null,
       it.agreed ? el('ul', { class: 'asked' }, el('li', { dir: 'auto' }, '"' + it.agreed.said + '"')) : null,
       it.agreed ? el('p', { class: 'areason' }, t('그 답에 사람이 한 대답:')) : null,

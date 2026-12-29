@@ -892,6 +892,7 @@ fn blank(kind: &str, state: &str, what: String, change: Change, by: &str, at: St
         no_ask: None,
         asked: Vec::new(),
         agreed: None,
+        reworded: false,
         node: None,
         conflict: None,
         replaces: None,

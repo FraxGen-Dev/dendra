@@ -902,6 +902,7 @@ fn item(
         sides: None,
         word: false,
         agreed: None,
+        reworded: false,
     }
 }
 

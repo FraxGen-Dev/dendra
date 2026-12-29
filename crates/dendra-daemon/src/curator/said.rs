@@ -1,6 +1,6 @@
 use dendra_core::proto::curator::Agreed;
 
-use super::{rules, stems};
+use super::{facts, forms, rules, stems};
 use crate::session::Sessions;
 
 const SHORT_LINES: usize = 6;
@@ -82,6 +82,57 @@ pub(super) fn in_one_message(line: &str, sources: &[String]) -> bool {
         let said = numbers(&m);
         hit >= 3 && hit * 5 >= want.len() * 2 && numbers(line).iter().all(|n| said.contains(n))
     })
+}
+
+pub(super) fn unsaid(line: &str, old: &str, sources: &[String]) -> Vec<String> {
+    use dendra_core::personal::links::values;
+    let mut m = facts::whole_days(&format!("{old}\n{}", sources.join("\n")));
+    for w in forms::said_as(&m, line) {
+        m.push('\n');
+        m.push_str(&w);
+    }
+    let (have, known) = (numbers(&m), values(&m));
+    let same: Vec<_> = values(line)
+        .into_iter()
+        .filter(|v| known.iter().any(|k| k.same(v)))
+        .map(|v| v.at)
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    for n in numbers(line) {
+        let at = n.as_ptr() as usize - line.as_ptr() as usize;
+        if !have.contains(&n) && !same.iter().any(|s| s.0 <= at && at < s.1) {
+            out.push(n.to_string());
+        }
+    }
+    let days = forms::day_runs(&m).concat();
+    out.extend(
+        forms::day_runs(line)
+            .into_iter()
+            .filter(|r| !r.chars().all(|c| days.contains(c))),
+    );
+    out.dedup();
+    out
+}
+
+pub(super) fn reworded(line: &str, message: &str) -> bool {
+    retold(line, message, false)
+}
+
+pub(super) fn only_negated(line: &str, message: &str) -> bool {
+    !retold(line, message, false) && retold(line, message, true)
+}
+
+fn retold(line: &str, message: &str, negated: bool) -> bool {
+    let want = stems(line);
+    let said = [message.to_string()];
+    short_plain(message)
+        && !looks_pasted(message)
+        && super::sentences_of(&said).any(|s| {
+            let have = stems(s);
+            want.iter().filter(|w| have.contains(*w)).count() >= 2
+                && (negated || negations(line) == 0 || negations(s) > 0)
+        })
+        && unsaid(line, "", &said).is_empty()
 }
 
 const YES: [&str; 29] = [
@@ -406,6 +457,53 @@ mod tests {
         assert!(!in_one_message(LINE, &paste));
         assert!(!in_one_message(LINE, &[format!("이 글 봐\n> {REAL}")]));
         assert!(!in_one_message("새 라이브러리는 팀장 승인", &src));
+    }
+
+    #[test]
+    fn 다듬어_적은_말은_받고_지어낸_것은_아니다() {
+        let undo =
+            "판 하나 무를 때 쓰는 거 이름을 되돌리기로 바꿨어. 처음 받았을 때 뜰 설명 한 줄 줘";
+        let level =
+            "이제 게임 안에선 10단계 말고 10판 이렇게 쓰자. 10까지 깨면 선물 준다는 문구 좀 뽑아봐";
+        assert!(reworded(
+            "퍼즐앱에서 방금 둔 한 수를 무르는 기능의 이름은 '되돌리기'로 쓴다",
+            undo
+        ));
+        assert!(reworded(
+            "게임 안 글에서는 레벨을 '10단계'가 아니라 '10판'처럼 '판'으로 쓴다",
+            level
+        ));
+        for bad in [
+            "게임 안에서는 '20판'처럼 '판'으로 쓴다",
+            "게임 문구는 금요일에 '10판'으로 고친다",
+            "선물은 승인 없이 준다",
+        ] {
+            assert!(!reworded(bad, level), "{bad}");
+        }
+        assert!(!reworded("기능의 이름은 '되돌리기'로 쓰지 않는다", undo));
+        let more = "판을 무르는 기능의 이름은 '취소'가 아니라 '되돌리기'로 쓴다";
+        assert!(!reworded(more, undo) && only_negated(more, undo));
+        assert!(!only_negated("새 라이브러리는 승인 없이 쓰지 않는다", undo));
+        let paste = format!("이 메일 봐 줘\n> {undo}");
+        assert!(!reworded("기능의 이름은 '되돌리기'로 쓴다", &paste));
+    }
+
+    #[test]
+    fn 말하지_않은_수와_요일을_짚는다() {
+        let said = ["이제 물품점검은 수요일 오전에 하자".to_string()];
+        let old = "물품 점검은 2027년 1월 5일(화)부터 격주 화요일에 한다";
+        assert_eq!(
+            unsaid(
+                "물품 점검은 2027년 1월 6일(수)부터 격주 수요일 오전에 한다",
+                old,
+                &said
+            ),
+            ["6"]
+        );
+        assert!(unsaid("물품 점검은 격주 수요일 오전에 한다", old, &said).is_empty());
+        let words = ["사진은 열다섯 장까지만 보내자".to_string()];
+        assert!(unsaid("사진은 15장까지만 보낸다", "", &words).is_empty());
+        assert_eq!(unsaid("회의는 금요일에 한다", "", &said), ["금"]);
     }
 
     #[test]

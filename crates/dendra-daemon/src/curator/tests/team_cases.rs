@@ -747,8 +747,10 @@ fn 역할_소개의_한_줄을_바꾸는_제안() {
     )
     .unwrap();
     std::fs::write(d.join("옛 소개.md"), format!("# 소개\n\n- {OLD}\n")).unwrap();
+    linked_cases::answer(&e, "읽지 못했습니다");
     op(&e, press(Some(OLD)));
     assert_eq!(read(&e, INTRO), text.replace("하루 안에", "12시간 안에"));
+    linked_cases::settled(&e);
     assert!(subjects(&e)[0].contains("역할 소개의 한 줄을 바꿈"));
     let v = op(&e, CuratorOp::Status);
     let left = serde_json::to_string(&v.items).unwrap();

@@ -1793,6 +1793,7 @@ fn plain_item(
         sides: None,
         word: false,
         agreed: None,
+        reworded: false,
     }
 }
 

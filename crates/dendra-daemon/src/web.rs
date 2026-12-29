@@ -37,6 +37,7 @@ use dendra_core::proto::{Request, Response};
 use dendra_core::t;
 use serde::Deserialize;
 
+use crate::curator::check::CheckOp;
 use crate::curator::fill::FillOp;
 use crate::ready;
 use crate::session::Progress;
@@ -179,6 +180,10 @@ pub trait Source: Send + Sync + 'static {
         Err(t!("이 데몬은 문서를 받지 않습니다.").into())
     }
 
+    fn check(&self, _op: CheckOp) -> Result<serde_json::Value, String> {
+        Err(t!("이 데몬은 글을 대조하지 않습니다.").into())
+    }
+
     fn lang_dir(&self) -> Option<PathBuf> {
         None
     }
@@ -277,6 +282,10 @@ impl Source for crate::session::Sessions {
 
     fn fill(&self, op: FillOp) -> Result<serde_json::Value, String> {
         crate::curator::fill::handle(self, op)
+    }
+
+    fn check(&self, op: CheckOp) -> Result<serde_json::Value, String> {
+        crate::curator::check::handle(self, op)
     }
 
     fn send(
@@ -1074,6 +1083,17 @@ impl Server {
                     Err(why) => return Resp::text(400, &why),
                 };
                 return self.my_work_reply(self.source.set_my_work(&b.work));
+            }
+            CHECK_PATH => {
+                return match parse::<CheckOp>(&req.body) {
+                    Ok(op) => {
+                        let v = self.source.check(op).unwrap_or_else(
+                            |message| serde_json::json!({ "type": "error", "message": message }),
+                        );
+                        Resp::json(serde_json::to_vec(&v).unwrap_or_default())
+                    }
+                    Err(why) => Resp::text(400, &why),
+                };
             }
             path if path.starts_with(FILL_PATH) => {
                 return match self.fill_op(path, &req.body) {
@@ -1911,6 +1931,10 @@ fn page(path: &str) -> Option<(&'static str, &'static str)> {
             "text/javascript; charset=utf-8",
             include_str!("web/page/fill.js"),
         ),
+        "/check.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("web/page/check.js"),
+        ),
         "/orgmap.js" => (
             "text/javascript; charset=utf-8",
             include_str!("web/page/orgmap.js"),
@@ -2605,6 +2629,7 @@ pub fn write_request(path: &str, body: &[u8]) -> Option<Result<Request, String>>
 const MY_WORK_PATH: &str = "/api/my-work";
 
 pub const FILL_PATH: &str = "/api/curator/fill";
+pub const CHECK_PATH: &str = "/api/curator/check";
 const FILL_ADD_PATH: &str = "/api/curator/fill/add";
 const FILL_BODY_MAX: u64 = 7 * 1024 * 1024;
 

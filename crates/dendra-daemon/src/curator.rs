@@ -1,4 +1,5 @@
 pub(crate) mod care;
+pub(crate) mod check;
 pub(crate) mod facts;
 pub(crate) mod fill;
 mod forms;
@@ -1925,6 +1926,7 @@ fn new_item(ctx: &Ctx<'_>, kind: &str, what: String, why: &str, change: Change) 
         sides: None,
         word: false,
         agreed: None,
+        reworded: false,
     }
 }
 
@@ -4049,6 +4051,7 @@ fn move_item(
         sides: None,
         word: false,
         agreed: None,
+        reworded: false,
     }
 }
 
@@ -4857,6 +4860,7 @@ fn allow(sessions: &Sessions, what: &str, by: Option<&str>) -> Result<Response, 
             sides: None,
             word: false,
             agreed: None,
+            reworded: false,
             node: None,
         },
     );
@@ -5642,6 +5646,7 @@ fn suggest(
     };
     let by = who(by);
     let mut agreed = None;
+    let mut reworded = false;
     let asked = match node {
         Some(n) => {
             let asked = rule_evidence(sessions, n);
@@ -5665,7 +5670,32 @@ fn suggest(
                 && (asked.iter().any(|a| says_rule(a))
                     || spoken(&line, &src)
                     || said::in_one_message(&line, &src));
-            if !ruled && !changed(&src) && agreed.is_none() {
+            let told = ruled || changed(&src) || agreed.is_some();
+            let last = if sessions.is_running(n) {
+                sessions.turn_request(n)
+            } else {
+                src.first().cloned()
+            };
+            let fresh = !told && !intro && found.is_none() && chained.is_none();
+            let last = last.filter(|_| fresh);
+            reworded = last.as_ref().is_some_and(|m| said::reworded(&line, m));
+            if !told && !reworded {
+                let old = found.as_ref().map(|(_, o)| o.as_str()).unwrap_or_default();
+                let extra = said::unsaid(&line, old, &src);
+                if !intro && !extra.is_empty() {
+                    return Err(t!(
+                        "회사 규칙 제안을 올리지 않았습니다. 사람이 말하지 않은 수나 요일이 들었습니다: {extra}. 그것을 빼고 사람이 \
+                         말한 대로 다시 올리십시오.",
+                        extra = extra.join(", ")
+                    ));
+                }
+                if last.is_some_and(|m| said::only_negated(&line, &m)) {
+                    return Err(t!(
+                        "회사 규칙 제안을 올리지 않았습니다. 사람이 하지 않은 \"않는다\"나 \"아니라\" 같은 말이 들었습니다. 그 부분을 \
+                         빼고 사람이 정한 것만으로 다시 올리십시오."
+                    )
+                    .into());
+                }
                 return Err(t!(
                     "회사 규칙 제안을 올리지 않았습니다. 사람이 직접 쓴 말이 아닙니다. 지금은 이 일에만 따르고, 올릴 문장을 따옴표로 \
                      보이며 규칙으로 올릴지 물으십시오. \"응\"이면 그 문장 그대로 올립니다. \"응\" 뒤였어도 문장을 다시 보여 한 번 더 \
@@ -5761,6 +5791,7 @@ fn suggest(
             sides,
             word: false,
             agreed,
+            reworded,
         },
     );
     let id = st.next;

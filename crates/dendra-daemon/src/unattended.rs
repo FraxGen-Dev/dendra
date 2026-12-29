@@ -416,6 +416,9 @@ pub fn run_job(sessions: &Sessions, mut job: Job) {
     if crate::curator::fill::owns(&job.by) {
         crate::curator::fill::after(sessions, job.node_id, &r, &job.by);
     }
+    if crate::curator::check::owns(&job.by) {
+        crate::curator::check::after(sessions, job.node_id, &r);
+    }
     let (outcome, ledger) = match &r {
         Ok(rep) => (
             if rep.is_error {

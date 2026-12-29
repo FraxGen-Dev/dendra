@@ -323,6 +323,8 @@ pub struct Item {
     pub asked: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agreed: Option<Agreed>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reworded: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

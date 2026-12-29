@@ -740,5 +740,6 @@
   "shot <파일.html> [--size 390x844]... [--wait <밀리초>] [--do <파일.js>]": "shot <file.html> [--size 390x844]... [--wait <ms>] [--do <file.js>]",
   "작업 폴더의 HTML을 PC의 Edge나 Chrome으로 창 없이 찍는다(에이전트의 턴에서, Dendra 도구로 부르면 답에 그림이\n실린다). --size는 셋까지(기본 1280x800). --do는 다 읽은 뒤 그 화면에서 돌릴 js 파일이다(단추 누르기 등).\n쪽은 작업 폴더의 파일만 읽고 인터넷과 이 PC의 다른 곳에는 닿지 않는다.": "Takes a picture of an HTML file in the work folder with this PC's Edge or Chrome, without a window (in an agent turn; through\nthe Dendra tool the picture comes back in the reply). Up to three --size (default 1280x800). --do is a js file run on the\npage after it loads (to press buttons and so on). The page reads only files in the work folder and reaches neither the internet nor anything else on this PC.",
   "그림은 Dendra 도구(mcp__dendra__dndr)로 부르면 답에 바로 실립니다. 셸로 부르면 오류 목록만 보입니다.": "Call it through the Dendra tool (mcp__dendra__dndr) to get the pictures in the reply. From a shell you only see the list of errors.",
-  "찍은 그림을 읽지 못했습니다: {e}": "Could not read the picture: {e}"
+  "찍은 그림을 읽지 못했습니다: {e}": "Could not read the picture: {e}",
+  "      에이전트가 다듬어 적은 문장입니다. 하신 말씀과 뜻이 같은지 보십시오.": "      The assistant reworded this. Check that it means what you said."
 }

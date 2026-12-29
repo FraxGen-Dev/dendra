@@ -1380,5 +1380,22 @@
   "폴폴이 읽고 있습니다. 창을 닫아도 이어 읽습니다.": "Polpol is reading. It keeps going if you close the window.",
   "한 번 더 누르면 버립니다": "Press again to discard",
   "창이 닫혀 있어 허락을 받지 못해 하지 못한 일이 있습니다({names}).": "The window was closed, so some work could not get permission and was not done ({names}).",
-  "아까 허락을 받지 못해 하지 못한 일을 이어서 해 주세요.": "Please go on with what you could not do earlier because permission was not given."
+  "아까 허락을 받지 못해 하지 못한 일을 이어서 해 주세요.": "Please go on with what you could not do earlier because permission was not given.",
+  "앞으로 보낼 글이 나오면 회사 글과 대조합니다.": "From now on, texts to send are checked against the company documents.",
+  "저절로 대조하지 않습니다. 답 아래에서 직접 할 수 있습니다.": "Texts are no longer checked automatically. You can still do it under an answer.",
+  "보낼 글에서 회사 글과 다른 곳 {n}곳을 찾았습니다.": "Found {n} places in the text to send that do not match the company documents.",
+  "빠진 말": "Missing",
+  "고칠 말": "Change to",
+  "보낼 글: {line}": "Your text: {line}",
+  "짚은 대로 고치기": "Fix these",
+  "회사 글: {line}": "Company document: {line}",
+  "이대로 둘게요": "Keep it as it is",
+  "앞으로 저절로 대조하지 않기": "Stop checking automatically",
+  "보낼 글을 회사 글과 대조하고 있습니다. 기다리지 않고 복사해도 됩니다.": "Checking the text against the company documents. You can copy it without waiting.",
+  "회사 글과 다른 곳을 찾지 못했습니다. 놓치는 것도 있으니 중요한 글은 한 번 더 보십시오.": "Nothing was found that does not match the company documents. Some things can be missed, so read important texts once more.",
+  "회사 글과 대조하지 못했습니다.": "Could not check the text against the company documents.",
+  "다시 대조하기": "Check again",
+  "회사 글과 대조하기": "Check against the company documents",
+  "앞으로 저절로 하기": "Do it automatically from now on",
+  "에이전트가 다듬어 적은 문장입니다. 하신 말씀과 뜻이 같은지 보십시오.": "The assistant reworded this. Check that it means what you said."
 }

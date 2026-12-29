@@ -147,6 +147,7 @@ fn 실행기는_창_프로그램이고_콘솔_창_없이_웹_화면을_연다() 
     let r = root("창 없음");
     let data = r.dir.join(native(r"데이터 폴더\회사 가"));
     let _stop = Stopper(data.clone());
+    let old: Vec<HWND> = visible_windows().iter().map(|w| w.hwnd).collect();
     let mut child = Command::new(launcher)
         .env("DENDRA_HOME", &data)
         .env("DENDRA_BROWSER", "none")
@@ -168,7 +169,7 @@ fn 실행기는_창_프로그램이고_콘솔_창_없이_웹_화면을_연다() 
         shown.extend(
             visible_windows()
                 .into_iter()
-                .filter(|w| seen.contains(&w.pid)),
+                .filter(|w| seen.contains(&w.pid) && !old.contains(&w.hwnd)),
         );
         if let Some(st) = child.try_wait().unwrap() {
             break st;

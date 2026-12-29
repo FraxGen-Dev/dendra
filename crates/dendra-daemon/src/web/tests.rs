@@ -1110,6 +1110,7 @@ fn 글꼴은_이_서버에서만_받고_오래_둔다() {
         "/limits.js",
         "/agents.js",
         "/fill.js",
+        "/check.js",
     ] {
         let text = super::page(path).unwrap().1;
         for bad in ["http://", "https://", "//fonts.", "@import"] {

@@ -106,6 +106,7 @@ pub(super) fn decide(
             sides: None,
             word: false,
             agreed: None,
+            reworded: false,
         };
         item.commit = Some(commit);
         item.paths = paths;

@@ -2705,6 +2705,14 @@ impl Sessions {
                 None => fold,
             });
         }
+        if !empty
+            && let Some(n) = said.and_then(|m| crate::curator::check::spots_note(self, node_id, m))
+        {
+            profile.turn_note = Some(match profile.turn_note.take() {
+                Some(old) => format!("{old}\n{n}"),
+                None => n,
+            });
+        }
         if !empty {
             facts.notebook = notebook;
             facts.rules = rules;

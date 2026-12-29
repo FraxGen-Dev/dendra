@@ -65,7 +65,7 @@ fn links_of(v: &View) -> &Item {
         .unwrap_or_else(|| panic!("이어진 곳이 없다: {:#?}", v.items))
 }
 
-fn settled(e: &Env) -> View {
+pub(super) fn settled(e: &Env) -> View {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let asking = state(e)
@@ -81,7 +81,7 @@ fn settled(e: &Env) -> View {
     }
 }
 
-fn answer(e: &Env, json: &str) {
+pub(super) fn answer(e: &Env, json: &str) {
     *e.seen.reply.lock().unwrap() = (json.to_string(), "completed".into(), false);
 }
 
@@ -918,7 +918,9 @@ fn 겹친_목록과_그사이_고쳐진_줄은_보이지_않는다() {
     op(&e, CuratorOp::Status);
     let t = read(&e, FACTS).replace("- 환불 기한: 7일", "- 환불 기한: 14일");
     commit_file(&e, FACTS, &t, "손으로 고침");
+    answer(&e, "읽지 못했습니다");
     op(&e, CuratorOp::Status);
+    settled(&e);
     let shown = |e: &Env| -> Vec<Item> {
         view(&e.s)
             .unwrap()
@@ -1473,7 +1475,9 @@ fn 역할_소개에_말로_쓴_옛_기한을_알린다() {
         &rule.replace("하루 안에", "12시간 안에"),
         "손으로 고침",
     );
-    let v = op(&e, CuratorOp::Status);
+    answer(&e, "읽지 못했습니다");
+    op(&e, CuratorOp::Status);
+    let v = settled(&e);
     let seen: Vec<&str> = links_of(&v).links.iter().map(|l| l.old.as_str()).collect();
     assert!(
         seen.iter().any(|l| l.contains("하루 안에 나온다")),

@@ -402,6 +402,11 @@ fn text(v: &View, out: &mut dyn Output) {
         for a in &i.asked {
             out.line(&t!("      근거(사람이 한 말): \"{a}\"", a = a));
         }
+        if i.reworded {
+            out.line(t!(
+                "      에이전트가 다듬어 적은 문장입니다. 하신 말씀과 뜻이 같은지 보십시오."
+            ));
+        }
         if let Some(g) = &i.agreed {
             out.line(&t!(
                 "      앞 답에서 에이전트가 쓴 문장: \"{said}\" / 사람의 대답: \"{yes}\"",

@@ -49,6 +49,8 @@ pub(super) fn marks(sessions: &Sessions) -> Marks {
             t!("폴폴 · 문서 읽기").to_string()
         } else if read.as_deref() == Some(crate::curator::linked::QUIET) {
             t!("폴폴 · 이어진 줄 보기").to_string()
+        } else if read.as_deref() == Some(crate::curator::check::QUIET) {
+            t!("폴폴 · 글 대조").to_string()
         } else if m.looks.contains(&e.node_id) {
             t!("두리 · 업종 찾아보기").to_string()
         } else if m.quiet.contains(&e.node_id) {
