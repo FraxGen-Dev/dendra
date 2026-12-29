@@ -64,9 +64,9 @@ Say "from now on…" and press **Add**. Later, a different role doing a differen
 
 <img src="media/gif/en-1-rule.gif" width="100%" alt="Something said once becomes a company rule, and work done later by another role follows it">
 
-### Change one place and the connected ones follow
+### Change one place and see what else may need it
 
-Change a price and Dendra finds the other places that mention it, old next to new. One press changes them all.
+Change a price and Dendra looks for other lines that state the old one and shows them old next to new. You pick, and one press updates those. It can miss lines that say the same thing in other words, so check the important ones yourself.
 
 <img src="media/gif/en-2-connected.gif" width="100%" alt="A price changes in the notebook, three connected places appear, one press updates them, and the next answer uses the new price">
 

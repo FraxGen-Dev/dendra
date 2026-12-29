@@ -64,9 +64,9 @@ curl -fsSL https://github.com/FraxGen-Dev/dendra/releases/latest/download/instal
 
 <img src="media/gif/en-1-rule.gif" width="100%" alt="要求以后照做的一句话成了公司规则，之后另一个角色做的工作也遵守它">
 
-### 改一处，相关的地方一起变
+### 改一处，提醒你还要看哪里
 
-改了价格，它会找出其他写着这个价格的地方，把旧文和新文并排给你看。点一下就全部改好。
+改了价格，它会去找其他写着旧价格的行，把旧文和新文并排给你看。选好的行点一下就改好。换了说法的行可能会漏掉，重要的地方请自己再看一遍。
 
 <img src="media/gif/en-2-connected.gif" width="100%" alt="在手册里改价格后列出三处相关内容，点一下全部改好，下一个回答用的是新价格">
 
