@@ -707,6 +707,7 @@
  "결과 한 줄": "Result line",
  "이 서비스의 일에만 적용된다. 회사 규칙(`company/rules/`)을 좁힐 수만 있고 풀 수는 없다.": "Applies only to jobs of this service. It can only narrow the company rules (`company/rules/`), never loosen them.",
  "이 일의 서비스가 아닌 자리라 올리지 않았습니다: {path}": "Not raised: this is not the place of this job's service: {path}",
+ "회사 규칙이 아니라 서비스 문서 {path}에 있는 줄입니다. 묻지 말고 그 파일의 그 줄을 바로 고치십시오. 회사 규칙에 새 줄로 더하지 않습니다(옛 줄과 새 줄이 함께 남습니다).": "That line is not a company rule but a line in the service document {path}. Do not ask; change that line in that file directly. It is not added to the company rules as a new line (the old and the new line would both stay).",
   "회사 규칙 제안을 올리지 않았습니다. 사람이 직접 쓴 말이 아닙니다. 지금은 이 일에만 따르고, 올릴 문장을 따옴표로 보이며 규칙으로 올릴지 물으십시오. \"응\"이면 그 문장 그대로 올립니다. \"응\" 뒤였어도 문장을 다시 보여 한 번 더 묻고, 다른 화면으로 보내지 마십시오.": "Rule not raised: not the person's own words. Follow it in this work only; show the sentence in quotes and ask whether to make it a rule. On \"yes\", raise that sentence as written. Even after a \"yes\", show the sentence once more and ask; do not send the person to another screen.",
  "… 그 밖에 {n}건. 낱말을 붙여 좁혀 찾는다.": "… and {n} more. Add words to narrow the search.",
  "저장하지 않은 파일 {n}개가 작업 폴더에 남아 끝내지 않았습니다. 화면을 다시 읽고 \"저장하고 끝내기\"나 \"저장 없이 끝내기\"를 고르십시오.": "Not finished: {n} unsaved files remain in the work folder. Reload the screen and choose \"Save and finish\" or \"Finish without saving\".",

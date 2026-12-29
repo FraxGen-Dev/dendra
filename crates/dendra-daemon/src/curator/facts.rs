@@ -112,6 +112,13 @@ const RULE_STARTS: [&str; 9] = [
     "ensure ",
 ];
 
+fn place_of_key(value: &str) -> bool {
+    !value
+        .chars()
+        .any(|c| c.is_ascii_alphanumeric() || c.is_numeric())
+        && value.chars().count() >= 4
+}
+
 fn password_like(name: &str, value: &str) -> bool {
     let low = plain(&format!("{name} {value}"));
     if low.contains("비번")
@@ -383,7 +390,9 @@ pub(super) fn check(name: &str, value: &str) -> Result<(String, String), String>
     }
     let both = format!("{name} {value}");
     let key = facts::key(&both);
-    let secret = SECRET_NAMES.iter().any(|w| key.contains(w))
+    let secret = SECRET_NAMES
+        .iter()
+        .any(|w| key.contains(w) && !(*w == "열쇠" && place_of_key(value)))
         || password_like(name, value)
         || both
             .split_whitespace()
@@ -582,6 +591,128 @@ fn passing(name: &str, value: &str, from: &str) -> Option<String> {
     }
     None
 }
+
+pub(super) fn whole_days(s: &str) -> String {
+    let mut out = s.to_string();
+    for d in ["월", "화", "수", "목", "금", "토", "일"] {
+        out = out.replace(&format!("{d}욜"), &format!("{d}요일"));
+    }
+    out
+}
+
+fn kept(
+    name: &str,
+    value: &str,
+    said: &[String],
+    known: &[String],
+    today: Option<when::Day>,
+) -> Option<String> {
+    use dendra_core::personal::links::values;
+    let spoken = whole_days(&said.join("\n"));
+    let bare = today.map_or_else(|| value.to_string(), |d| when::undated(value, &spoken, d));
+    let value = bare.as_str();
+    if words_of(&plain(value))
+        .iter()
+        .all(|w| ["부터", "까지", "from", "until"].contains(&w.as_str()))
+        && digits_in(value) == 0
+    {
+        return None;
+    }
+    let mut own_text = spoken.clone();
+    for w in forms::said_as(&spoken, value) {
+        own_text.push('\n');
+        own_text.push_str(&w);
+    }
+    let (new, own) = (values(value), values(&own_text));
+    if ground(name, value, std::slice::from_ref(&own_text)).is_ok() {
+        return evidence(name, value, said);
+    }
+    if known.is_empty() {
+        return None;
+    }
+    let mut both = vec![own_text];
+    both.extend(known.iter().cloned());
+    ground(name, value, &both).ok()?;
+    let was = known.join("\n");
+    let was_values = values(&was);
+    if !new
+        .iter()
+        .all(|v| was_values.iter().chain(&own).any(|o| o.same(v)))
+    {
+        return None;
+    }
+    let (times, mine, old) = (
+        forms::clocks(value),
+        forms::clocks(&spoken),
+        forms::clocks(&was),
+    );
+    let has = |l: &[forms::Clock], c: &forms::Clock| l.iter().any(|x| x.same(c));
+    if !times.iter().all(|c| has(&mine, c) || has(&old, c)) {
+        return None;
+    }
+    let fresh_time = times.iter().any(|c| has(&mine, c) && !has(&old, c));
+    let fresh_values: Vec<_> = new
+        .iter()
+        .filter(|v| !was_values.iter().any(|o| o.same(v)) && own.iter().any(|o| o.same(v)))
+        .collect();
+    let stem = |w: &str| -> String {
+        w.chars()
+            .take(if w.is_ascii() { 4 } else { 2 })
+            .collect::<String>()
+    };
+    let (was, glued) = (squash(&plain(&was)), squash(&plain(&spoken)));
+    let fresh_words: Vec<String> = words_of(&plain(value))
+        .iter()
+        .map(|w| stem(w))
+        .filter(|w| {
+            w.chars().count() > 1 && !was.contains(w.as_str()) && glued.contains(w.as_str())
+        })
+        .collect();
+    if !fresh_time && fresh_values.is_empty() && fresh_words.is_empty() {
+        return None;
+    }
+    evidence(name, value, said)
+}
+
+fn evidence(name: &str, value: &str, said: &[String]) -> Option<String> {
+    let text = said.join("\n");
+    let heads: Vec<String> = words_of(&plain(&format!("{name} {value}")))
+        .iter()
+        .map(|w| w.chars().take(if w.is_ascii() { 4 } else { 2 }).collect())
+        .collect();
+    let score = |l: &str| {
+        let (spoken, g) = (whole_days(l), squash(&plain(l)));
+        2 * forms::said_as(&spoken, value).len() + heads.iter().filter(|h| g.contains(*h)).count()
+    };
+    let best = sentences(&text)
+        .into_iter()
+        .map(|l| (score(l), l))
+        .fold((0, ""), |a, b| if b.0 >= a.0 && b.0 > 0 { b } else { a });
+    (best.0 > 0).then(|| clip(best.1, FROM_MAX))
+}
+
+fn known_lines(repo: &Path, name: &str, notebook: &[Fact]) -> Vec<String> {
+    use dendra_core::personal::links::terms;
+    let key = facts::key(name);
+    let want = terms(name);
+    let mut out: Vec<String> = notebook
+        .iter()
+        .filter(|f| facts::key(&f.name) == key)
+        .map(|f| f.value.clone())
+        .collect();
+    out.extend(
+        super::linked::index(repo)
+            .entries
+            .iter()
+            .filter(|e| e.path != PATH && !e.path.starts_with("board/"))
+            .filter(|e| terms(e.text()).intersection(&want).next().is_some())
+            .map(|e| e.text().to_string())
+            .take(KNOWN_LINES),
+    );
+    out
+}
+
+const KNOWN_LINES: usize = 40;
 
 pub(super) fn ground(name: &str, value: &str, sources: &[String]) -> Result<String, String> {
     let all = plain(&sources.join("\n"));
@@ -830,7 +961,10 @@ pub(super) fn propose(
         let known = if tried { &known_tried } else { &known };
         let checked = check(name, value).and_then(|(name, value)| {
             let from = match &said {
-                Some(s) => ground(&name, &value, s)?,
+                Some(s) => ground(&name, &value, s).or_else(|e| {
+                    let lines = known_lines(&repo, &name, known);
+                    kept(&name, &value, s, &lines, today).ok_or(e)
+                })?,
                 None => String::new(),
             };
             if !tried && let Some(why) = passing(&name, &value, &from) {

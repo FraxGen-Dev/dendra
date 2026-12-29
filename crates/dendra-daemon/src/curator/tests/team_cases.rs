@@ -589,6 +589,81 @@ fn 대화의_역할을_알_때만_한_줄을_싣는다() {
 }
 
 #[test]
+fn 직접_쓴_문서의_줄도_바꾸는_제안이_된다() {
+    let e = env("직접 쓴 문서");
+    const INTRO: &str = "roles/출고/role.md";
+    const RULES: &str = "company/rules/거래.md";
+    let role = "# 출고 노트\n\n## 다녀와서\n- 금요일엔 작은 박스 30장 남았는지 보고 발주\n\n## 권한\n- 송금은 30만 원까지\n\n## 칸\n- 하지 않는 일:\n  - 박스 30장 넘게 사기\n";
+    commit_file(&e, INTRO, role, "역할");
+    commit_file(
+        &e,
+        RULES,
+        "# 거래\n\n- 한 건 300만 원 이상이면 매입표를 보여 줄 것\n",
+        "규칙",
+    );
+    let node = card_node(&e, "카드 001 발주");
+    add_request(
+        &e,
+        node,
+        "앞으로 금요일엔 작은 박스 50장 남았는지 보고 발주하자. 한 건 250만 원 이상이면 매입표를 보여 줄 것. 송금은 50만 원까지, 박스 50장 넘게 사기는 안 돼",
+        None,
+    );
+    let ask = |old: &str, new: &str| CuratorOp::Rule {
+        text: new.into(),
+        file: None,
+        replaces: Some(old.into()),
+        by: Some("노드 7의 에이전트".into()),
+        node: Some(node),
+        whom: None,
+    };
+    for (old, new) in [
+        ("송금은 30만 원까지", "송금은 50만 원까지"),
+        (
+            "금요일엔 작은 박스 30장 남았는지 보고 발주",
+            "권한: 금요일엔 작은 박스 50장 남았는지 보고 발주",
+        ),
+    ] {
+        let err = op_err(&e, ask(old, new));
+        assert!(err.contains("이 길로 바꾸지 않습니다"), "{old}: {err}");
+    }
+    for (path, old, new) in [
+        (
+            INTRO,
+            "금요일엔 작은 박스 30장 남았는지 보고 발주",
+            "금요일엔 작은 박스 50장 남았는지 보고 발주",
+        ),
+        (
+            RULES,
+            "한 건 300만 원 이상이면 매입표를 보여 줄 것",
+            "한 건 250만 원 이상이면 매입표를 보여 줄 것",
+        ),
+    ] {
+        let v = op(&e, ask(old, new));
+        let it = v
+            .items
+            .iter()
+            .find(|i| i.replaces.as_deref() == Some(old))
+            .unwrap()
+            .clone();
+        op(
+            &e,
+            CuratorOp::Confirm {
+                id: it.id,
+                approve: true,
+                replaces: Some(old.into()),
+                confirm: Some(crate::web::approve::confirm_word().into()),
+                by: Some("이 대표".into()),
+            },
+        );
+        let text = read(&e, path);
+        assert!(text.contains(new) && !text.contains(old), "{text}");
+    }
+    let err = op_err(&e, ask("박스 30장 넘게 사기", "박스 50장 넘게 사기"));
+    assert!(err.contains("이 길로 바꾸지 않습니다"), "{err}");
+    assert!(read(&e, INTRO).contains("송금은 30만 원까지"));
+}
+
+#[test]
 fn 역할_소개의_한_줄을_바꾸는_제안() {
     let e = env("역할 소개 한 줄");
     const INTRO: &str = "roles/마케팅/role.md";

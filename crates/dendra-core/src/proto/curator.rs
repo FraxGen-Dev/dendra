@@ -473,6 +473,8 @@ pub enum Change {
         rows: Vec<LineEdit>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         asking: bool,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        read: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         pressed: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

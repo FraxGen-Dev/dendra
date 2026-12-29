@@ -130,6 +130,7 @@ pub fn handle_as(req: &Request, sessions: &Sessions, agent: Option<i64>) -> Resp
             fill_proposed(sessions, &mut cards);
             for c in &mut cards {
                 c.todo.clear();
+                c.notes.clear();
             }
             crate::board_sync::fill(sessions, &mut cards, false);
             let unrecorded = board.unrecorded();

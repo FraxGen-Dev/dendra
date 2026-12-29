@@ -93,10 +93,13 @@ fn swap(text: &str, from: &str, to: &str, ok: impl Fn(&str, &str) -> bool) -> St
 }
 
 pub(super) fn dated(value: &str, today: Day) -> String {
-    let low = value.to_ascii_lowercase();
-    if recurring(&low) {
+    if recurring(&value.to_ascii_lowercase()) {
         return value.to_string();
     }
+    reckoned(value, today)
+}
+
+pub(super) fn reckoned(value: &str, today: Day) -> String {
     let ym = |n: i32| {
         let (y, m) = today.months(n);
         format!("{y}년 {m}월")
@@ -120,6 +123,12 @@ pub(super) fn dated(value: &str, today: Day) -> String {
             (month.len() < r.len() && month.starts_with('월')) || bounded(after)
         });
     }
+    let to = format!("{}년 {}월 {}일", today.year, today.month, today.day);
+    v = swap(&v, "오늘", &to, |_, after| bounded(after));
+    let new_year = today.year + i32::from(today.month > 2);
+    v = swap(&v, "새해", &format!("{new_year}년 1월"), |_, after| {
+        bounded(after)
+    });
     let mut day = today;
     for w in ["내일", "모레"] {
         day = day.next();
@@ -143,6 +152,111 @@ pub(super) fn dated(value: &str, today: Day) -> String {
     }
     v = swap(&v, "next year", &(today.year + 1).to_string(), word);
     v
+}
+
+pub(super) fn undated(value: &str, said: &str, today: Day) -> String {
+    let mut v = value.to_string();
+    let mut left = said.to_ascii_lowercase();
+    let mut day = today;
+    for w in ["오늘", "방금", "today"] {
+        if left.contains(w) {
+            v = cut_day(&v, today);
+        }
+    }
+    for w in ["내일", "모레"] {
+        day = day.next();
+        if left.contains(w) {
+            v = cut_day(&v, day);
+        }
+    }
+    if ["다음 주", "다음주", "담주", "next week"]
+        .iter()
+        .any(|w| left.contains(w))
+    {
+        let mut d = today;
+        for _ in 0..13 {
+            d = d.next();
+            v = cut_day(&v, d);
+        }
+    }
+    for w in [
+        "다다음 달",
+        "다다음달",
+        "다음 달",
+        "다음달",
+        "이번 달",
+        "이번달",
+        "새해",
+        "내년",
+        "올해",
+    ] {
+        if left.contains(w) {
+            left = left.replace(w, " ");
+            let to = reckoned(&format!("{w}부터"), today);
+            if let Some((_, _, _, y, m, _)) = since(&to, today) {
+                let (py, pm) = Day {
+                    year: y,
+                    month: m,
+                    day: 1,
+                }
+                .months(-1);
+                let last = (28..=31)
+                    .rev()
+                    .find(|d| {
+                        let day = Day {
+                            year: py,
+                            month: pm,
+                            day: *d,
+                        };
+                        day.next().day == 1
+                    })
+                    .unwrap_or(31);
+                v = cut_day(
+                    &v,
+                    Day {
+                        year: py,
+                        month: pm,
+                        day: last,
+                    },
+                );
+                v = v.replace(&format!("{py}년 {pm}월"), " ");
+                v = cut_day(
+                    &v,
+                    Day {
+                        year: y,
+                        month: m,
+                        day: 1,
+                    },
+                );
+            }
+            v = v.replace(to.trim_end_matches("부터"), " ");
+        }
+    }
+    for w in ["next month", "this month", "next year"] {
+        if left.contains(w) {
+            v = v.replace(&reckoned(w, today), " ");
+        }
+    }
+    for y in [today.year, today.year + 1] {
+        let y = format!("{y}년 ");
+        v = swap(&v, &y, "", |_, after| {
+            let n = after.trim_start_matches(|c: char| c.is_ascii_digit());
+            n.len() < after.len() && n.starts_with('월')
+        });
+    }
+    v
+}
+
+fn cut_day(text: &str, d: Day) -> String {
+    let (y, m, n) = (d.year, d.month, d.day);
+    [
+        format!("{y}년 {m}월 {n}일"),
+        format!("{y}-{m:02}-{n:02}"),
+        format!("{y}.{m}.{n}"),
+        format!("{m}월 {n}일"),
+    ]
+    .iter()
+    .fold(text.to_string(), |t, w| t.replace(w.as_str(), " "))
 }
 
 fn since(value: &str, today: Day) -> Option<(usize, usize, String, i32, u32, u32)> {
@@ -461,6 +575,9 @@ mod tests {
             ("다음 달 10일 지급", "다음 달 10일 지급"),
             ("매달 다음 달부터", "매달 다음 달부터"),
             ("조만간 인상", "조만간 인상"),
+            ("새해부터 오후 3시", "2027년 1월부터 오후 3시"),
+            ("새해 인사", "새해 인사"),
+            ("오늘 받는 예약", "오늘 받는 예약"),
             (
                 "paid on the 10th of next month",
                 "paid on the 10th of next month",

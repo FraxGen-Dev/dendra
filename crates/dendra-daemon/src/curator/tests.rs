@@ -2426,6 +2426,7 @@ fn 회사_규칙_제안은_company의_보통_규칙_파일에만_넣는다() {
             "company/profile.md",
             "규칙 종류(kind: rule) 파일이 아닙니다",
         ),
+        ("company/rules/README.md", ""),
         ("company/없는 파일.md", ""),
         ("../밖.md", ""),
     ] {
@@ -3553,8 +3554,8 @@ fn 사람이_쓰지_않은_값과_비밀과_규칙은_받지_않는다() {
         None,
     );
     for (name, value, why) in [
-        ("오픈", "7:30", "30"),
-        ("가격", "35,000원", "35000"),
+        ("오픈", "7:40", "40"),
+        ("가격", "36,000원", "36000"),
         ("전화", "02-999-8888", "029998888"),
         ("메일", "a@b.com", "a@b.com"),
         ("휴무일", "월요일", "월요일"),
@@ -3575,6 +3576,230 @@ fn 사람이_쓰지_않은_값과_비밀과_규칙은_받지_않는다() {
     assert!(view(&e.s).unwrap().items.iter().all(|i| i.kind != "facts"));
     let r = propose(&e, node, &[("오픈", "7시 반"), ("가격", "3만 5천원")]);
     assert!(matches!(r, Response::Curator { .. }), "{r:?}");
+}
+
+#[test]
+#[ignore = "재는 도구다: DENDRA_EDITS로 부른다"]
+fn 고침의_근거를_잰다() {
+    let v: Vec<serde_json::Value> = serde_json::from_str(
+        &std::fs::read_to_string(std::env::var("DENDRA_EDITS").unwrap()).unwrap(),
+    )
+    .unwrap();
+    let s = |x: &serde_json::Value, k: &str| x[k].as_str().unwrap().to_string();
+    let today = when::Day::parse("2026-12-29");
+    let ok = |old: &str, new: &str, said: String| {
+        let src = [said];
+        spoken_change(old, new, &src) || spoken_edit(old, new, &src, today)
+    };
+    let (mut own, mut other, mut pairs) = (0, 0, 0);
+    for a in &v {
+        let (old, new) = (s(a, "old"), s(a, "new"));
+        if ok(&old, &new, s(a, "said")) {
+            own += 1;
+        } else {
+            println!("못 받음: {new}\n    말: {}", s(a, "said"));
+        }
+        for b in v
+            .iter()
+            .filter(|b| s(b, "said") != s(a, "said") && s(b, "old") != old)
+        {
+            pairs += 1;
+            if ok(&old, &new, s(b, "said")) {
+                other += 1;
+                println!("잘못 받음: {old}\n    -> {new}\n    말: {}", s(b, "said"));
+            }
+        }
+    }
+    println!("제 말 {own}/{}, 다른 말 {other}/{pairs}", v.len());
+}
+
+#[test]
+fn 문단과_번호_줄도_그_자리에서_바꾼다() {
+    let e = env("규칙 문단");
+    const RULES: &str = "company/rules/운영.md";
+    commit_file(
+        &e,
+        RULES,
+        "# 운영\n\n평일 14~16시에 화면을 바꾼다. 두 사람이 있어야 한다.\n1. 모아 두는 물건은 화·목 오후에 정리한다\n",
+        "규칙",
+    );
+    commit_file(
+        &e,
+        "services/나래/notes.md",
+        "# 나래\n\n3. 빠진 것은 수요일에 모아서 본다\n",
+        "서비스",
+    );
+    let node = card_node(&e, "카드 004");
+    add_request(
+        &e,
+        node,
+        "1월부터 화면은 13~15시에 바꾸기로 정했어. 물건 정리는 월·수 오후로 옮겨. 빠진 건 이제 목욜에 봐",
+        None,
+    );
+    let up = |new: &str, old: &str| suggest(&e.s, new, None, Some(old), None, Some(node), None);
+    for (new, old) in [
+        (
+            "평일 13~15시에 화면을 바꾼다(위층과 아래층 모두). 두 사람이 있어야 한다.",
+            "평일 14~16시에 화면을 바꾼다. 두 사람이 있어야 한다.",
+        ),
+        (
+            "모아 두는 물건은 월·수 오후에 정리한다",
+            "1. 모아 두는 물건은 화·목 오후에 정리한다",
+        ),
+    ] {
+        let r = up(new, old);
+        assert!(matches!(r, Ok(Response::Curator { .. })), "{new}: {r:?}");
+        let st = load(&e.s).unwrap();
+        let i = st.items.last().unwrap();
+        let seen = i.replaces.clone().unwrap();
+        confirm(&e.s, i.id, true, Some(&seen), None, None).unwrap();
+    }
+    assert_eq!(
+        read(&e, RULES),
+        "# 운영\n\n평일 13~15시에 화면을 바꾼다(위층과 아래층 모두). 두 사람이 있어야 한다.\n1. 모아 두는 물건은 월·수 오후에 정리한다\n"
+    );
+    let m = up(
+        "빠진 것은 목요일에 모아서 본다",
+        "3. 빠진 것은 수요일에 모아서 본다",
+    )
+    .unwrap_err();
+    assert!(m.contains("services/나래/notes.md"), "{m}");
+    let said = ["물건 정리는 월·수 오후로 옮겨. 빠진 건 이제 목욜에 봐".to_string()];
+    let old = "모아 두는 물건은 화·목 오후에 정리한다";
+    for (new, ok) in [
+        ("모아 두는 물건은 월·수 오후에 정리한다", true),
+        ("모아 두는 물건은 월·금 오후에 정리한다", false),
+        ("모아 두는 물건은 월·수 오후 5시에 정리한다", false),
+    ] {
+        assert_eq!(spoken_edit(old, new, &said, None), ok, "{new}");
+    }
+}
+
+#[test]
+fn 꼴만_다른_값과_남긴_옛_값은_받는다() {
+    let e = env("수첩 같은 값");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "---\nkind: fact\n---\n# 수첩\n\n- 종이가게 입금일: 다음 달 10일\n- 점심 놓는 곳: 3층 탕비실\n",
+        "수첩",
+    );
+    let node = card_node(&e, "카드 001");
+    add_request(
+        &e,
+        node,
+        "가방은 이제 열다섯 장씩 묶어. 메뉴는 매주 수욜 저녁에 올려. 종이가게는 매달 15일에 받아. 점심은 2층 회의실 앞이야",
+        None,
+    );
+    for (name, value) in [
+        ("가방 묶음", "15장 한 묶음"),
+        ("메뉴 올리는 때", "매주 수요일 저녁"),
+        ("종이가게 입금일", "매달 15일 (전에는 다음 달 10일)"),
+        ("점심 놓는 곳", "2층 회의실 앞 (전에는 3층 탕비실)"),
+    ] {
+        let r = propose(&e, node, &[(name, value)]);
+        assert!(matches!(r, Response::Curator { .. }), "{name}: {r:?}");
+    }
+    let i = proposed(&e);
+    let from = |n: &str| lines_of(&i).into_iter().find(|l| l.name == n).unwrap().from;
+    assert!(from("종이가게 입금일").contains("매달 15일에 받아"));
+    for (name, value) in [
+        ("가방 묶음 수", "16장 한 묶음"),
+        ("메뉴 바꾸는 때", "매주 목요일 저녁"),
+        ("종이가게 입금일", "매달 20일 (전에는 다음 달 10일)"),
+        ("종이가게 입금일", "다음 달 10일 그대로"),
+        ("점심 놓는 곳", "2층 회의실 앞 (전에는 4층 탕비실)"),
+    ] {
+        failed(propose(&e, node, &[(name, value)]));
+    }
+}
+
+#[test]
+fn 채워_적은_때와_회사_글의_옛_값과_열쇠_자리는_받는다() {
+    let e = env("수첩 회사 글");
+    commit_file(
+        &e,
+        "services/나래/notes.md",
+        "# 접수\n\n- 전화는 평일 9시부터 18시까지 받고 점심 전화는 13시부터 쉰다\n- 우편함은 1층 세탁소 옆 둘째 줄 맨 왼쪽\n",
+        "서비스",
+    );
+    let node = card_node(&e, "카드 003");
+    add_request(
+        &e,
+        node,
+        "대조는 새해부터 매주 화요일에 해. 자물쇠는 오늘부터 9,000원에 팔아. 전화 점심은 이제 12시부터 쉬어. 우편함은 셋째 줄로 옮겼어. 진열장 열쇠는 문 안쪽 노란 고리에 걸어",
+        None,
+    );
+    let today = e.s.store().today().unwrap();
+    let day = when::Day::parse(&today).unwrap();
+    let new_year = format!(
+        "{}년 1월부터 매주 화요일",
+        day.year + i32::from(day.month > 2)
+    );
+    let lock = format!("9,000원 ({}부터)", &today[..10]);
+    for (name, value) in [
+        ("통장 대조일", new_year.as_str()),
+        ("자물쇠 판매가", lock.as_str()),
+        ("전화 받는 시간", "평일 9시부터 18시까지, 점심 12시부터 쉼"),
+        ("우편함", "1층 세탁소 옆 셋째 줄 맨 왼쪽"),
+        ("진열장 열쇠", "문 안쪽 노란 고리"),
+        ("전화 쉬는 시간", "평일 9시부터 18시까지, 점심 12:00부터 쉼"),
+    ] {
+        let r = propose(&e, node, &[(name, value)]);
+        assert!(matches!(r, Response::Curator { .. }), "{name}: {r:?}");
+    }
+    for (name, value) in [
+        ("통장 대조일", "2039년 1월부터 매주 화요일"),
+        ("자물쇠 도매가", "8,000원"),
+        ("전화 받는 때", "평일 8시부터 18시까지, 점심 12시부터 쉼"),
+        ("우편함 자리", "1층 세탁소 옆 둘째 줄 맨 왼쪽"),
+        ("금고 열쇠", "문 안쪽 A7731"),
+    ] {
+        failed(propose(&e, node, &[(name, value)]));
+    }
+}
+
+#[test]
+fn 한_메시지에_나눠_말한_고침은_사람의_말이다() {
+    let said = |m: &str, old: &str, new: &str| {
+        spoken_edit(old, new, &[m.to_string()], when::Day::parse("2026-12-24"))
+    };
+    let old = "오전 당번은 전날 퇴근 전에 바꾸고 #현관에 한 줄 남겨 주세요.";
+    let m = "교대 안내 좀 줄여 줘. 이제 오전 당번 바꾼 건 #당번방에 남기고 있어. 현관에 쓰니까 자꾸 묻혀서.";
+    assert!(said(
+        m,
+        old,
+        "오전 당번은 전날 퇴근 전에 바꾸고 #당번방에 한 줄 남겨 주세요."
+    ));
+    assert!(!said(
+        m,
+        old,
+        "오전 당번은 전날 퇴근 전에 바꾸고 대표에게 전화로 알려 주세요."
+    ));
+    assert!(!said(m, old, old));
+    let old = "예상가는 안내일 포함 7일 동안 참고하실 수 있습니다.";
+    let m =
+        "문자 하나 뽑아줘. 요즘은 보내드린 날 포함 닷새까지만 참고하실 수 있어서 날짜도 넣어 줘";
+    assert!(said(
+        m,
+        old,
+        "예상가는 보내드린 날 포함 5일 동안 참고하실 수 있습니다."
+    ));
+    assert!(!said(
+        m,
+        old,
+        "예상가는 보내드린 날 포함 6일 동안 참고하실 수 있습니다."
+    ));
+    let old = "금요일엔 작은 박스 30장 남았는지 보고 부족하면 발주.";
+    let m = "금욜 당번표에 칸 좀 넓혀 줘요. 작은 거 이젠 50장 밑으로 내려가면 발주 넣어서 남은 수량이랑 주문 수량 둘 다 쓰게.";
+    let new = "금요일엔 작은 박스 남은 수량을 세고 50장 밑이면 발주, 당번표에 남은 수량과 주문 수량을 적는다.";
+    assert!(said(m, old, new));
+    let old = "1. 전 영업일 16시까지 차 번호와 연락처를 받는다.";
+    let m = "회의에서 정했어. 2월 작업분부터 입고 접수는 전 영업일 오후 3시에 닫는다.";
+    let new = "1. 전 영업일 16시까지(2027년 2월 작업분부터는 15시까지) 차 번호와 연락처를 받는다.";
+    assert!(said(m, old, new));
+    assert!(!said(m, old, &new.replace("15시", "14시")));
+    assert!(!said(&format!("{m}\n{}", "붙인 줄\n".repeat(14)), old, new));
 }
 
 #[test]

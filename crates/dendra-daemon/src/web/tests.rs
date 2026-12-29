@@ -63,6 +63,7 @@ fn card(n: u32) -> Card {
         log: vec![],
         todo: String::new(),
         log_short: Vec::new(),
+        notes: String::new(),
         worker_nodes: Vec::new(),
         proposed: Vec::new(),
         waiting: None,

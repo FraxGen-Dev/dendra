@@ -754,6 +754,52 @@ pub(crate) fn list_lines(text: &str) -> Vec<(usize, &str)> {
     out
 }
 
+pub(crate) fn mark_len(line: &str) -> usize {
+    let t = line.trim_start();
+    let at = line.len() - t.len();
+    let digits = t.len() - t.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let mark = if ["- ", "* ", "+ "].iter().any(|m| t.starts_with(m)) {
+        2
+    } else if (1..=3).contains(&digits) && [". ", ") "].iter().any(|m| t[digits..].starts_with(m)) {
+        digits + 2
+    } else {
+        0
+    };
+    let rest = &t[mark..];
+    at + mark + (rest.len() - rest.trim_start().len())
+}
+
+pub(crate) fn unmarked(line: &str) -> &str {
+    line[mark_len(line)..].trim_end()
+}
+
+pub(crate) fn text_lines(text: &str) -> Vec<(usize, &str)> {
+    let mut head = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .next()
+        .is_some_and(|l| l.trim() == "---");
+    let mut fence = false;
+    let mut out = Vec::new();
+    for (k, l) in text.lines().enumerate() {
+        let t = l.trim();
+        if head {
+            head = k == 0 || t != "---";
+            continue;
+        }
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = !fence;
+            continue;
+        }
+        let body = unmarked(l);
+        if fence || body.is_empty() || t.starts_with(['#', '|', '>', '<']) || t == "---" {
+            continue;
+        }
+        out.push((k, body));
+    }
+    out
+}
+
 pub(crate) fn bare(line: &str) -> &str {
     let t = line.trim();
     t.strip_prefix("- ")

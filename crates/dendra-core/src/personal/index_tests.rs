@@ -74,6 +74,52 @@ fn one_pool_reads_every_kind_and_masks() {
 }
 
 #[test]
+fn company_documents_are_found_with_their_heading_and_columns() {
+    let x = index::build(
+        Lang::Ko,
+        &files(&[
+            (
+                "company/people.md",
+                "# 사람\n\n에이전트가 물어볼 곳을 알기 위한 파일이다. 누가 무엇을 승인하는지는 `company/rules/approvals.md`에만 적는다.\n\n| 이름 또는 호칭 | 담당 | 연락 방법 |\n|---|---|---|\n| 김하늘 | 주문 상담 | 내선 13 |\n| <> | <> | <> |\n",
+            ),
+            (
+                "company/glossary.md",
+                "# 용어\n\n| 용어 | 뜻 |\n|---|---|\n| 까대기 | 낱상자를 손으로 내려 쌓는 일. 받지 않는다 |\n",
+            ),
+            (
+                "company/systems.md",
+                "# 쓰는 도구\n\n| 용도 | 도구와 위치 |\n|---|---|\n| 배포 | 미정 |\n",
+            ),
+            (
+                "roles/dispatch/role.md",
+                "# 배차 담당\n\n- 급: 팀원\n- 쓰는 모델: 작은 모델\n\n## 골목에서\n\n- 못 들어가면 한 번 전화하고 상담에 넘긴다\n",
+            ),
+            ("roles/hr/role.md", "# 두리\n\n- 사람을 돌본다\n"),
+            (
+                "roles/dispatch/rules.md",
+                "# 규칙\n\n- 규칙은 규칙으로 읽는다\n",
+            ),
+        ]),
+        &[],
+    );
+    let lines: Vec<&str> = x.items.iter().map(|i| i.text.as_str()).collect();
+    assert_eq!(
+        lines,
+        [
+            "사람: 김하늘 · 담당: 주문 상담 · 연락 방법: 내선 13",
+            "용어: 까대기 · 뜻: 낱상자를 손으로 내려 쌓는 일. 받지 않는다",
+            "배차 담당 · 골목에서: 못 들어가면 한 번 전화하고 상담에 넘긴다",
+        ]
+    );
+    let found = x.find(Lang::Ko, &["까대기".to_string()]);
+    assert!(
+        found[1].starts_with("- [회사 문서 · 지금] 용어: 까대기"),
+        "{found:?}"
+    );
+    assert!(found[0].contains("끝나지 않은 카드, 초안"), "{found:?}");
+}
+
+#[test]
 fn other_words_find_the_line_but_are_not_shown() {
     let x = sample();
     let lines = x.find(Lang::Ko, &["반품".to_string()]);

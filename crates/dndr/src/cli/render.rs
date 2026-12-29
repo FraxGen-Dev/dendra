@@ -155,6 +155,17 @@ pub fn card(c: &Card, out: &mut dyn Output) {
             out.line(&format!("  - {x}"));
         }
     }
+    if !c.notes.is_empty() {
+        out.line(t!("그 밖에 적힌 글:"));
+        for l in c.notes.chars().take(TODO_CHARS).collect::<String>().lines() {
+            out.line(&format!("  {}", one_line(l)));
+        }
+        if c.notes.chars().count() > TODO_CHARS {
+            out.line(t!(
+                "  (길어서 앞만 보였다. 나머지는 위의 카드 파일에 있다.)"
+            ));
+        }
+    }
     out.line(t!("기록:"));
     for l in &c.log {
         out.line(&format!("  {l}"));

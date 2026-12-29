@@ -200,20 +200,43 @@ pub const AGENT_DOCS: &[&str] = &[
     "AGENTS.override.md",
 ];
 
+const PLAIN_CHARS: usize = 4_000;
+
+pub fn is_plain_rule(path: &str, text: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    let (Some((name, _)), [top, dir, ..]) = (parts.split_last(), parts.as_slice()) else {
+        return false;
+    };
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    parts.len() >= 3
+        && same_name(top, "company")
+        && (same_name(dir, "style")
+            || (same_name(dir, "rules") && !name.eq_ignore_ascii_case("README.md")))
+        && name.to_ascii_lowercase().ends_with(".md")
+        && !text.starts_with("---")
+        && !text.trim().is_empty()
+}
+
 pub fn has_rule_head(text: &str) -> bool {
     front(text).is_some_and(|(head, _)| front_value(head, "kind") == Some("rule"))
 }
 
 fn rule_of(path: String, text: &str) -> Option<Rule> {
-    let (head, body) = front(text)?;
-    if front_value(head, "kind") != Some("rule") {
-        return None;
-    }
+    let (head, body) = if is_plain_rule(&path, text) {
+        ("", text.strip_prefix('\u{feff}').unwrap_or(text))
+    } else {
+        front(text).filter(|(head, _)| front_value(head, "kind") == Some("rule"))?
+    };
     let title = body
         .lines()
         .find_map(|l| l.strip_prefix("# ").map(|t| t.trim().to_string()))
         .unwrap_or_else(|| path.clone());
-    let when = on_demand(head).filter(|_| !always_loaded(&path));
+    let when = on_demand(head)
+        .or_else(|| {
+            (head.is_empty() && body.chars().count() > PLAIN_CHARS)
+                .then(|| title.chars().take(200).collect())
+        })
+        .filter(|_| !always_loaded(&path));
     Some(Rule {
         path,
         title,

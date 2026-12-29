@@ -1578,6 +1578,7 @@ async function showCard(n, note) {
   else cardEditor(c, condSec, null, true);
   if (typeof BoardSync !== 'undefined') parts.push(...BoardSync.topNotes(c));
   if (c.todo) parts.push(el('section', { class: 'todosec', 'aria-label': t('할 일') }, el('h2', { class: 'gh' }, t('할 일')), el('p', { class: 'grp pad todo' }, c.todo)));
+  if (c.notes) parts.push(el('section', { class: 'todosec', 'aria-label': t('그 밖에 적힌 글') }, el('h2', { class: 'gh' }, t('그 밖에 적힌 글')), el('p', { class: 'grp pad todo' }, c.notes)));
   if (open && c.role) {
     const noRole = el('div', { class: 'norole' });
     parts.push(noRole);

@@ -1,6 +1,7 @@
 pub(crate) mod care;
 pub(crate) mod facts;
 pub(crate) mod fill;
+mod forms;
 pub(crate) mod linked;
 mod rules;
 mod said;
@@ -3187,7 +3188,10 @@ fn apply_one(
         }
         Change::Add { path, line } => {
             let intro = role_intro(&path).is_some();
-            if intro && !i.replaced.as_ref().is_some_and(|w| intro_swap(w, &line)) {
+            let free = |w: &String| {
+                intro_swap(w, &line) && rule_text(repo, &path).is_some_and(|t| !under_guard(&t, w))
+            };
+            if intro && !i.replaced.as_ref().is_some_and(free) {
                 return Err(t!(
                     "역할 소개에는 줄을 더하지 않고 있는 줄을 바꾸기만 합니다. 옛 줄이 그 사이에 바뀌었으면 다시 부탁하십시오."
                 )
@@ -3205,8 +3209,12 @@ fn apply_one(
             let new = match &i.replaced {
                 Some(was) => {
                     rules::check(was, &format!("- {line}"))?;
-                    swap_line(&old, was, &format!("{}{line}", &was[..2]))
-                        .ok_or_else(|| changed_line(&path))?
+                    swap_line(
+                        &old,
+                        was,
+                        &format!("{}{line}", &was[..rules::mark_len(was)]),
+                    )
+                    .ok_or_else(|| changed_line(&path))?
                 }
                 None => {
                     rules::check("", &line)?;
@@ -3589,7 +3597,7 @@ fn take_old(repo: &Path, i: &mut Item, seen: Option<&str>) -> Result<(), String>
     };
     let path = line_place(repo, path)?;
     let text = committed_text(repo, &path)?;
-    let hits: Vec<usize> = rules::list_lines(&text)
+    let hits: Vec<usize> = rules::text_lines(&text)
         .into_iter()
         .filter(|(_, l)| *l == seen)
         .map(|(k, _)| k)
@@ -3778,10 +3786,8 @@ pub(crate) fn save_goal(
         return Ok(0);
     }
     drop(_g);
-    for id in &ids {
-        if let Err(e) = linked::ask(sessions, *id) {
-            eprintln!("dndr daemon: {e}");
-        }
+    if let Err(e) = linked::ask(sessions, &ids) {
+        eprintln!("dndr daemon: {e}");
     }
     Ok(found)
 }
@@ -4218,7 +4224,7 @@ pub(crate) fn propose_moves(
 }
 
 fn locate_rule(repo: &Path, claim: &str) -> Option<(String, String)> {
-    let claim = rules::bare(claim);
+    let claim = rules::unmarked(claim);
     if claim.is_empty() || claim.chars().count() > RULE_MAX * 2 {
         return None;
     }
@@ -4236,7 +4242,7 @@ fn locate_rule(repo: &Path, claim: &str) -> Option<(String, String)> {
         let Some(text) = rule_text(repo, &f) else {
             continue;
         };
-        let n = rules::list_lines(&text)
+        let n = rules::text_lines(&text)
             .iter()
             .filter(|(_, l)| *l == claim)
             .count();
@@ -4249,6 +4255,23 @@ fn locate_rule(repo: &Path, claim: &str) -> Option<(String, String)> {
         hits = intros;
     }
     (hits.len() == 1).then(|| hits.remove(0))
+}
+
+fn service_line(repo: &Path, claim: &str) -> Option<String> {
+    let claim = rules::unmarked(claim);
+    if claim.is_empty() {
+        return None;
+    }
+    let mut hits = tracked(repo).ok()?.into_iter().filter(|f| {
+        let low = fold(f);
+        low.starts_with("services/")
+            && !low.starts_with("services/_")
+            && low.ends_with(".md")
+            && service_of_rule(f).is_none()
+            && rule_text(repo, f).is_some_and(|t| t.lines().any(|l| rules::unmarked(l) == claim))
+    });
+    let one = hits.next()?;
+    hits.next().is_none().then_some(one)
 }
 
 fn rule_text(repo: &Path, path: &str) -> Option<String> {
@@ -4265,7 +4288,7 @@ fn near_line(repo: &Path, i: &Item) -> Option<Near> {
     };
     let text = rule_text(repo, path)?;
     let claimed = i.replaces.as_deref().filter(|c| {
-        rules::list_lines(&text)
+        rules::text_lines(&text)
             .iter()
             .filter(|(_, l)| l == c)
             .count()
@@ -4463,7 +4486,7 @@ pub fn handle(sessions: &Sessions, op: &CuratorOp) -> Response {
             if let Err(e) = offer_moves(sessions) {
                 eprintln!("dndr daemon: {e}");
             }
-            if let Err(e) = linked::hand_edits(sessions) {
+            if let Err(e) = linked::hand_edits(sessions).and_then(|()| linked::catch_up(sessions)) {
                 eprintln!("dndr daemon: {e}");
             }
             view_with(sessions, Vec::new())
@@ -4473,7 +4496,7 @@ pub fn handle(sessions: &Sessions, op: &CuratorOp) -> Response {
             linked::accept(sessions, *id, keys, by.as_deref())
         }
         CuratorOp::LinksAsk { id } => {
-            linked::ask(sessions, *id).and_then(|()| view_with(sessions, Vec::new()))
+            linked::ask(sessions, &[*id]).and_then(|()| view_with(sessions, Vec::new()))
         }
         CuratorOp::LinksCard { id, service, card } => linked::carded(sessions, *id, service, *card),
         CuratorOp::Run { by } => run_now(sessions, by.as_deref()),
@@ -4637,10 +4660,8 @@ fn after_press(sessions: &Sessions, before: &HashSet<u32>, shown: bool) -> Resul
         save(sessions, &st)?;
         ids
     };
-    for id in &ids {
-        if let Err(e) = linked::ask(sessions, *id) {
-            eprintln!("dndr daemon: {e}");
-        }
+    if let Err(e) = linked::ask(sessions, &ids) {
+        eprintln!("dndr daemon: {e}");
     }
     Ok(!ids.is_empty())
 }
@@ -4890,12 +4911,44 @@ fn intro_swap(old: &str, new: &str) -> bool {
         let s = rules::bare(s).replace("**", "").replace('：', ":");
         s.split_once(':').map(|(n, _)| n.trim().to_string())
     };
-    let (a, b) = (name(old), name(new));
-    a == b
-        && a.is_some_and(|n| {
-            let n = n.split(['(', '（']).next().unwrap_or("").trim();
-            !guarded(n) && n != team::BUILDS_ON.0 && !n.eq_ignore_ascii_case(team::BUILDS_ON.1)
-        })
+    let free = |n: &str| {
+        let n = n.split(['(', '（']).next().unwrap_or("").trim();
+        !guarded(n) && n != team::BUILDS_ON.0 && !n.eq_ignore_ascii_case(team::BUILDS_ON.1)
+    };
+    match (name(old), name(new)) {
+        (Some(a), Some(b)) => a == b && free(&a),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn under_guard(text: &str, line: &str) -> bool {
+    let bare = |s: &str| {
+        let s = s.trim().trim_start_matches('#').trim();
+        let s = rules::bare(s).replace("**", "").replace('：', ":");
+        let s = s.split(':').next().unwrap_or("").trim().to_string();
+        s.split(['(', '（']).next().unwrap_or("").trim().to_string()
+    };
+    let depth = |l: &str| l.len() - l.trim_start().len();
+    let lines: Vec<&str> = text.lines().collect();
+    lines.iter().enumerate().any(|(i, l)| {
+        if rules::unmarked(l) != rules::unmarked(line) {
+            return false;
+        }
+        let mut at = depth(l);
+        for up in lines[..i].iter().rev().filter(|u| !u.trim().is_empty()) {
+            let t = up.trim_start();
+            if t.starts_with('#') {
+                return guarded(&bare(t));
+            }
+            let item = t.starts_with(['-', '*', '+']);
+            if (depth(up) < at || !item) && guarded(&bare(t)) {
+                return true;
+            }
+            at = at.min(depth(up));
+        }
+        false
+    })
 }
 
 fn rule_place(repo: &Path, raw: &str) -> Result<String, String> {
@@ -4951,7 +5004,10 @@ fn rule_place(repo: &Path, raw: &str) -> Result<String, String> {
         ));
     }
     let head = blob(repo, "HEAD", &path)?.unwrap_or_default();
-    if front(&String::from_utf8_lossy(&head), "kind").as_deref() != Some("rule") {
+    let head = String::from_utf8_lossy(&head);
+    if front(&head, "kind").as_deref() != Some("rule")
+        && !dendra_core::personal::company::is_plain_rule(&path, &head)
+    {
         return Err(t!(
             "{path}은(는) 규칙 종류(kind: rule) 파일이 아닙니다. 회사 규칙 제안은 규칙 파일(예: {file})에만 넣습니다.",
             path = path,
@@ -5206,6 +5262,78 @@ fn spoken_change(old: &str, new: &str, sources: &[String]) -> bool {
     changed_by(old, new, sources, false, None)
 }
 
+const EXTRA_WORDS: usize = 6;
+fn spoken_edit(old: &str, new: &str, sources: &[String], today: Option<when::Day>) -> bool {
+    use dendra_core::personal::links::values;
+    let bare = today.map_or_else(
+        || new.to_string(),
+        |d| when::undated(new, &sources.join("\n"), d),
+    );
+    let new = bare.as_str();
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 2 && !w.starts_with(|c: char| c.is_ascii_digit()))
+            .map(str::to_string)
+            .collect()
+    };
+    let head = |w: &str| -> String {
+        let n = w.chars().count();
+        w.chars()
+            .take(if w.is_ascii() { 4 } else { (n - 1).clamp(2, 3) })
+            .collect()
+    };
+    let (was, now) = (words(old), words(new));
+    let added: Vec<String> = now
+        .iter()
+        .filter(|w| !was.iter().any(|o| o.starts_with(&head(w))))
+        .map(|w| head(w))
+        .collect();
+    let old_values = values(old);
+    let new_values: Vec<_> = values(new)
+        .into_iter()
+        .filter(|v| !old_values.iter().any(|o| o.same(v)))
+        .collect();
+    let old_days = forms::day_runs(old);
+    let new_days: Vec<String> = forms::day_runs(new)
+        .into_iter()
+        .filter(|r| !old_days.contains(r))
+        .collect();
+    if added.is_empty() && new_values.is_empty() && new_days.is_empty() {
+        return false;
+    }
+    let old_days: String = old_days.concat();
+    let (had, has) = (counters(old), counters(new));
+    sources.iter().any(|m| {
+        if m.lines().count() > 12 || m.chars().count() > 800 {
+            return false;
+        }
+        let mut m = facts::whole_days(m);
+        for w in forms::said_as(&m, new) {
+            m.push('\n');
+            m.push_str(&w);
+        }
+        let (said, said_values, said_units) = (words(&m), values(&m), counters(&m));
+        let hit = |h: &String| said.iter().any(|w| w.starts_with(h.as_str()));
+        let found = added.iter().filter(|h| hit(h)).count();
+        let said_days: String = forms::day_runs(&m).concat();
+        let valued = !new_values.is_empty() || !new_days.is_empty();
+        was.iter().any(|w| hit(&head(w)))
+            && (found * 3 >= added.len() * 2 || valued && added.len() - found <= EXTRA_WORDS)
+            && (new_days.is_empty() || !said_days.is_empty())
+            && new_days
+                .iter()
+                .flat_map(|r| r.chars())
+                .all(|c| old_days.contains(c) || said_days.contains(c))
+            && new_values
+                .iter()
+                .all(|v| said_values.iter().any(|h| h.same(v)))
+            && has
+                .iter()
+                .all(|u| had.contains(u) || said_units.contains(u))
+    })
+}
+
 fn spoken_change_exact(old: &str, new: &str, sources: &[String]) -> bool {
     changed_by(old, new, sources, true, None)
 }
@@ -5378,6 +5506,16 @@ fn suggest(
     let found = claim
         .and_then(|c| locate_rule(&repo, c))
         .filter(|(_, old)| *old != line);
+    if node.is_some()
+        && found.is_none()
+        && let Some(p) = claim.and_then(|c| service_line(&repo, c))
+    {
+        return Err(t!(
+            "회사 규칙이 아니라 서비스 문서 {path}에 있는 줄입니다. 묻지 말고 그 파일의 그 줄을 바로 고치십시오. 회사 규칙에 \
+             새 줄로 더하지 않습니다(옛 줄과 새 줄이 함께 남습니다).",
+            path = p
+        ));
+    }
     let chained = match (node, claim, &found) {
         (Some(n), Some(c), None) => waiting_rule(sessions, &repo, n, rules::bare(c))?,
         _ => None,
@@ -5387,8 +5525,8 @@ fn suggest(
         Some((c.path.clone(), c.replaces.clone()?))
     });
     let intro = found.as_ref().is_some_and(|(p, _)| role_intro(p).is_some());
-    if let Some((_, old)) = found.as_ref().filter(|_| intro)
-        && !intro_swap(old, &line)
+    if let Some((at, old)) = found.as_ref().filter(|_| intro)
+        && (!intro_swap(old, &line) || rule_text(&repo, at).is_none_or(|t| under_guard(&t, old)))
     {
         return Err(t!(
             "역할 소개의 이 줄은 이 길로 바꾸지 않습니다. 권한, 하지 않는 일, 보고 대상, 모델은 사람이 \"우리 팀\"에서 고칩니다. \
@@ -5507,10 +5645,16 @@ fn suggest(
     let asked = match node {
         Some(n) => {
             let asked = rule_evidence(sessions, n);
+            let today = sessions
+                .store()
+                .today()
+                .ok()
+                .and_then(|d| when::Day::parse(&d));
             let changed = |src: &[String]| match (&chained, &found) {
                 (Some(c), _) => spoken_change_exact(&c.line, &line, src),
                 (None, Some((_, old))) => {
                     spoken_change(old, &line, src)
+                        || spoken_edit(old, &line, src, today)
                         || spoken_by_me(old, &line, src, &sessions.me_name())
                 }
                 (None, None) => false,
@@ -5979,6 +6123,7 @@ pub fn view(sessions: &Sessions) -> Result<View, String> {
                 linked::settle(sessions, i);
             }
         }
+        items.retain(|i| !linked::quiet(i));
     }
     let no_ask_note = if no_ask.is_empty() {
         None

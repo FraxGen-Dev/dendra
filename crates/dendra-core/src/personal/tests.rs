@@ -3138,6 +3138,57 @@ fn prompt_text(p: &crate::adapter::SessionProfile) -> String {
 }
 
 #[test]
+fn 표시_없는_규칙_폴더의_문서도_규칙으로_싣는다() {
+    let w = World::new("표시 없는 규칙");
+    let r = |rel: &str| w.repo.join(crate::paths::native(rel));
+    write(
+        &r("company/rules/운영 원칙.md"),
+        "# 운영 원칙\n\n- 첫인사는 상호로 한다\n",
+    );
+    write(
+        &r("company/rules/README.md"),
+        "# 폴더 안내\n\n- 안내 글이다\n",
+    );
+    write(
+        &r("company/rules/사실.md"),
+        "---\nkind: fact\n---\n# 사실\n\n- 사실 글이다\n",
+    );
+    write(&r("company/people.md"), "# 사람\n\n- 사람 글이다\n");
+    let long = format!("# 긴 기준\n\n{}", "- 긴 기준의 한 줄이다\n".repeat(400));
+    write(&r("company/rules/긴 기준.md"), &long);
+    git_t(&w.repo, &["init", "-q"]);
+    commit_all(&w.repo, "처음");
+    write(&r("company/rules/몰래.md"), "# 몰래\n\n- 커밋하지 않았다\n");
+    let set = company::rules_in(&w.repo, &company::Snapshot::of(&w.repo).unwrap()).unwrap();
+    let paths: Vec<&str> = set.rules.iter().map(|r| r.path.as_str()).collect();
+    assert!(paths.contains(&"company/rules/운영 원칙.md"), "{paths:?}");
+    for not in ["README.md", "사실.md", "people.md", "몰래.md"] {
+        assert!(
+            !paths.contains(&format!("company/rules/{not}").as_str()),
+            "{paths:?}"
+        );
+    }
+    assert!(!paths.contains(&"company/people.md") && set.outside.is_empty());
+    let long = set
+        .rules
+        .iter()
+        .find(|r| r.path.ends_with("긴 기준.md"))
+        .unwrap();
+    assert_eq!(long.when.as_deref(), Some("긴 기준"));
+    let (p, _) = compose_at(&w, &w.repo);
+    let t = prompt_text(&p);
+    assert!(t.contains("첫인사는 상호로 한다"), "{t}");
+    for not in [
+        "안내 글이다",
+        "사실 글이다",
+        "사람 글이다",
+        "커밋하지 않았다",
+    ] {
+        assert!(!t.contains(not), "{not}");
+    }
+}
+
+#[test]
 fn 회사_규칙과_플러그인은_커밋된_판에서_읽는다() {
     let w = World::new("커밋된 판");
     let r = |rel: &str| w.repo.join(crate::paths::native(rel));

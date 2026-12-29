@@ -83,6 +83,7 @@ fn card(n: u32, title: &str, service: Option<&str>, state: State, conds: &[(&str
         log: vec!["- 2026-12-13: 만들었다. 요청자 대표.".into()],
         todo: String::new(),
         log_short: Vec::new(),
+        notes: String::new(),
         worker_nodes: Vec::new(),
         proposed: Vec::new(),
         waiting: None,

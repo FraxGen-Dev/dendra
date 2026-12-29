@@ -455,6 +455,8 @@ pub struct Card {
     pub conditions: Vec<Condition>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub todo: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
     #[serde(default)]
     pub log: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1110,6 +1112,7 @@ fn read_card(number: u32, file: &str, doc: &Doc, tags: &Tags) -> Card {
         }
     }
     let todo = todo_text(doc, &lay);
+    let notes = other_text(doc, &lay);
     let log: Vec<String> = sections_of(&lay, S_LOG)
         .into_iter()
         .flat_map(|s| {
@@ -1140,6 +1143,7 @@ fn read_card(number: u32, file: &str, doc: &Doc, tags: &Tags) -> Card {
         reviewers,
         conditions,
         todo,
+        notes,
         log,
         log_short: Vec::new(),
         worker_nodes: Vec::new(),
@@ -1148,6 +1152,37 @@ fn read_card(number: u32, file: &str, doc: &Doc, tags: &Tags) -> Card {
         sync: None,
         warnings,
     }
+}
+
+fn other_text(doc: &Doc, lay: &Layout) -> String {
+    let mut used = vec![false; doc.lines.len()];
+    if let Some(t) = lay.title {
+        used[t] = true;
+    }
+    for f in field_lines(doc, lay) {
+        used[f.line] |= FIELDS.into_iter().any(|k| k.matches(&f.key));
+    }
+    for s in [S_TODO, S_LOG, S_STEPS]
+        .into_iter()
+        .flat_map(|k| sections_of(lay, k))
+    {
+        used[s.heading..s.end].fill(true);
+    }
+    for s in sections_of(lay, S_CONDITIONS) {
+        used[s.heading] = true;
+        for i in s.heading + 1..s.end {
+            used[i] = !lay.fenced[i] && check_line(i, &doc.lines[i].text).is_some();
+        }
+    }
+    let lines: Vec<&str> = doc
+        .lines
+        .iter()
+        .zip(used)
+        .filter(|(_, u)| !u)
+        .map(|(l, _)| l.text.trim_end())
+        .filter(|l| real_value(l).is_some())
+        .collect();
+    lines.join("\n")
 }
 
 fn todo_text(doc: &Doc, lay: &Layout) -> String {

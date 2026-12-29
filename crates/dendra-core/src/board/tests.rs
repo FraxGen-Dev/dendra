@@ -122,6 +122,47 @@ fn last_message(root: &Path) -> String {
 }
 
 #[test]
+fn 칸_밖에_적힌_글도_읽는다() {
+    let text = [
+        "# 146 새로고침",
+        "",
+        "- 상태: 진행",
+        "- 담당 역할:",
+        "전화로 받음",
+        "",
+        "## 할 일",
+        "- 보기",
+        "## 완료 조건",
+        "- [ ] 된다",
+        "12/28 나래: 켜 둔 쪽은 됨",
+        "## 가격",
+        "- 3만 원",
+        "## 기록",
+        "- 만들었다",
+    ]
+    .join("\n");
+    let c = read_card(146, "x.md", &Doc::parse(&text), &Tags::default());
+    assert!(
+        c.notes
+            .contains("전화로 받음\n12/28 나래: 켜 둔 쪽은 됨\n## 가격\n- 3만 원"),
+        "{}",
+        c.notes
+    );
+    assert!(
+        !c.notes.contains("상태") && !c.notes.contains("된다") && !c.notes.contains("만들었다")
+    );
+    let c = read_card(
+        1,
+        "x.md",
+        &Doc::parse(include_str!(
+            "../../../../template/ko/board/card-template.md"
+        )),
+        &Tags::default(),
+    );
+    assert_eq!(c.notes, "");
+}
+
+#[test]
 fn 파일_이름은_이_저장소의_카드와_같은_규칙이다() {
     assert_eq!(slug("보드: 카드"), "보드-카드");
     assert_eq!(slug("Claude 어댑터"), "Claude-어댑터");

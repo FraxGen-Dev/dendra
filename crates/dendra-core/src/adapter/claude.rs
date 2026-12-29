@@ -84,6 +84,9 @@ impl ClaudeAdapter {
             cmd.env_remove(k);
         }
         cmd.env(DISABLE_AUTO_MEMORY, "1");
+        if req.options.data_only.is_some() {
+            cmd.env(DISABLE_PROMPT_CACHING, "1");
+        }
         for (k, v) in &req.profile.env {
             cmd.env(k, v);
         }
@@ -580,6 +583,8 @@ pub fn exe_from_shim(shim: &Path, content: &str) -> Result<PathBuf, String> {
         shim = shim.display()
     ))
 }
+
+const DISABLE_PROMPT_CACHING: &str = "DISABLE_PROMPT_CACHING";
 
 pub const DISABLE_AUTO_MEMORY: &str = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
 

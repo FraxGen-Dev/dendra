@@ -66,7 +66,7 @@ curl -fsSL https://github.com/FraxGen-Dev/dendra/releases/latest/download/instal
 
 ### 改一处，提醒你还要看哪里
 
-改了价格，它会去找其他写着旧价格的行，把旧文和新文并排给你看。选好的行点一下就改好。换了说法的行可能会漏掉，重要的地方请自己再看一遍。
+改了价格，AI 会通读公司文档，连换了说法的行也一起找出来，把旧文和新文并排给你看。选好的行点一下就改好。有时也会漏掉，重要的地方请自己再看一遍。
 
 <img src="media/gif/en-2-connected.gif" width="100%" alt="在手册里改价格后列出三处相关内容，点一下全部改好，下一个回答用的是新价格">
 

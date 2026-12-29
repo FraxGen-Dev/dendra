@@ -379,11 +379,15 @@ pub fn colors(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-const SPANS: [(&str, &str, &str); 8] = [
+const SPANS: [(&str, &str, &str); 12] = [
     ("하루", "1", "일"),
     ("이틀", "2", "일"),
     ("사흘", "3", "일"),
     ("나흘", "4", "일"),
+    ("닷새", "5", "일"),
+    ("엿새", "6", "일"),
+    ("여드레", "8", "일"),
+    ("아흐레", "9", "일"),
     ("열흘", "10", "일"),
     ("보름", "15", "일"),
     ("일주일", "7", "일"),
@@ -1588,9 +1592,6 @@ pub fn dropped<'a>(
     Some((clauses, kept))
 }
 
-pub const ASK_LINES: usize = 30;
-pub const ASK_CHARS: usize = 6_000;
-
 // ---------------------------------------------------------------------------------------------
 
 pub const CHANGES_PATH: &str = "company/changes.md";
@@ -1826,5 +1827,6 @@ pub fn marked(l: Lang, text: &str, changes: &str) -> String {
         .collect()
 }
 
+pub mod read;
 #[cfg(test)]
 mod tests;

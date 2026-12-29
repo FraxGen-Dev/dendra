@@ -66,7 +66,7 @@ Say "from now on…" and press **Add**. Later, a different role doing a differen
 
 ### Change one place and see what else may need it
 
-Change a price and Dendra looks for other lines that state the old one and shows them old next to new. You pick, and one press updates those. It can miss lines that say the same thing in other words, so check the important ones yourself.
+Change a price and Dendra has the AI read your company documents for other lines that are now wrong, even when they say it in other words. You see old next to new, pick, and one press updates those. It can still miss some, so check the important ones yourself.
 
 <img src="media/gif/en-2-connected.gif" width="100%" alt="A price changes in the notebook, three connected places appear, one press updates them, and the next answer uses the new price">
 

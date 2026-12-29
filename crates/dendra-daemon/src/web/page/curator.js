@@ -157,6 +157,7 @@
     };
   }
 
+  const brief = s => ([...s].length > 160 ? [...s].slice(0, 160).join('').trimEnd() + '…' : s);
   function linksItem(it) {
     const c = it.change || {};
     const yes = el('button', { type: 'button', class: 'primary' }, t('모두 바꾸기'));
@@ -178,7 +179,7 @@
     no.addEventListener('click', () => run('/api/curator/confirm', { id: it.id, approve: false }, t('그대로 두었습니다.')));
     sync();
     const unread = (c.rows || []).some(r => r.kind === 'read');
-    const read = !c.asking && unread ? el('button', { type: 'button' }, t('폴폴에게 물어보기')) : null;
+    const read = !c.asking && (unread || c.read === 'failed') ? el('button', { type: 'button' }, t('폴폴에게 물어보기')) : null;
     if (read) read.addEventListener('click', () => run('/api/curator/linksask', { id: it.id }, t('읽어 보게 했습니다.')));
     const product = (c.product || []).map(p => {
       const open = el('button', { type: 'button' }, t('새 카드로 잇기'));
@@ -191,7 +192,8 @@
     });
     return el('article', { class: 'grp aitem curator-links', 'aria-label': t('이어진 곳') },
       el('p', { class: 'ameta' }, t('이어진 곳') + ' · ' + when(it.at)),
-      el('h3', { class: 'atitle' }, c.old + ' → ' + c.new),
+      el('h3', { class: 'atitle' }, (c.old ? brief(c.old) + ' → ' : t('새로 더함') + ': ') + (c.new.trim() ? brief(c.new) : t('지움'))),
+      !c.asking && c.read === 'failed' ? el('p', { class: 'muted' }, t('이어진 곳을 아직 다 읽지 못했습니다.')) : null,
       c.asking ? el('p', { class: 'muted' }, t('폴폴이 읽어 보는 중입니다.')) : null,
       list.el,
       ...product,

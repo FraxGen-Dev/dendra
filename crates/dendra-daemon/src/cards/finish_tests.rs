@@ -495,7 +495,7 @@ fn 끝낸_일의_결과_줄이_카드와_다음_일에_닿는다() {
     );
     assert!(!news.contains("47판"), "{block}");
     assert!(!turn().contains(head));
-    let wait = "사람이 아직 끝내지 않은 다른 일";
+    let wait = "사람이 아직 끝내기를 누르지 않은 다른 일";
     let (moved, by) = open_card("배포 날짜 옮기기");
     let said = |text: &str| {
         let mut a = answer(by, "completed", false);

@@ -25,6 +25,7 @@ pub fn from_template(line: &str) -> bool {
     let kept = KEPT.get_or_init(|| {
         TEMPLATES
             .iter()
+            .chain(&PAPERS)
             .flat_map(|t| t.lines())
             .map(plain)
             .collect()
@@ -150,6 +151,15 @@ pub(super) const TEMPLATES: [&str; 24] = templates!(
     "company/style/README.md",
     "services/README.md",
     "services/_template/done.md"
+);
+
+const PAPERS: [&str; 12] = templates!(
+    "company/people.md",
+    "company/glossary.md",
+    "company/systems.md",
+    "company/calendar.md",
+    "company/profile.md",
+    "roles/_template/role.md"
 );
 
 #[cfg(test)]
