@@ -89,7 +89,7 @@ fn absent(path: &Path) -> bool {
     matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
-fn settled(common: &Path, opts: &Opts<'_>, plain: bool) -> bool {
+pub(super) fn settled(common: &Path, opts: &Opts<'_>, plain: bool) -> bool {
     let set = |k: &str| std::env::var_os(k).is_some() || opts.env.iter().any(|(n, _)| n == k);
     if ["GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE"]
         .iter()

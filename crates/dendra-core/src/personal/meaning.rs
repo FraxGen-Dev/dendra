@@ -133,9 +133,19 @@ impl<'a> Table<'a> {
         if !step.is_finite() {
             return;
         }
-        for (pair, b) in into.as_chunks_mut::<2>().0.iter_mut().zip(row) {
-            pair[0] += (i32::from(b & 15) - 8) as f32 * step;
-            pair[1] += (i32::from(b >> 4) - 8) as f32 * step;
+        for (into, row) in into
+            .as_chunks_mut::<LANE>()
+            .0
+            .iter_mut()
+            .zip(row.as_chunks::<{ LANE / 2 }>().0)
+        {
+            let mut cell = [0i32; LANE];
+            for (pair, b) in cell.as_chunks_mut::<2>().0.iter_mut().zip(row) {
+                *pair = [i32::from(b & 15) - 8, i32::from(b >> 4) - 8];
+            }
+            for (a, c) in into.iter_mut().zip(cell) {
+                *a += c as f32 * step;
+            }
         }
     }
 }
@@ -253,6 +263,25 @@ pub(super) fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
+const LANE: usize = 16;
+
+fn far(v: &[f32]) -> f32 {
+    let mut most = [0.0f32; LANE];
+    for v in v.as_chunks::<LANE>().0 {
+        for (m, x) in most.iter_mut().zip(v) {
+            let x = x.abs();
+            *m = if x > *m { x } else { *m };
+        }
+    }
+    most.iter().fold(0.0, |m, x| m.max(*x))
+}
+
+fn whole(x: f32) -> i8 {
+    let low = x as i32;
+    let rest = x - low as f32;
+    (low + i32::from(rest >= 0.5) - i32::from(rest <= -0.5)) as i8
+}
+
 fn unit(v: &mut [f32]) -> bool {
     let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
     if !(n > 0.0 && n.is_finite()) {
@@ -363,10 +392,10 @@ impl Meaning {
                     continue;
                 }
                 add(&mut mean, &sum, 1.0 / n as f32);
-                line.step = sum.iter().fold(0.0f32, |m, x| m.max(x.abs())) / 127.0;
+                line.step = far(&sum) / 127.0;
                 out.iter_mut()
                     .zip(&sum)
-                    .for_each(|(o, x)| *o = (x / line.step).round() as i8);
+                    .for_each(|(o, x)| *o = whole(x / line.step));
             }
             mean
         };
@@ -395,15 +424,20 @@ impl Meaning {
         means.sort_by_key(|(at, _)| *at);
         let mut mean = vec![0.0f32; DIM];
         means.iter().for_each(|(_, m)| add(&mut mean, m, 1.0));
-        for (line, x) in lines.iter_mut().zip(cells.as_chunks::<DIM>().0) {
-            if line.step > 0.0 {
-                let square: f32 = x
-                    .iter()
-                    .zip(&mean)
-                    .map(|(x, m)| (f32::from(*x) * line.step - m).powi(2))
-                    .sum();
-                line.norm = if square > 1e-6 { square.sqrt() } else { 0.0 };
+        let at: Vec<(&Line, &[i8; DIM])> = lines.iter().zip(cells.as_chunks::<DIM>().0).collect();
+        let norms = spread::map(&at, |(line, x)| {
+            if line.step <= 0.0 {
+                return 0.0;
             }
+            let square: f32 = x
+                .iter()
+                .zip(&mean)
+                .map(|(x, m)| (f32::from(*x) * line.step - m).powi(2))
+                .sum();
+            if square > 1e-6 { square.sqrt() } else { 0.0 }
+        });
+        for (line, norm) in lines.iter_mut().zip(norms) {
+            line.norm = norm;
         }
         let found = count.into_iter().map(|(w, c)| (key(w), c)).collect();
         Meaning {

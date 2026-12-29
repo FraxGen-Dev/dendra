@@ -8,6 +8,7 @@ use crate::proc;
 use crate::t;
 
 mod memo;
+pub mod objects;
 mod peek;
 pub use memo::run_kept;
 pub use peek::Peek;
@@ -482,6 +483,12 @@ pub fn peek_ref(dir: &Path, name: &str, opts: &Opts<'_>) -> Option<String> {
         Peek::Found(id) => Some(id),
         _ => None,
     }
+}
+
+pub fn objects(dir: &Path, opts: &Opts<'_>) -> Option<objects::Objects> {
+    let repo = peeking(dir, opts)?;
+    (repo.oid(&"0".repeat(40)) && memo::settled(repo.common(), opts, false))
+        .then(|| objects::Objects::new(repo.common()))
 }
 
 pub(crate) fn is_oid(s: &str) -> bool {

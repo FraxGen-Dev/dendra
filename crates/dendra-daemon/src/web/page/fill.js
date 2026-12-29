@@ -10,6 +10,7 @@
   let pasted = '';
   const picked = new Set();
   let putting = 0;
+  let placed = false;
   const kept = new Map();
   const edits = new Map();
 
@@ -44,7 +45,7 @@
   function poll() {
     clearTimeout(timer);
     if (!isOpen() || !view || !(view.docs || []).some(d => d.reading)) return;
-    timer = setTimeout(async () => { await load(); poll(); }, 2000);
+    timer = setTimeout(async () => { await load(); poll(); }, 700);
   }
 
   function base64(bytes) {
@@ -154,6 +155,13 @@
       el('p', { class: 'muted' }, t('{n}번에 나눠 읽습니다. 예상 ${usd}', { n: e.chunks, usd: Number(e.usd).toFixed(2) })), go);
   }
 
+  function nextRow() {
+    if (!placed || putting) return '';
+    const go = el('button', { type: 'button', class: 'primary' }, t('일 맡기기'));
+    go.addEventListener('click', () => { closeFill(); openNewCard(null); });
+    return el('div', { class: 'fill-go', role: 'status' }, el('p', {}, t('회사 지식에 넣었습니다. 이제 맡기는 일은 이 내용을 알고 합니다.')), go);
+  }
+
   function pick(c, replace, confirm) {
     const p = { id: c.id, old: c.old, replace, confirm: confirm || null };
     const e = edits.get(c.id);
@@ -169,7 +177,7 @@
     render(true);
     const ok = await send('/put', { picks });
     putting = 0;
-    if (ok) picks.forEach(p => { picked.delete(p.id); });
+    if (ok) { picks.forEach(p => { picked.delete(p.id); }); placed = true; }
     render(true);
     if (ok && window.Curator) window.Curator.reload();
   }
@@ -333,6 +341,7 @@
     b.replaceChildren(
       head,
       el('p', { class: 'muted' }, t('가지고 있는 문서를 올리면 폴폴이 읽고 회사가 알아 둘 것을 뽑습니다. 고른 것만 넣고, 올린 원본은 남기지 않습니다.')),
+      nextRow(),
       ...uploader(),
       startRow(),
       ...(view.docs || []).map(document_));
@@ -354,6 +363,7 @@
     document.title = t('문서로 지식 채우기') + ' · Dendra';
     if (matchMedia('(max-width: 900px)').matches && !$('cols').classList.contains('right-closed')) $('toggle-right').click();
     drawn = '';
+    placed = false;
     render(true);
     load();
   }

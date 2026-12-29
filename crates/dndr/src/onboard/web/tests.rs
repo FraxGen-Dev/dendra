@@ -1017,3 +1017,33 @@ fn 처음_설정의_하는_일은_내_담당_칸에_적힌다() {
         assert!(people.contains(row), "{people}");
     }
 }
+
+#[test]
+fn git_이름이_없어도_내_이름으로_기록하고_메일은_비워_둘_수_있다() {
+    let d = Daemon::new();
+    let root = temp("기록 이름 없이");
+    let o = WebOnboard::with(crate::onboard::spec_static().unwrap(), || false);
+    let v = o.view(&|r| d.call(r));
+    let target = root.0.join("새 회사");
+    let first = |rev, email: Option<&str>| OnboardOp::First {
+        rev,
+        company: "가나".into(),
+        people_mode: "solo".into(),
+        person: "김 대표".into(),
+        work: String::new(),
+        line: "가구를 만든다".into(),
+        kinds: Vec::new(),
+        path: target.to_str().unwrap().into(),
+        name: None,
+        email: email.map(str::to_string),
+    };
+    let v = o
+        .act(first(rev(&v), Some("메일 아님")), &|r| d.call(r))
+        .unwrap();
+    assert_eq!(v["error_field"], "email", "{v}");
+    assert!(!target.exists());
+    let v = o.act(first(rev(&v), Some(" ")), &|r| d.call(r)).unwrap();
+    assert_eq!(v["stage"], "done", "{v}");
+    let author = dendra_core::git::text_in(&target, &["log", "-1", "--format=%an <%ae>"]).unwrap();
+    assert_eq!(author.trim(), "김 대표 <dendra@localhost>");
+}

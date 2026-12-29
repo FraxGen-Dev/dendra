@@ -2574,12 +2574,14 @@ function sendAsPerson(text) {
 function stopWhy(outcome, text) {
   const o = String(outcome || '');
   const s = String(text || '');
+  const gone = s.match(/DENDRA_(CLAUDE|CODEX)\b/);
+  if (gone) return { say: t('이 PC에 {name}가 없습니다. 설치한 뒤 다시 보내 주세요.', { name: gone[1] === 'CODEX' ? 'Codex' : 'Claude Code' }), ready: t('설치하러 가기') };
   if (/budget/i.test(o)) return { say: t('정해 둔 비용 한도에 닿아 멈췄습니다. 이어서 하면 이 창에서 한도 없이 마저 합니다.'), go: true };
   if (/max_turns/i.test(o)) return { say: t('정해 둔 횟수만큼 하고 멈췄습니다.'), go: true };
   if (!/api_error|model_error/i.test(o)) return null;
   if (/rate.?limit|usage limit|limit reached|429/i.test(s)) return { say: t('AI 사용 한도에 닿아 멈췄습니다. 한도가 풀린 뒤 다시 보내 주세요.') };
   if (/overloaded|529|50[023]|internal server|timed? ?out|network|ECONN|fetch failed/i.test(s)) return { say: t('AI 서비스가 지금 응답하지 못했습니다(붐비거나 연결이 끊겼습니다). 잠시 뒤 다시 보내 주세요.') };
-  if (/401|403|authenticat|unauthorized|log ?in|api key|oauth/i.test(s)) return { say: t('AI 로그인이 풀렸거나 권한이 없습니다. 이 PC에서 Claude Code에 다시 로그인한 뒤 보내 주세요.') };
+  if (/401|403|authenticat|unauthorized|log ?in|api key|oauth/i.test(s)) return { say: t('AI 로그인이 풀렸거나 권한이 없습니다. 로그인한 뒤 다시 보내 주세요.'), ready: t('로그인하러 가기') };
   if (/model/i.test(s)) return { say: t('고른 AI 모델을 쓸 수 없습니다. 모델 이름과 계정의 사용 권한을 확인한 뒤 다시 보내 주세요.') };
   return { say: t('AI 서비스에서 오류가 돌아와 멈췄습니다.') };
 }
@@ -2589,9 +2591,11 @@ function errorItem(outcome, text, again, at) {
   if (!why) return logItem('err', text || t('오류로 끝났습니다.'), at);
   const li = logItem('err', why.say, at);
   if (again != null) {
-    const b = el('button', { type: 'button', class: 'primary stop-next' }, why.go ? t('이어서 하기') : t('다시 보내기'));
+    const b = el('button', { type: 'button', class: why.ready ? 'stop-next' : 'primary stop-next' }, why.go ? t('이어서 하기') : t('다시 보내기'));
     b.addEventListener('click', () => { b.disabled = true; sendAsPerson(why.go ? t('멈춘 데서 이어서 해 주세요.') : again); });
-    li.append(el('div', { class: 'actions' }, b));
+    const sign = why.ready ? el('button', { type: 'button', class: 'primary' }, why.ready) : null;
+    if (sign) sign.addEventListener('click', () => { if ($('setup').hidden) $('setup-open').click(); loadSetup(true); });
+    li.append(el('div', { class: 'actions' }, ...(sign ? [sign] : []), b));
   }
   if (text) li.append(whyDetails(text));
   return li;
@@ -3911,7 +3915,7 @@ async function sendTo(node, text) {
             addLog(node, logItem('note', t('알림: {text}', { text: n })));
           }
         } else {
-          addLog(node, logItem('err', v.message || t('보내지 못했습니다.')));
+          addLog(node, stopWhy('', v.message) ? errorItem('', v.message, text) : logItem('err', v.message || t('보내지 못했습니다.')));
         }
       }
     });
@@ -4165,8 +4169,10 @@ function onbKeep(btn, label, field, text) {
     if (msg) setMsg(msg, text, true);
     return;
   }
+  const fold = target.closest('.onb-more');
+  if (fold) fold.open = true;
   let at = target;
-  while (at.parentElement && at.parentElement !== main) at = at.parentElement;
+  while (at.parentElement && at.parentElement !== (fold || main)) at = at.parentElement;
   const err = el('p', { class: 'msg warn onb-ferr', role: 'alert' }, text);
   at.after(err);
   const input = target.matches('input') ? target : target.querySelector('input, button');
@@ -4281,14 +4287,12 @@ function onbFirst(v) {
   line.addEventListener('input', () => { if (line.value.trim()) lineLater.checked = false; });
   const kinds = el('div', { class: 'choices list kgrid', role: 'group', 'aria-labelledby': 'onb-kinds-l' });
   const boxes = [];
-  const later = el('input', { type: 'checkbox', id: 'onb-k-later' });
   const groups = new Map();
   (f.kinds || []).forEach((o, i) => {
     if (o.custom) return;
     const c = el('input', { type: 'checkbox', id: 'onb-k' + i });
     c.addEventListener('change', () => {
       if (!c.checked) return;
-      later.checked = false;
       for (const [x, e] of boxes) if (x !== c && (o.exclusive || e.exclusive)) x.checked = false;
     });
     boxes.push([c, o]);
@@ -4314,16 +4318,9 @@ function onbFirst(v) {
   }
   const customOpt = (f.kinds || []).find(o => o.custom);
   const own = el('input', { id: 'onb-k-own', type: 'text', maxlength: '200', placeholder: t('쉼표로 여러 개') });
-  own.addEventListener('input', () => { if (own.value.trim()) later.checked = false; });
   const ownRow = customOpt
     ? el('div', { class: 'kown' }, el('label', { for: 'onb-k-own' }, customOpt.label), own)
     : null;
-  later.addEventListener('change', () => {
-    if (!later.checked) return;
-    for (const [x] of boxes) x.checked = false;
-    own.value = '';
-  });
-  kinds.append(el('div', { class: 'kcols' }, el('label', { class: 'check', for: 'onb-k-later' }, later, el('span', {}, f.later || t('나중에')))));
   const path = el('input', { id: 'onb-path', type: 'text', maxlength: '400', placeholder: t('비우면 문서 폴더에 "<회사 이름> 지식 저장소"') });
   const whereText = el('span', {});
   const whereBtn = el('button', { type: 'button', class: 'link', 'aria-expanded': 'false' }, t('전체 경로 보기'));
@@ -4337,7 +4334,7 @@ function onbFirst(v) {
     const last = dir.split(/[\\/]/).pop();
     const folder = t('{name} 지식 저장소', { name });
     where.hidden = false;
-    whereText.textContent = t('비워 두면 여기에 만듭니다: {path}', {
+    whereText.textContent = t('여기에 만듭니다: {path}', {
       path: whereFull ? dir + sep + folder : (last === 'Documents' ? t('문서') : last) + sep + folder,
     });
     whereBtn.textContent = whereFull ? t('짧게 보기') : t('전체 경로 보기');
@@ -4349,29 +4346,30 @@ function onbFirst(v) {
   showWhere();
   const parts = [
     el('h2', {}, t('처음 설정')),
-    el('p', {}, t('다섯만 묻습니다. 나머지는 일하는 동안 하나씩 묻고, 언제든 몽글의 보고에서 답하거나 고칠 수 있습니다.')),
+    el('p', {}, t('회사 이름, 하는 일, 내 이름만 적으면 됩니다. 나머지는 비워 두어도 되고, 언제든 몽글의 보고에서 답하거나 고칠 수 있습니다.')),
     el('label', { for: 'onb-company' }, t('회사 이름')), company,
     el('label', { for: 'onb-line' }, t('무엇을 하는 회사입니까?'), ' ', el('span', { class: 'muted' }, t('(한 줄)'))), line,
     el('label', { class: 'check inline', for: 'onb-line-later' }, lineLater, el('span', {}, f.later || t('나중에'))),
-    el('p', { class: 'flabel', id: 'onb-kinds-l' }, t('실제로 일하는 직군'), ' ', el('span', { class: 'muted' }, t('(여러 개)'))), kinds,
-    ...(ownRow ? [ownRow] : []),
     el('p', { class: 'flabel', id: 'onb-mode-l' }, t('함께 일하는 사람')), mode,
     el('label', { for: 'onb-person' }, t('내 이름이나 호칭'), ' ', approverHint), person, personMsg,
-    el('label', { for: 'onb-work' }, t('하는 일'), ' ', el('span', { class: 'muted' }, t('(건너뛸 수 있음)'))), work, workPicks(work),
-    el('label', { for: 'onb-path' }, t('만들 폴더'), ' ', el('span', { class: 'muted' }, t('(없는 폴더나 빈 폴더)'))), pathField(path, 'new', () => company.value), where,
   ];
-  let name = null;
+  const extra = [
+    el('p', { class: 'flabel', id: 'onb-kinds-l' }, t('실제로 일하는 직군'), ' ', el('span', { class: 'muted' }, t('(여러 개)'))), kinds,
+    ...(ownRow ? [ownRow] : []),
+    el('label', { for: 'onb-work' }, t('내가 하는 일')), work, workPicks(work),
+    el('label', { for: 'onb-path' }, t('만들 폴더'), ' ', el('span', { class: 'muted' }, t('(없는 폴더나 빈 폴더)'))), pathField(path, 'new', () => company.value),
+  ];
   let mail = null;
   if (f.need_identity) {
-    name = el('input', { id: 'onb-name', type: 'text', maxlength: '100' });
-    mail = el('input', { id: 'onb-mail', type: 'text', maxlength: '200', inputmode: 'email' });
-    parts.push(
-      el('p', { class: 'muted' }, t('이 PC에 기록에 남길 이름과 메일이 없습니다. 누가 바꿨는지 남기는 데 쓰고, 이 회사 지식 저장소에만 적습니다.')),
-      el('label', { for: 'onb-name' }, t('기록에 남길 이름')), name,
-      el('label', { for: 'onb-mail' }, t('메일')), mail);
+    mail = el('input', { id: 'onb-mail', type: 'text', maxlength: '200', inputmode: 'email', 'aria-describedby': 'onb-mail-m' });
+    extra.push(
+      el('label', { for: 'onb-mail' }, t('메일')), mail,
+      el('p', { id: 'onb-mail-m', class: 'muted' }, t('누가 바꿨는지 기록에 내 이름과 함께 남깁니다. 이 회사 지식 저장소에만 적습니다.')));
   }
-  const fields = { company, line, person, work, own, path, name, mail };
-  const checks = { lineLater, later };
+  const more = el('details', { class: 'onb-more' }, el('summary', {}, t('더 적기(직군, 하는 일, 만들 폴더). 건너뛰어도 됩니다.')), ...extra);
+  parts.push(more, where);
+  const fields = { company, line, person, work, own, path, mail };
+  const checks = { lineLater };
   const kept = onbDraft();
   if (kept) {
     for (const [k, x] of Object.entries(fields)) if (x && typeof kept[k] === 'string') x.value = kept[k];
@@ -4379,6 +4377,7 @@ function onbFirst(v) {
     for (const [c, o] of boxes) c.checked = (kept.kinds || []).includes(o.id);
     for (const b of mode.children) if (b.dataset.id === kept.mode) pickMode(b, kept.mode);
     for (const d of folded) if (d.querySelector('input:checked')) d.open = true;
+    more.open = [work, own, path, mail].some(x => x && x.value) || boxes.some(([c]) => c.checked);
     showWhere();
   }
   onbSave = () => {
@@ -4394,18 +4393,16 @@ function onbFirst(v) {
     if (!line.value.trim() && !lineLater.checked) return no('line', t('무엇을 하는 회사인지 한 줄로 적거나 "{later}"를 고르십시오.', { later: f.later || t('나중에') }));
     const picked = boxes.filter(([c]) => c.checked).map(([, o]) => o.id)
       .concat(own.value.split(/[,、]/).map(x => x.trim()).filter(Boolean));
-    if (!picked.length && !later.checked) return no('kinds', t('직군을 고르거나 "{later}"를 고르십시오.', { later: f.later || t('나중에') }));
     if (!modeId) return no('people_mode', t('함께 일하는 사람을 고르십시오.'));
     if (!person.value.trim()) return no('person', t('내 이름이나 호칭을 적으십시오.'));
     if (NAME_BAD.test(person.value)) return no('person', nameRule());
-    if (name && NAME_BAD.test(name.value)) return no('name', nameRule());
     onbClearError();
     go.dataset.label = t('만들기');
     busyButton(go, t('만드는 중'));
     setMsg(msg, t('폴더를 만들고, 회사 지식 파일을 쓰고, 첫 기록을 남긴 뒤 Dendra에 연결합니다. 30초쯤 걸릴 수 있습니다.'));
     onbAct('first', {
       company: company.value, line: lineLater.checked ? '' : line.value, people_mode: modeId, person: person.value, work: work.value, kinds: picked, path: path.value,
-      name: name ? name.value : null, email: mail ? mail.value : null,
+      email: mail ? mail.value : null,
     }, go);
   });
   const other = el('button', { type: 'button', class: 'link' }, t('이미 있는 지식 저장소 연결'));
@@ -4617,7 +4614,8 @@ function onbPathLine(v) {
 function onbDone(v) {
   const go = fill => { leaveOnboard(); reloadAll(); openNewCard(fill); };
   const picks = el('div', { class: 'choices list', role: 'group', 'aria-label': t('첫 카드 예시') });
-  for (const c of v.first_cards || []) {
+  const some = (v.first_cards || []).length ? v.first_cards : TODAY_IDEAS.map(f => ({ title: f() }));
+  for (const c of some) {
     const b = el('button', { type: 'button', class: 'choice' }, el('span', {}, c.title));
     b.addEventListener('click', () => go({ title: c.title, conditions: c.done || [], ask: c.ask, note: t('예시입니다. 내 일에 맞게 고쳐서 만들면 됩니다.') }));
     picks.append(b);
@@ -4625,6 +4623,8 @@ function onbDone(v) {
   const own = el('button', { type: 'button', class: 'choice' }, el('span', {}, t('직접 쓰기')));
   own.addEventListener('click', () => go(null));
   picks.append(own);
+  const docs = el('button', { type: 'button', class: 'primary' }, t('가지고 있는 문서로 채우기'));
+  docs.addEventListener('click', () => { leaveOnboard(); reloadAll(); window.Fill.open(); });
   const later = el('button', { type: 'button' }, t('카드 화면으로'));
   later.addEventListener('click', () => { leaveOnboard(); reloadAll(); });
   const lines = el('ul', { class: 'onb-lines' }, ...(v.path ? [onbPathLine(v)] : []), ...(v.lines || []).map(l => el('li', {}, l)));
@@ -4637,6 +4637,11 @@ function onbDone(v) {
     el('h2', {}, v.created ? t('회사 지식 저장소를 만들었습니다') : t('지식 저장소를 연결했습니다')),
     lines,
     ...(v.created ? [onbGoal()] : []),
+    ...(v.created ? [
+      el('h3', {}, t('가지고 있는 문서가 있다면')),
+      el('p', {}, t('안내문, 가격표, 하는 법을 올리면 회사가 알아 둘 것을 뽑아 드립니다. 첫 일부터 그 내용으로 합니다.')),
+      el('div', { class: 'actions' }, docs),
+    ] : []),
     el('h3', {}, t('첫 카드')),
     el('p', {}, t('맡길 일 하나를 카드로 만듭니다. 예시를 고르면 말할 거리가 채워집니다. 고쳐서 만들어도 됩니다.')),
     picks,

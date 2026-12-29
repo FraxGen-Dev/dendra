@@ -123,6 +123,7 @@ pub struct Index {
     earlier: HashMap<usize, Vec<u32>>,
     pub changed: Vec<suspect::Pair>,
     pub both: HashSet<(u64, u64)>,
+    terms: Vec<Arc<[String]>>,
     rare: Vec<Vec<String>>,
     by_word: HashMap<String, Vec<usize>>,
     meaning: OnceLock<Meaning>,
@@ -549,7 +550,7 @@ fn parse_file(l: Lang, path: &str, text: &str, items: &mut Vec<Item>, marks: &mu
 }
 
 pub fn build(l: Lang, files: &[(String, String)], rules: &[Rule]) -> Index {
-    build_on(None, l, files, rules)
+    build_on(None, l, files, rules, false)
 }
 
 pub(super) fn build_on(
@@ -557,6 +558,7 @@ pub(super) fn build_on(
     l: Lang,
     files: &[(String, String)],
     rules: &[Rule],
+    meant: bool,
 ) -> Index {
     let mut reuse = Reuse {
         old,
@@ -566,16 +568,39 @@ pub(super) fn build_on(
     let mut marks: Vec<String> = Vec::new();
     let mut changes = "";
     let mut checked = "";
-    for (path, text) in files.iter().filter(|(p, _)| reads(p)) {
-        match path.as_str() {
+    let known: Vec<(u64, &str, &str)> = files
+        .iter()
+        .filter(|(p, _)| reads(p))
+        .map(|(p, t)| (file_key(l, false, p, t), p.as_str(), t.as_str()))
+        .collect();
+    let mut read = {
+        let new: Vec<&(u64, &str, &str)> = known
+            .iter()
+            .filter(|(key, ..)| !old.is_some_and(|o| o.made.contains_key(key)))
+            .collect();
+        super::spread::few(&new, |(_, path, text)| {
+            let (mut items, mut marks) = (Vec::new(), Vec::new());
+            parse_file(l, path, text, &mut items, &mut marks);
+            (items, marks)
+        })
+        .into_iter()
+    };
+    for (key, path, text) in known {
+        match path {
             "company/changes.md" => changes = text,
             "company/checked.md" => checked = text,
             _ => {}
         }
-        let (key, start) = (file_key(l, false, path, text), items.len());
+        let start = items.len();
         let old = reuse.take(key, &mut items, &mut marks);
-        if old.is_none() {
-            parse_file(l, path, text, &mut items, &mut marks);
+        if old.is_none()
+            && let Some((more, own)) = read.next()
+        {
+            if !own.is_empty() {
+                marks.resize(items.len(), String::new());
+                marks.extend(own);
+            }
+            items.extend(more);
         }
         reuse.done(key, start, items.len(), old);
     }
@@ -600,7 +625,8 @@ pub(super) fn build_on(
             x.owner = Some(t_in!(l, "서비스 {name}", name = safe(s, 40)));
         }
     }
-    let mut x = finish(l, items, marks, changes, &suspect::checked(checked), reuse);
+    let checked = suspect::checked(checked);
+    let mut x = finish_with(l, items, marks, (changes, &checked), reuse, meant);
     x.pasted = files.iter().filter_map(|(p, t)| pasted(p, t)).collect();
     x
 }
@@ -637,7 +663,8 @@ pub(super) fn of_papers(l: Lang, files: &[(String, String, String)]) -> Index {
             items.push(x);
         }
     }
-    finish(l, items, Vec::new(), "", &HashMap::new(), Reuse::default())
+    let checked = HashMap::new();
+    finish_with(l, items, Vec::new(), ("", &checked), Reuse::default(), true)
 }
 
 fn headed_lines(text: &str) -> Vec<(&str, &str)> {
@@ -667,54 +694,104 @@ fn role_name(l: Lang, title: &str, dir: &str) -> String {
     safe(if name.is_empty() { dir } else { name }, 40)
 }
 
+fn past_of(l: Lang, items: &[Item], changes: &str) -> Past {
+    let past = links::past_changes(changes);
+    if past.is_empty() {
+        return Default::default();
+    }
+    let flat = super::spread::map(items, |x| links::squeeze(&x.text));
+    let teams: HashSet<String> = items
+        .iter()
+        .filter(|x| x.kind == Kind::Fact && x.owner.is_some())
+        .map(|x| facts::key(&x.name))
+        .collect();
+    let team = |x: &Item| {
+        !teams.is_empty() && x.kind == Kind::Fact && teams.contains(&facts::key(&x.name))
+    };
+    let found = super::spread::few(&past, |c| {
+        let cut = |s: &str| links::squeeze(facts::split_also(s).0.trim_end_matches('…'));
+        let (was, now) = (cut(&c.old), cut(&c.new));
+        if was.chars().count() < 6 || now.is_empty() {
+            return Vec::new();
+        }
+        let at: Vec<usize> = (0..flat.len())
+            .filter(|i| {
+                matches!(
+                    items[*i].kind,
+                    Kind::Fact | Kind::Rule | Kind::Howto | Kind::Paper
+                ) && flat[*i].contains(&was)
+                    && !flat[*i].contains(&now)
+                    && !team(&items[*i])
+            })
+            .collect();
+        if at.is_empty() {
+            return Vec::new();
+        }
+        let new = flat.iter().position(|s| s.contains(&now));
+        at.into_iter().map(|i| (i, new)).collect()
+    });
+    let old = found.into_iter().flatten().collect();
+    let past = links::Past::of(&past);
+    let marks = super::spread::map(items, |x| {
+        matches!(x.kind, Kind::Tried | Kind::Done | Kind::Decision)
+            .then(|| past.mark(l, &x.text))
+            .flatten()
+    });
+    (old, marks)
+}
+
+type Past = (HashMap<usize, Option<usize>>, Vec<Option<String>>);
+
+fn finish_with(
+    l: Lang,
+    items: Vec<Item>,
+    marks: Vec<String>,
+    (changes, checked): (&str, &Checked),
+    reuse: Reuse,
+    meant: bool,
+) -> Index {
+    let texts: Vec<String> = if meant {
+        items.iter().map(|x| x.text.clone()).collect()
+    } else {
+        Vec::new()
+    };
+    let (mut x, meaning) = super::spread::both(
+        texts.len(),
+        || finish(l, items, marks, changes, checked, reuse),
+        || meant.then(|| Meaning::of(texts.iter().map(String::as_str))),
+    );
+    if let Some(m) = meaning {
+        x.meaning = OnceLock::from(m);
+    }
+    x
+}
+
+type Checked = HashMap<(u64, u64), (u64, u64, suspect::Status)>;
+
 fn finish(
     l: Lang,
     mut items: Vec<Item>,
     mut marks: Vec<String>,
     changes: &str,
-    checked: &HashMap<(u64, u64), (u64, u64, suspect::Status)>,
+    checked: &Checked,
     reuse: Reuse,
 ) -> Index {
-    let mut old = HashMap::new();
-    let past = links::past_changes(changes);
-    if !past.is_empty() {
-        let flat: Vec<String> = items.iter().map(|x| links::squeeze(&x.text)).collect();
-        let teams: HashSet<String> = items
-            .iter()
-            .filter(|x| x.kind == Kind::Fact && x.owner.is_some())
-            .map(|x| facts::key(&x.name))
-            .collect();
-        let team = |x: &Item| {
-            !teams.is_empty() && x.kind == Kind::Fact && teams.contains(&facts::key(&x.name))
-        };
-        for c in &past {
-            let cut = |s: &str| links::squeeze(facts::split_also(s).0.trim_end_matches('…'));
-            let (was, now) = (cut(&c.old), cut(&c.new));
-            if was.chars().count() < 6 || now.is_empty() {
-                continue;
-            }
-            let new = flat.iter().position(|s| s.contains(&now));
-            for (i, s) in flat.iter().enumerate() {
-                if matches!(
-                    items[i].kind,
-                    Kind::Fact | Kind::Rule | Kind::Howto | Kind::Paper
-                ) && s.contains(&was)
-                    && !s.contains(&now)
-                    && !team(&items[i])
-                {
-                    old.insert(i, new);
-                }
-            }
-        }
-        let past = links::Past::of(&past);
-        let found = super::spread::map(&items, |x| {
-            matches!(x.kind, Kind::Tried | Kind::Done | Kind::Decision)
-                .then(|| past.mark(l, &x.text))
-                .flatten()
-        });
-        for (x, m) in items.iter_mut().zip(found) {
-            x.mark = m;
-        }
+    let from = |i: usize| Some((reuse.old?, (*reuse.from.get(i)?)?));
+    let n = items.len();
+    let all: Vec<usize> = (0..n).collect();
+    let ((changed_by, refs), terms) = super::spread::both(
+        n,
+        || super::spread::both(n, || past_of(l, &items, changes), || references(&items)),
+        || {
+            super::spread::map(&all, |i| match from(*i) {
+                Some((old, j)) => old.terms[j].clone(),
+                None => links::terms(&items[*i].text).into_iter().collect(),
+            })
+        },
+    );
+    let (mut old, past_marks) = changed_by;
+    for (x, m) in items.iter_mut().zip(past_marks) {
+        x.mark = m;
     }
     let mut again: HashMap<(String, Option<&str>), Vec<usize>> = HashMap::new();
     for (i, x) in items.iter().enumerate() {
@@ -738,7 +815,6 @@ fn finish(
         }
     }
     marks.resize(items.len(), String::new());
-    let from = |i: usize| Some((reuse.old?, (*reuse.from.get(i)?)?));
     let blank: Vec<usize> = (0..items.len()).filter(|i| marks[*i].is_empty()).collect();
     let made = super::spread::map(&blank, |i| match from(*i) {
         Some((old, j)) if items[*i].mark.is_none() && old.items[j].mark.is_none() => {
@@ -796,14 +872,12 @@ fn finish(
             None => Hay::of(&items[i].also),
         })
         .collect();
-    let refs = references(&items);
-    let words = super::spread::map(&items, |x| links::terms(&x.text));
     let mut seen: HashMap<&str, u32> = HashMap::new();
-    for w in words.iter().flatten() {
+    for w in terms.iter().flat_map(|t| t.iter()) {
         *seen.entry(w.as_str()).or_default() += 1;
     }
     let most = (items.len() / 50).max(3) as u32;
-    let rare: Vec<Vec<String>> = words
+    let rare: Vec<Vec<String>> = terms
         .iter()
         .map(|set| {
             set.iter()
@@ -828,6 +902,7 @@ fn finish(
         earlier,
         changed,
         both,
+        terms,
         rare,
         by_word,
         meaning: OnceLock::new(),
@@ -874,36 +949,34 @@ fn references(items: &[Item]) -> Vec<Vec<usize>> {
             skills.push((&x.name, i));
         }
     }
-    items
-        .iter()
-        .enumerate()
-        .map(|(i, x)| {
-            let text = x.text.as_str();
-            let mut out: Vec<usize> = numbers_after(text, ["카드", "card"])
-                .filter_map(|n| cards.get(&n).copied())
-                .collect();
-            for n in numbers_after(text, ["결정", "decision"]) {
-                out.extend(decisions.get(&n).into_iter().flatten());
+    let all: Vec<usize> = (0..items.len()).collect();
+    super::spread::map(&all, |i| {
+        let (i, x) = (*i, &items[*i]);
+        let text = x.text.as_str();
+        let mut out: Vec<usize> = numbers_after(text, ["카드", "card"])
+            .filter_map(|n| cards.get(&n).copied())
+            .collect();
+        for n in numbers_after(text, ["결정", "decision"]) {
+            out.extend(decisions.get(&n).into_iter().flatten());
+        }
+        for word in
+            text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '/' | '.' | '-' | '_')))
+        {
+            if word.contains('/') {
+                let word = word.trim_end_matches('.');
+                out.extend(paths.get(word).into_iter().flatten());
             }
-            for word in
-                text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '/' | '.' | '-' | '_')))
-            {
-                if word.contains('/') {
-                    let word = word.trim_end_matches('.');
-                    out.extend(paths.get(word).into_iter().flatten());
-                }
-            }
-            out.extend(
-                skills
-                    .iter()
-                    .filter(|(name, _)| names(text, name))
-                    .map(|s| s.1),
-            );
-            let mut seen = HashSet::from([i]);
-            out.retain(|j| items[*j].path != x.path && seen.insert(*j));
-            out
-        })
-        .collect()
+        }
+        out.extend(
+            skills
+                .iter()
+                .filter(|(name, _)| names(text, name))
+                .map(|s| s.1),
+        );
+        let mut seen = HashSet::from([i]);
+        out.retain(|j| items[*j].path != x.path && seen.insert(*j));
+        out
+    })
 }
 
 struct Held {
@@ -963,7 +1036,7 @@ pub fn of(repo: &Path) -> Result<Arc<Index>, String> {
             .find(|h| h.repo == repo)
             .map(|h| h.index.clone())
     };
-    let x = Arc::new(build_on(old.as_deref(), l, &files, &rules));
+    let x = Arc::new(build_on(old.as_deref(), l, &files, &rules, true));
     let mut kept = kept();
     kept.insert(
         0,

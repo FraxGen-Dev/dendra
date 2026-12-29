@@ -892,7 +892,7 @@ fn an_index_built_on_the_last_one_is_the_same() {
         (&later, &rules[..1]),
     ] {
         let new = index::build(Lang::Ko, files, rules);
-        let on = index::build_on(Some(&old), Lang::Ko, files, rules);
+        let on = index::build_on(Some(&old), Lang::Ko, files, rules, false);
         assert_eq!(format!("{:?}", on.sorted()), format!("{:?}", new.sorted()));
         for w in ["환불 기한", "견적", "챙길 것", "택배", "할인"] {
             assert_eq!(
@@ -901,9 +901,9 @@ fn an_index_built_on_the_last_one_is_the_same() {
             );
         }
     }
-    let step = index::build_on(Some(&old), Lang::Ko, &later, &other);
+    let step = index::build_on(Some(&old), Lang::Ko, &later, &other, false);
     later.remove(0);
-    let on = index::build_on(Some(&step), Lang::Ko, &later, &rules);
+    let on = index::build_on(Some(&step), Lang::Ko, &later, &rules, false);
     let new = index::build(Lang::Ko, &later, &rules);
     assert_eq!(format!("{:?}", on.sorted()), format!("{:?}", new.sorted()));
 }
@@ -1044,7 +1044,7 @@ fn notebook_owner_is_shown_and_survives_a_rebuild() {
         "- 배포 마감: 금요일 (누구의 것: 역할 화면)\n- 배포 마감: 수요일 (누구의 것: 역할 서버)\n- 대표 전화: 02-111-2222\n",
     )]);
     let first = index::build(Lang::Ko, &owned, &[]);
-    let again = index::build_on(Some(&first), Lang::Ko, &owned, &[]);
+    let again = index::build_on(Some(&first), Lang::Ko, &owned, &[], false);
     for x in [&first, &again] {
         assert_eq!(x.items[0].owner.as_deref(), Some("역할 화면"));
         assert_eq!(x.items[1].owner.as_deref(), Some("역할 서버"));

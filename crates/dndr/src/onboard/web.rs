@@ -775,11 +775,10 @@ impl WebOnboard {
         let who = if (self.identity_known)() {
             None
         } else {
-            let asked = who(name.as_deref(), email.as_deref());
-            Some(asked.map_err(|e| {
-                let named = name.as_deref().is_some_and(|n| !n.trim().is_empty());
-                (if named { "email" } else { "name" }, e)
-            })?)
+            let given = |v: &Option<String>| v.clone().filter(|v| !v.trim().is_empty());
+            let name = given(&name).unwrap_or_else(|| person.to_string());
+            let email = given(&email).unwrap_or_else(|| "dendra@localhost".to_string());
+            Some(who(Some(&name), Some(&email)).map_err(|e| ("email", e))?)
         };
         Ok((flow, p, who))
     }

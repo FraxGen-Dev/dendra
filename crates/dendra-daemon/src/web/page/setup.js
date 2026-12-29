@@ -39,7 +39,7 @@ async function loadSetup(fresh) {
     const running = !!(job && job.state === 'running');
     busy = !!v.checking || running;
     noticeJob(job);
-    const all = v.items || [];
+    const all = (v.items || []).filter(it => !(it.id === 'git_identity' && it.state === 'missing' && !it.can_set));
     const hostOnly = it => !it.service && (it.id === 'gh' || it.id === 'glab') && it.state !== 'ok' && it.state !== 'error'
       && !(job && job.tool === it.id);
     const items = all.filter(it => !hostOnly(it)).map(it => setupItem(it, job));

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 const DULL: [&str; 40] = [
     "으로", "에서", "해줘", "니다", "습니", "합니", "주세", "세요", "하는", "있는", "에게", "까지",
@@ -20,8 +21,8 @@ const ALSO_WEIGHT: f32 = 0.5;
 
 #[derive(Debug, Clone, Default)]
 pub struct Hay {
-    joined: String,
-    words: Vec<String>,
+    joined: Arc<str>,
+    words: Arc<[String]>,
 }
 
 impl Hay {
@@ -30,7 +31,10 @@ impl Hay {
         let joined = words.concat();
         let inner: Vec<String> = words.iter().flat_map(|w| inner_numbers(w)).collect();
         words.extend(inner);
-        Hay { joined, words }
+        Hay {
+            joined: joined.into(),
+            words: words.into(),
+        }
     }
 
     pub(super) fn holds(&self, name: &str) -> bool {

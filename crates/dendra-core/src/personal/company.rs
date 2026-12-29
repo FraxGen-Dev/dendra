@@ -394,8 +394,17 @@ impl Snapshot {
             });
         }
         let o = || crate::git::Opts::new(GIT_TIME).read_only();
-        let out = crate::git::text(repo, &["ls-tree", "-r", "-z", rev], &o())?;
+        if let Some(Listed { entries, dirs, .. }) = grown(repo, rev) {
+            kept(|k| k.keep_list(repo, rev, &entries, dirs));
+            return Ok(Snapshot {
+                source: Source::Head,
+                rev: Some(rev.to_string()),
+                entries,
+            });
+        }
+        let out = crate::git::text(repo, &["ls-tree", "-r", "-t", "-z", rev], &o())?;
         let mut entries = Vec::new();
+        let mut dirs = Vec::new();
         for rec in out.split('\0').filter(|r| !r.is_empty()) {
             let Some((meta, path)) = rec.split_once('\t') else {
                 continue;
@@ -404,6 +413,9 @@ impl Snapshot {
             let [mode, kind, oid] = m.as_slice() else {
                 continue;
             };
+            if *kind == "tree" && safe_rel(path) {
+                dirs.push((path.to_string(), (*oid).to_string()));
+            }
             if *kind != "blob" || *mode == "120000" || !safe_rel(path) {
                 continue;
             }
@@ -413,7 +425,7 @@ impl Snapshot {
             });
         }
         if crate::git::is_oid(rev) {
-            kept(|k| k.keep_list(repo, rev, &entries));
+            kept(|k| k.keep_list(repo, rev, &entries, dirs));
         }
         Ok(Snapshot {
             source: Source::Head,
@@ -473,6 +485,23 @@ impl Snapshot {
                 .map(|e| e.oid.as_ref().and_then(|o| k.files.get(o).cloned()))
                 .collect()
         });
+        let miss: Vec<(usize, &Entry)> = files
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| have[*i].is_none())
+            .map(|(i, e)| (i, *e))
+            .collect();
+        if !miss.is_empty() {
+            let got = plainly(repo, &miss);
+            kept(|k| {
+                for ((i, e), b) in miss.iter().zip(got) {
+                    if let (Some(oid), Some(b)) = (&e.oid, b) {
+                        k.keep_file(oid, &b);
+                        have[*i] = Some(b);
+                    }
+                }
+            });
+        }
         let miss: Vec<&Entry> = files
             .iter()
             .zip(&have)
@@ -508,11 +537,21 @@ impl Snapshot {
         if files.is_empty() || self.source == Source::Tree {
             return Ok(vec![None; files.len()]);
         }
-        let sizes = Snapshot::cat(repo, "--batch-check=%(objectsize)", files)?;
+        let all: Vec<(usize, &Entry)> = files.iter().map(|e| (0, *e)).collect();
+        let mut out = plainly(repo, &all);
+        let left: Vec<usize> = (0..files.len()).filter(|i| out[*i].is_none()).collect();
+        for (e, b) in files.iter().zip(&mut out) {
+            b.take_if(|b| b.len() > most(&e.path));
+        }
+        if left.is_empty() {
+            return Ok(out);
+        }
+        let files: Vec<&Entry> = left.iter().map(|i| files[*i]).collect();
+        let sizes = Snapshot::cat(repo, "--batch-check=%(objectsize)", &files)?;
         let sizes = String::from_utf8_lossy(&sizes);
         let mut small = sizes
             .lines()
-            .zip(files)
+            .zip(&files)
             .map(|(n, e)| n.trim().parse::<usize>().is_ok_and(|n| n <= most(&e.path)));
         let fits: Vec<bool> = files.iter().map(|_| small.next() == Some(true)).collect();
         let picked: Vec<&Entry> = files
@@ -527,10 +566,10 @@ impl Snapshot {
             Snapshot::read_git(repo, &picked)?
         }
         .into_iter();
-        Ok(fits
-            .into_iter()
-            .map(|f| f.then(|| got.next()).flatten())
-            .collect())
+        for (i, fits) in left.into_iter().zip(fits) {
+            out[i] = fits.then(|| got.next()).flatten();
+        }
+        Ok(out)
     }
 
     fn cat(repo: &Path, how: &str, files: &[&Entry]) -> Result<Vec<u8>, String> {
@@ -593,7 +632,7 @@ const KEEP_LISTS: usize = 12;
 
 #[derive(Default)]
 struct Kept {
-    lists: Vec<(PathBuf, String, Vec<Entry>)>,
+    lists: Vec<Listed>,
     files: std::collections::HashMap<String, Vec<u8>>,
     bytes: usize,
 }
@@ -602,19 +641,29 @@ impl Kept {
     fn list(&self, repo: &Path, rev: &str) -> Option<Vec<Entry>> {
         self.lists
             .iter()
-            .find(|(p, r, _)| p == repo && r == rev)
-            .map(|(_, _, e)| e.clone())
+            .find(|l| l.repo == repo && l.rev == rev)
+            .map(|l| l.entries.clone())
     }
 
-    fn keep_list(&mut self, repo: &Path, rev: &str, entries: &[Entry]) {
+    fn keep_list(
+        &mut self,
+        repo: &Path,
+        rev: &str,
+        entries: &[Entry],
+        dirs: Vec<(String, String)>,
+    ) {
         if self.list(repo, rev).is_some() {
             return;
         }
         if self.lists.len() >= KEEP_LISTS {
             self.lists.remove(0);
         }
-        self.lists
-            .push((repo.to_path_buf(), rev.to_string(), entries.to_vec()));
+        self.lists.push(Listed {
+            repo: repo.to_path_buf(),
+            rev: rev.to_string(),
+            entries: entries.to_vec(),
+            dirs,
+        });
     }
 
     fn keep_file(&mut self, oid: &str, bytes: &[u8]) {
@@ -628,6 +677,136 @@ impl Kept {
         self.bytes += bytes.len();
         self.files.insert(oid.to_string(), bytes.to_vec());
     }
+}
+
+#[derive(Clone)]
+struct Listed {
+    repo: PathBuf,
+    rev: String,
+    entries: Vec<Entry>,
+    dirs: Vec<(String, String)>,
+}
+
+fn grown(repo: &Path, rev: &str) -> Option<Listed> {
+    let old = kept(|k| k.lists.iter().rev().find(|l| l.repo == repo).cloned());
+    let old = old.unwrap_or_else(|| Listed {
+        repo: repo.to_path_buf(),
+        rev: String::new(),
+        entries: Vec::new(),
+        dirs: Vec::new(),
+    });
+    let objects = crate::git::objects(repo, &crate::git::Opts::new(GIT_TIME).read_only())?;
+    let known: std::collections::HashMap<&str, &str> = old
+        .dirs
+        .iter()
+        .map(|(p, o)| (o.as_str(), p.as_str()))
+        .collect();
+    let mut new = Listed {
+        repo: repo.to_path_buf(),
+        rev: rev.to_string(),
+        entries: Vec::with_capacity(old.entries.len() + 1),
+        dirs: Vec::with_capacity(old.dirs.len() + 1),
+    };
+    let top = objects.tree_of(rev)?;
+    walk_objects(&objects, &top, "", 0, (&old, &known), &mut new)?;
+    Some(new)
+}
+
+fn walk_objects(
+    objects: &crate::git::objects::Objects,
+    tree: &str,
+    dir: &str,
+    depth: usize,
+    old: (&Listed, &std::collections::HashMap<&str, &str>),
+    new: &mut Listed,
+) -> Option<()> {
+    if depth > 64 {
+        return None;
+    }
+    for (mode, name, oid) in objects.tree(tree)? {
+        let path = format!("{dir}{name}");
+        if !safe_rel(&path) {
+            continue;
+        }
+        match mode.as_str() {
+            "40000" => {
+                new.dirs.push((path.clone(), oid.clone()));
+                let Some(was) = old.1.get(oid.as_str()) else {
+                    walk_objects(objects, &oid, &format!("{path}/"), depth + 1, old, new)?;
+                    continue;
+                };
+                let moved = |p: &str| {
+                    let rest = p.strip_prefix(was)?.strip_prefix('/')?;
+                    Some(format!("{path}/{rest}"))
+                };
+                new.entries.extend(old.0.entries.iter().filter_map(|e| {
+                    Some(Entry {
+                        path: moved(&e.path)?,
+                        oid: e.oid.clone(),
+                    })
+                }));
+                new.dirs.extend(
+                    old.0
+                        .dirs
+                        .iter()
+                        .filter_map(|(p, o)| Some((moved(p)?, o.clone()))),
+                );
+            }
+            "100644" | "100755" | "100664" => new.entries.push(Entry {
+                path,
+                oid: Some(oid),
+            }),
+            "120000" | "160000" => {}
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
+fn plainly(repo: &Path, files: &[(usize, &Entry)]) -> Vec<Option<Vec<u8>>> {
+    let opts = crate::git::Opts::new(GIT_TIME).read_only();
+    let Some(objects) = crate::git::objects(repo, &opts) else {
+        return vec![None; files.len()];
+    };
+    let mut real: std::collections::HashMap<&str, bool> = Default::default();
+    for (_, e) in files {
+        for (at, _) in e.path.match_indices('/') {
+            let dir = &e.path[..at];
+            if !real.contains_key(dir) {
+                let up = dir.rfind('/').is_none_or(|n| real[&dir[..n]]);
+                let ok = up
+                    && std::fs::symlink_metadata(native_in(repo, dir))
+                        .is_ok_and(|m| m.is_dir() && !crate::isolate::is_link(&m));
+                real.insert(dir, ok);
+            }
+        }
+    }
+    let one = |(_, e): &(usize, &Entry)| {
+        let oid = e.oid.as_deref()?;
+        let near = plain_text(&e.path) && e.path.rfind('/').is_none_or(|n| real[&e.path[..n]]);
+        near.then(|| crate::git::objects::same_file(&native_in(repo, &e.path), oid))
+            .flatten()
+            .or_else(|| {
+                let (kind, body) = objects.read(oid)?;
+                (kind == "blob").then_some(body)
+            })
+    };
+    if files.len() < 16 {
+        return files.iter().map(one).collect();
+    }
+    let parts: Vec<&[(usize, &Entry)]> = files.chunks(files.len().div_ceil(4)).collect();
+    super::spread::few(&parts, |p| p.iter().map(one).collect::<Vec<_>>()).concat()
+}
+
+fn plain_text(path: &str) -> bool {
+    let low = path.to_ascii_lowercase();
+    [".md", ".txt", ".csv", ".tsv"]
+        .iter()
+        .any(|e| low.ends_with(e))
+}
+
+fn native_in(repo: &Path, path: &str) -> PathBuf {
+    path.split('/').fold(repo.to_path_buf(), |p, s| p.join(s))
 }
 
 fn kept<T>(f: impl FnOnce(&mut Kept) -> T) -> T {
@@ -1001,13 +1180,114 @@ mod kept_tests {
         let (second, n) = all(&repo);
         assert!(second.contains(&pair("company/값.md", "가격은 1,000만 원\n")));
         assert!(second.contains(&pair("company/빈.md", "")));
-        assert_eq!(n, 2);
+        assert_eq!(n, 0);
         assert_eq!(all(&repo), (second, 0));
         ok(&repo, &["reset", "-q", "--hard", "HEAD~1"]);
         assert_eq!(all(&repo).0, first);
         std::fs::remove_file(repo.join("company/빈.md")).unwrap();
         commit();
         assert_eq!(all(&repo).0, [pair("company/값.md", "가격은 900만 원\n")]);
+    }
+
+    #[test]
+    fn 이어_만든_목록은_git의_것과_같다() {
+        let s = crate::scratch::Scratch::new("이어 만든 목록");
+        let repo = s.join("회사 지식");
+        for d in [
+            "company/rules",
+            "roles/영업",
+            "roles/개발 담당",
+            "board/cards",
+        ] {
+            std::fs::create_dir_all(repo.join(d)).unwrap();
+        }
+        let put = |name: &str, text: &str| std::fs::write(repo.join(name), text).unwrap();
+        ok(&repo, &["init", "-q", "-b", "main"]);
+        ok(&repo, &["config", "core.autocrlf", "false"]);
+        for (n, d) in [
+            "company/rules",
+            "roles/영업",
+            "roles/개발 담당",
+            "board/cards",
+            "company",
+        ]
+        .iter()
+        .enumerate()
+        {
+            for i in 0..5 {
+                put(&format!("{d}/글 {i}.md"), &format!("# {n}\n\n- 줄 {i}\n"));
+            }
+        }
+        std::fs::create_dir_all(repo.join("가")).unwrap();
+        for f in ["가.md", "가/속.md", "가0.md", "가-.md"] {
+            put(f, f);
+        }
+        let commit = |what: &str| {
+            ok(&repo, &["add", "-A"]);
+            ok(&repo, &["commit", "-q", "--allow-empty", "-m", what]);
+        };
+        let look = |what: &str, starts: Option<usize>| {
+            let (got, n) = all(&repo);
+            let list = ok(
+                &repo,
+                &["-c", "core.quotepath=false", "ls-tree", "-r", "-z", "HEAD"],
+            );
+            let want: Vec<(String, String)> = list
+                .split('\0')
+                .filter(|r| r.starts_with("100"))
+                .map(|r| {
+                    let (meta, path) = r.split_once('\t').unwrap();
+                    let id = meta.split(' ').nth(2).unwrap();
+                    (path.to_string(), ok(&repo, &["cat-file", "blob", id]))
+                })
+                .collect();
+            let got: Vec<(String, String)> = got
+                .into_iter()
+                .map(|(p, t)| (p, t.trim_end().to_string()))
+                .collect();
+            let want: Vec<(String, String)> = want
+                .into_iter()
+                .map(|(p, t)| (p, t.trim_end().to_string()))
+                .collect();
+            assert_eq!(got, want, "{what}");
+            if let Some(starts) = starts {
+                assert_eq!(n, starts, "{what}");
+            }
+        };
+        commit("처음");
+        look("처음", Some(0));
+        put("company/rules/글 1.md", "- 고친 줄\n");
+        commit("고침");
+        look("고침", Some(0));
+        commit("빈 커밋");
+        look("빈 커밋", Some(0));
+        std::fs::create_dir_all(repo.join("새 자리/깊은")).unwrap();
+        std::fs::rename(repo.join("roles/영업"), repo.join("새 자리/깊은/영업")).unwrap();
+        std::fs::remove_file(repo.join("가.md")).unwrap();
+        put("새 자리/깊은/영업/글 9.md", "- 새 줄\n");
+        commit("옮기고 지우고 더함");
+        look("옮기고 지우고 더함", Some(0));
+        let id = ok(&repo, &["rev-parse", "HEAD:가0.md"]).trim().to_string();
+        let head = ok(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+        for (mode, id, name) in [("120000", &id, "이음"), ("160000", &head, "딸린 것")] {
+            let add = format!("{mode},{id},{name}");
+            ok(&repo, &["update-index", "--add", "--cacheinfo", &add]);
+        }
+        ok(&repo, &["commit", "-q", "-m", "링크"]);
+        look("링크", Some(0));
+        ok(&repo, &["reset", "-q", "--hard", "HEAD~1"]);
+        look("되돌림", None);
+        put("company/글 2.md", "- 커밋한 줄\n");
+        commit("또 고침");
+        put("company/글 2.md", "- 몰래 바꾼 줄\n");
+        look("작업 폴더만 다름", Some(0));
+        put("company/글 3.md", "- 묶을 줄\n");
+        commit("묶기 앞");
+        ok(&repo, &["gc", "-q", "--prune=now"]);
+        look("묶은 뒤", Some(1));
+        put("company/글 3.md", "- 묶은 뒤의 줄\n");
+        commit("묶은 뒤 고침");
+        look("묶은 뒤 고침", Some(0));
     }
 
     #[test]
@@ -1022,7 +1302,7 @@ mod kept_tests {
             assert!(k.files.contains_key(&i.to_string()));
         }
         for i in 0..KEEP_LISTS + 5 {
-            k.keep_list(Path::new("가"), &i.to_string(), &[]);
+            k.keep_list(Path::new("가"), &i.to_string(), &[], Vec::new());
         }
         assert_eq!(k.lists.len(), KEEP_LISTS);
         assert!(
