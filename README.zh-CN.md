@@ -10,6 +10,8 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文**
 
+**目前还是预览版。在 1.0 之前，功能可能会变，也可能出问题。**
+
 </div>
 
 <img src="media/home.png" alt="Dendra 首页：问候、需要你看的卡片，还有三个小灰尘伙伴">

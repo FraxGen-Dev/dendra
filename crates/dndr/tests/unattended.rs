@@ -86,7 +86,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-const RULES: &str = "# 넘기기\n\n## 규칙\n- 기획 → 개발: 기획대로 만든 것이 시험을 통과한다\n\n## 상한\n- 넘기는 횟수: 3\n- 비용(USD): 1\n- 권한 방식: dontAsk\n";
+const RULES: &str = "# 넘기기\n\n## 규칙\n- 기획 ⇒ 개발: 기획대로 만든 것이 시험을 통과한다\n\n## 상한\n- 넘기는 횟수: 3\n- 비용(USD): 1\n- 권한 방식: dontAsk\n";
 
 fn world() -> World {
     let n = SystemTime::now()

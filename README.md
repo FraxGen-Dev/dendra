@@ -10,6 +10,8 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md)
 
+**Early preview: Dendra is not 1.0 yet, and things may change or break before then.**
+
 </div>
 
 <img src="media/home.png" alt="Dendra's home screen: a greeting, the cards to look at, and three small dust friends">

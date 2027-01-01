@@ -290,6 +290,27 @@ impl Source for crate::session::Sessions {
         self.turn_chain_of(&peer).map(|chain| !chain.is_empty())
     }
 
+    #[cfg(target_os = "linux")]
+    fn in_turn(
+        &self,
+        client: std::net::SocketAddrV4,
+        server: std::net::SocketAddrV4,
+    ) -> Option<bool> {
+        if !self.any_turn() {
+            return Some(false);
+        }
+        let (peers, sure) = dendra_core::ipc::tcp_holders(client, server)?;
+        for p in &peers {
+            match self.turn_chain_of(p) {
+                Some(chain) if chain.is_empty() => {}
+                Some(_) if sure => return Some(true),
+                None if !sure && !p.alive() => {}
+                _ => return None,
+            }
+        }
+        Some(false)
+    }
+
     fn answer(&self, req: &Request) -> Response {
         crate::answer(req, self)
     }

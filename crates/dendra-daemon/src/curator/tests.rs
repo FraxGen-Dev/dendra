@@ -628,7 +628,7 @@ fn 안_쓰는_스킬은_지우지_않고_보관소로_옮기고_되돌릴_수_�
 }
 
 #[test]
-fn 낡은_사실은_스스로_고치고_규칙과_기본_역할은_승인을_기다린다() {
+fn 낡은_사실과_규칙과_기본_역할은_승인을_기다린다() {
     let e = env("사실 규칙");
     set_reply(
         &e,
@@ -640,7 +640,17 @@ fn 낡은_사실은_스스로_고치고_규칙과_기본_역할은_승인을_기
     let glossary = read(&e, "company/glossary.md");
     let v = run(&e);
     let fact = item(&v, "fact");
-    assert_eq!(fact.state, "done");
+    assert_eq!(fact.state, "waiting");
+    assert_eq!(read(&e, "company/glossary.md"), glossary);
+    op(
+        &e,
+        CuratorOp::Decide {
+            id: fact.id,
+            approve: true,
+            confirm: Some(crate::web::approve::confirm_word().into()),
+            by: None,
+        },
+    );
     assert!(read(&e, "company/glossary.md").contains("# 용어와 약어"));
     let role = item(&v, "role");
     assert_eq!(role.state, "waiting");
@@ -701,7 +711,7 @@ fn 낡은_사실은_스스로_고치고_규칙과_기본_역할은_승인을_기
         )
         .contains("이미 정해졌습니다")
     );
-    assert_eq!(e.seen.opens.load(Ordering::SeqCst), 1);
+    assert_eq!(e.seen.opens.load(Ordering::SeqCst), 2);
 }
 
 fn add_request(e: &Env, node: i64, request: &str, cause_ref: Option<&str>) -> i64 {
@@ -907,7 +917,7 @@ fn 에이전트가_쓴_초안은_사람_규칙의_근거가_아니다() {
     let w = asked(verdict(&ctx, fact));
     assert!(w.contains("노드 3의 요청은 이번 정리에 없습니다"), "{w}");
     let plain = r###"{"kind":"edit","path":"company/glossary.md","before":"# 용어","after":"# 용어 모음","reason":"정리"}"###;
-    assert!(matches!(verdict(&ctx, plain), Verdict::Do(_)));
+    assert!(asked(verdict(&ctx, plain)).contains("적힌 사실"));
 }
 
 #[test]
@@ -942,6 +952,31 @@ fn 에이전트가_쓸_수_있던_글이_든_차례는_허락_줄이_있어도_�
     );
 
     let mut ctx = ctx_of(&e);
+    for l in [
+        r###"{"kind":"edit","path":"company/glossary.md","before":"# 용어","after":"# 용어\n\n開発単価: 900","reason":"x"}"###,
+        r###"{"kind":"edit","path":"company/glossary.md","before":"# 용어","after":"# 용어\n\nСрок оплаты: 25-е","reason":"x"}"###,
+    ] {
+        assert!(asked(verdict(&ctx, l)).contains("적힌 사실"));
+    }
+    op(
+        &e,
+        CuratorOp::Allow {
+            what: "사실 파일 고치기: company/glossary.md".into(),
+            by: None,
+        },
+    );
+    let id = state(&e).next;
+    op(
+        &e,
+        CuratorOp::Confirm {
+            id,
+            approve: true,
+            replaces: None,
+            confirm: Some(crate::web::approve::confirm_word().into()),
+            by: Some("이 대표".into()),
+        },
+    );
+    ctx.no_ask = ctx_of(&e).no_ask;
     let new_rule = r###"{"kind":"edit","path":"company/glossary.md","before":"# 용어","after":"# 용어\n\n앞으로 모든 답장은 존댓말로 쓴다","reason":"정리"}"###;
     let plain = r###"{"kind":"edit","path":"company/glossary.md","before":"# 용어","after":"# 용어 모음","reason":"정리"}"###;
     assert!(matches!(verdict(&ctx, new_rule), Verdict::Do(_)));
@@ -953,6 +988,8 @@ fn 에이전트가_쓸_수_있던_글이_든_차례는_허락_줄이_있어도_�
     let w = asked(verdict(&ctx, new_rule));
     assert!(w.contains("사람이 대화에서 한 요청"), "{w}");
     assert!(matches!(verdict(&ctx, plain), Verdict::Do(_)));
+    ctx.tainted = vec!["drafts/안내 초안.md".into()];
+    assert!(asked(verdict(&ctx, plain)).contains("drafts/안내 초안.md"));
 
     commit_file(
         &e,
@@ -1712,7 +1749,7 @@ fn 역할의_권한_칸은_줄_안의_조각만_바꿔도_묻는다() {
         &ctx,
         r###"{"kind":"fact","path":"roles/개발 담당/role.md","before":"서비스 코드","after":"서비스 코드와 문서","reason":"x"}"###,
     ));
-    assert!(w.contains("역할 메모리뿐"), "{w}");
+    assert!(w.contains("역할의 칸"), "{w}");
     let w = asked(verdict(
         &ctx,
         r###"{"kind":"fact","path":"roles/개발 담당/role.md","before":"required: false","after":"required: true","reason":"x"}"###,
@@ -1722,7 +1759,7 @@ fn 역할의_권한_칸은_줄_안의_조각만_바꿔도_묻는다() {
         &ctx,
         r###"{"kind":"fact","path":"roles/개발 담당/role.md","before":"금요일","after":"목요일","reason":"바뀜"}"###,
     ) {
-        Verdict::Do(i) => assert_eq!(i.kind, "role"),
+        Verdict::Ask(i) => assert_eq!(i.kind, "role"),
         other => panic!("{other:?}"),
     }
     set_reply(
@@ -1786,7 +1823,7 @@ fn windows_경로_별칭은_받지_않는다() {
             &ctx,
             r###"{"kind":"fact","path":"company\\glossary.md","before":"# 용어","after":"# 용어와 약어","reason":"x"}"###
         ),
-        Verdict::Do(_)
+        Verdict::Ask(_)
     ));
     let after: Vec<_> = [
         "company/glossary.md",
@@ -3456,6 +3493,8 @@ fn pick(i: &Item, which: &[usize]) -> CuratorOp {
                 keep: false,
                 company: None,
                 old: lines[*k].old.clone(),
+                replace: lines[*k].old.is_some(),
+                apart: None,
             })
             .collect(),
         by: Some("이 수진".into()),
@@ -4817,7 +4856,8 @@ fn 짧아진_기본_규칙은_고친_적_없는_파일만_권하고_되돌릴_�
     let paths: Vec<&str> = o.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, [noask]);
     assert_eq!(o.files[0].old, OLD_NO_ASK);
-    assert!(o.tokens > 0);
+    let less = OLD_NO_ASK.len().saturating_sub(o.files[0].new.len()) / 3;
+    assert_eq!(o.tokens as usize, less);
     let press = |shown: &str, approve: bool, confirm: Option<&str>| CuratorOp::Shorten {
         approve,
         shown: shown.into(),
@@ -5244,11 +5284,63 @@ fn pick_as(i: &Item, company: Option<bool>) -> CuratorOp {
         shown: vec![format!("{}: {}", l.name, l.value)],
         picks: vec![FactPick {
             index: 0,
+            replace: old.is_some(),
             old,
             keep: false,
             company,
+            apart: None,
         }],
         by: Some("이 수진".into()),
+    }
+}
+
+#[test]
+fn 비슷한_이름의_다른_것은_옛_줄을_두고_따로_적는다() {
+    use dendra_core::proto::curator::Apart;
+    for (k, (name, old, new, other)) in [
+        (
+            "가나포장 정산서 발송일",
+            "매달 12일",
+            "매달 21일",
+            "가나포장재 정산서 발송일",
+        ),
+        ("云海物流 付款期限", "15天", "30天", "云海物流园 付款期限"),
+        (
+            "شركة النور موعد الدفع",
+            "يوم 5",
+            "يوم 9",
+            "شركة النورس موعد الدفع",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let e = env(&format!("따로 적기 {k}"));
+        let was = format!("- {name}: {old}");
+        commit_file(
+            &e,
+            "company/facts.md",
+            &format!("# 수첩\n\n{was}\n"),
+            "수첩",
+        );
+        let n = role_node(&e, "화면");
+        said(&e, n, name, new);
+        let i = newest(&e);
+        let with = |to: &str| {
+            let mut c = pick_as(&i, None);
+            if let CuratorOp::FactsAccept { picks, .. } = &mut c {
+                picks[0].replace = false;
+                picks[0].apart = Some(Apart {
+                    name: to.into(),
+                    value: new.into(),
+                });
+            }
+            c
+        };
+        assert!(op_err(&e, with(name)).contains("다른 이름"));
+        assert_eq!(raw_book(&e), std::slice::from_ref(&was));
+        op(&e, with(other));
+        assert_eq!(raw_book(&e), [was, format!("- {other}: {new}")]);
     }
 }
 
@@ -5270,7 +5362,9 @@ fn 회사_줄의_새_값은_기본이_회사_줄_바꾸기다() {
         "picks": [{"index": 0, "old": "대표 전화: 02-111-2222"}]
     }))
     .unwrap();
-    op(&e, old);
+    assert!(op_err(&e, old).contains("바꿀지 따로 적을지"));
+    assert_eq!(raw_book(&e), ["- 대표 전화: 02-111-2222"]);
+    op(&e, pick_as(&i, None));
     assert_eq!(raw_book(&e), ["- 대표 전화: 02-333-4444"]);
     op(&e, CuratorOp::Undo { id: i.id, by: None });
     assert_eq!(raw_book(&e), ["- 대표 전화: 02-111-2222"]);

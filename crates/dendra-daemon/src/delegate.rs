@@ -700,6 +700,9 @@ fn caps(
     reserved: u64,
 ) -> (Vec<String>, Option<u64>) {
     let mut stop = Vec::new();
+    if let Some(line) = &rules.unread {
+        stop.push(t!("상한을 읽지 못했다({line})", line = line));
+    }
     if let Some(max) = rules.max_delegations
         && count >= max
     {

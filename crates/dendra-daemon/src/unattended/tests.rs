@@ -861,9 +861,9 @@ required: false
 # 넘기기
 
 ## 규칙
-- 기획 → 개발: 기획대로 만든 것이 시험을 통과한다
-- 개발 → 검증
-- 검증 → 배포 담당: 운영 서버에 올린다
+- 기획 ⇒ 개발: 기획대로 만든 것이 시험을 통과한다
+- 개발 ⇒ 검증
+- 검증 ⇒ 배포 담당: 운영 서버에 올린다
 
 ## 상한
 - 넘기는 횟수: 2
@@ -1022,7 +1022,7 @@ fn 구독_로그인이면_넘기기를_준비만_하고_한_번_누르면_시작
     let m = err(&e, Request::ReadyStart { id: r.id, by: None });
     assert!(m.contains("멈춤 조건"), "{m}");
     assert_eq!(e.s.store().ready(r.id).unwrap().unwrap().state, "waiting");
-    std::fs::write(&p, RULES.replace("- 기획 → 개발:", "- 기획 → 개발 (승인):")).unwrap();
+    std::fs::write(&p, RULES.replace("- 기획 ⇒ 개발:", "- 기획 ⇒ 개발 (승인):")).unwrap();
     let m = err(&e, Request::ReadyStart { id: r.id, by: None });
     assert!(m.contains("(승인)"), "{m}");
     std::fs::write(&p, RULES).unwrap();

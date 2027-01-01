@@ -10,6 +10,8 @@
 
 [English](README.md) | **한국어** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md)
 
+**아직 시험판입니다. 1.0 전에는 바뀌거나 잘 안 되는 것이 있을 수 있습니다.**
+
 </div>
 
 <img src="media/home.ko.png" alt="Dendra 첫 화면: 인사, 봐야 할 카드, 작은 먼지 친구 셋">

@@ -799,6 +799,8 @@ fn 빠지는_옛_조건은_보이고_그대로_두고_적을_수_있다() {
                 old: lines[0].old.clone(),
                 keep: true,
                 company: None,
+                replace: true,
+                apart: None,
             }],
             by: Some("홍길동".into()),
         },

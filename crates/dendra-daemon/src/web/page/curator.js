@@ -448,6 +448,8 @@
   const unticked = new Set();
   const wide = new Map();
   const whose = name => t('역할 {name}', { name });
+  const choice = new Map();
+  const apart = new Map();
   function factsItem(it) {
     const lines = (it.change || {}).lines || [];
     const keyOf = l => it.id + ':' + l.name + ':' + l.value + ':' + (l.owner || '');
@@ -455,7 +457,26 @@
     const no = el('button', { type: 'button' }, t('적지 않기'));
     let busy = false;
     const boxes = [];
-    const sync = () => { yes.disabled = busy || boxes.every(b => !b.checked); no.disabled = busy; };
+    const oldOf = l => (l.owner && (wide.has(keyOf(l)) ? wide.get(keyOf(l)) : !!l.wide) ? l.old_company : l.wide ? null : l.old) || null;
+    const choiceKey = l => keyOf(l) + '<' + (oldOf(l) || '');
+    const apartOf = l => apart.get(choiceKey(l)) || { name: l.name, value: l.bare || l.value };
+    const same = (a, b) => a.trim().normalize('NFC').toLowerCase() === b.trim().normalize('NFC').toLowerCase();
+    const settled = l => {
+      if (!oldOf(l)) return true;
+      const c = choice.get(choiceKey(l));
+      const a = apartOf(l);
+      return c === 'swap' || (c === 'apart' && !!a.name.trim() && !!a.value.trim() && !same(a.name, l.name));
+    };
+    const wait = el('p', { class: 'aask', role: 'status' });
+    const sync = () => {
+      const open = lines.some((l, k) => boxes[k].checked && !settled(l));
+      yes.disabled = busy || open || boxes.every(b => !b.checked); no.disabled = busy;
+      const unnamed = open && lines.every((l, k) => !boxes[k].checked || settled(l) || choice.get(choiceKey(l)) === 'apart');
+      wait.textContent = !open ? '' : unnamed ? t('따로 적을 이름을 옛 줄과 다르게 고치면 기억할 수 있습니다.')
+        : t('이미 적힌 줄이 있습니다. 바꿀지 따로 적을지 고르면 기억할 수 있습니다.');
+      wait.hidden = !open;
+      if (links.el) links.el.hidden = lines.some(oldOf) && !lines.some((l, k) => boxes[k].checked && oldOf(l) && choice.get(choiceKey(l)) === 'swap');
+    };
     const rows = lines.map((l, k) => {
       const id = 'fact-' + it.id + '-' + k + '-' + Math.random().toString(36).slice(2, 7);
       const box = el('input', { type: 'checkbox', id });
@@ -474,22 +495,62 @@
       }
       const before = el('div', {});
       const also = el('div', {});
+      const from = l.from ? el('p', { class: 'fact-from', dir: 'auto' }, t('말한 곳: "{from}"', { from: l.from })) : null;
+      box.setAttribute('aria-label', bookLine(l));
+      const tidy = () => {
+        now.hidden = !!oldOf(l) && choice.get(choiceKey(l)) === 'apart';
+        if (from) from.hidden = !!oldOf(l);
+      };
       const companyWide = () => (wide.has(keyOf(l)) ? wide.get(keyOf(l)) : !!l.wide);
       const drawn = () => {
         const all = !!l.owner && companyWide();
-        const old = all ? l.old_company : l.wide ? null : l.old;
-        before.replaceChildren(...(old ? [el('p', { class: 'fact-old', dir: 'auto' }, t('지금: {line}', { line: old })),
-          el('p', { class: 'fact-tag' }, t('새 값으로 바꾸기'))] : []));
+        const old = oldOf(l);
+        before.replaceChildren(...(old ? [pair(l, old, id)] : []));
         also.replaceChildren(...(!all && l.old_company
           ? [el('p', { class: 'fact-from', dir: 'auto' }, t('회사 전체의 줄은 그대로 둡니다: {line}', { line: l.old_company }))] : []));
-        if (keep) keep.hidden = !!l.owner && all !== !!l.wide;
+        if (keep) keep.hidden = (!!l.owner && all !== !!l.wide) || choice.get(choiceKey(l)) === 'apart';
+        tidy();
+      };
+      const pair = (l, old, id) => {
+        const ck = choiceKey(l);
+        const a = apartOf(l);
+        const field = (key, label, max) => {
+          const i = el('input', { type: 'text', maxlength: max, dir: 'auto', 'aria-label': label });
+          i.value = a[key];
+          i.addEventListener('input', () => { a[key] = i.value; apart.set(ck, a); sync(); });
+          return el('label', {}, el('span', {}, label), i);
+        };
+        const form = el('div', { class: 'fact-apart' },
+          el('p', { class: 'fact-tag' }, t('옛 줄과 가려지게 이름을 고쳐 적으십시오. 옛 줄은 그대로 둡니다.')),
+          field('name', t('이름'), '40'), field('value', t('값'), '160'));
+        form.hidden = choice.get(ck) !== 'apart';
+        const way = (v, text) => {
+          const r = el('input', { type: 'radio', name: id + '-way', value: v });
+          r.checked = choice.get(ck) === v;
+          r.addEventListener('change', () => {
+            choice.set(ck, v);
+            form.hidden = v !== 'apart';
+            if (keep) keep.hidden = v === 'apart';
+            tidy();
+            sync();
+            if (v === 'apart') form.querySelector('input').focus();
+          });
+          return el('label', { class: 'fact-way' }, r, el('span', {}, text));
+        };
+        return el('div', {},
+          el('div', { class: 'fact-pair' },
+            el('div', {}, el('p', { class: 'fact-tag' }, t('지금 적힌 줄')), el('p', { dir: 'auto' }, old)),
+            el('div', {}, el('p', { class: 'fact-tag' }, l.from ? t('이번에 한 말') : t('새 값')), el('p', { dir: 'auto' }, l.from || l.value))),
+          el('fieldset', { class: 'fact-ways' }, el('legend', {}, t('같은 것입니까?')),
+            way('swap', t('같은 것입니다. 이 줄을 새 값으로 바꾸기')), way('apart', t('다른 것이라 따로 적기'))),
+          form);
       };
       let owned = null;
       if (l.owner) {
         const wid = id + '-own';
         const b = el('input', { type: 'checkbox', id: wid });
         b.checked = !companyWide();
-        b.addEventListener('change', () => { wide.set(keyOf(l), !b.checked); drawn(); });
+        b.addEventListener('change', () => { wide.set(keyOf(l), !b.checked); drawn(); sync(); });
         owned = el('label', { for: wid, class: 'keep-old', dir: 'auto' }, b, ' ', t('역할 {name}만의 것으로 적기', { name: l.owner }));
       }
       drawn();
@@ -498,7 +559,7 @@
         now,
         owned,
         also,
-        l.from ? el('p', { class: 'fact-from', dir: 'auto' }, t('말한 곳: "{from}"', { from: l.from })) : null,
+        from,
         l.pasted ? el('p', { class: 'fact-tag' }, t('붙여 넣은 긴 글에서 왔습니다. 남이 쓴 글이면 맞는지 확인하세요.')) : null,
         lost ? lostNote(lost, keep) : null));
     });
@@ -513,10 +574,11 @@
     yes.addEventListener('click', async () => {
       const picks = lines.map((l, k) => {
         const keep = kept.has(keyOf(l)) ? { keep: true } : {};
-        if (!l.owner) return { index: k, old: l.old || null, ...keep };
+        const old = oldOf(l);
         const all = wide.has(keyOf(l)) ? wide.get(keyOf(l)) : !!l.wide;
-        const old = all ? l.old_company : l.wide ? null : l.old;
-        return { index: k, old: old || null, company: all, ...(all === !!l.wide ? keep : {}) };
+        const to = l.owner ? { company: all } : {};
+        if (old && choice.get(choiceKey(l)) === 'apart') return { index: k, old: null, apart: apartOf(l), ...to };
+        return { index: k, old, replace: !!old && choice.get(choiceKey(l)) === 'swap', ...to, ...(!l.owner || all === !!l.wide ? keep : {}) };
       }).filter((p, k) => boxes[k].checked);
       busy = true; sync();
       try { await act('/api/facts/accept', { id: it.id, shown: lines.map(bookLine), picks, links: links.keys() }, t('회사 수첩에 적었습니다. 다음 일부터 씁니다.')); }
@@ -535,6 +597,7 @@
       ...group(true, mixed ? t('해 본 일') : null),
       links.el,
       el('p', { class: 'muted' }, t('적으면 다음 일부터 씁니다. 되돌릴 수 있습니다.')),
+      wait,
       el('div', { class: 'actions ready-go' }, yes, no));
   }
 
@@ -814,8 +877,8 @@
 
   function shorterItem(s) {
     const title = s.tokens
-      ? t('기본 규칙이 짧아졌습니다. 약 {n}토큰을 아낍니다', { n: (Math.round(s.tokens / 10) * 10).toLocaleString() })
-      : t('기본 규칙이 짧아졌습니다');
+      ? t('기본 규칙의 새 글이 있습니다. 약 {n}토큰을 아낍니다', { n: (Math.round(s.tokens / 10) * 10).toLocaleString() })
+      : t('기본 규칙의 새 글이 있습니다');
     const yes = el('button', { type: 'button', class: 'primary', disabled: true }, t('바꾸기'));
     const no = el('button', { type: 'button' }, t('그대로 두기'));
     const tc = typedConfirm(on => { yes.disabled = !on; });
@@ -832,7 +895,7 @@
     const files = (s.files || []).flatMap(f => [head(f.path), diffList(nm(f.path), lineDiff(f.old, f.new))]);
     return el('article', { class: 'grp aitem', 'aria-label': title },
       el('h3', { class: 'atitle' }, title),
-      el('p', { class: 'areason' }, t('고친 적 없는 파일만입니다. 뜻과 막는 것은 그대로이고 나중에 뺄 수 있습니다.')),
+      el('p', { class: 'areason' }, t('고친 적 없는 파일만입니다. 바뀐 말은 아래에서 보십시오. 나중에 뺄 수 있습니다.')),
       keepOpen(el('details', { class: 'adet' }, el('summary', {}, t('바꿔 보기')), ...files,
         el('div', { class: 'decide' }, el('label', { for: tc.input.id }, before, el('b', {}, CONFIRM_WORD), after || ''), tc.input, tc.msg,
           el('div', { class: 'actions' }, yes, no))), 'curator:shorter:' + s.shown));

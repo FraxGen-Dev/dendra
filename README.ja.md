@@ -10,6 +10,8 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-CN.md)
 
+**まだ試験版です。1.0 までは、変わったりうまく動かなかったりすることがあります。**
+
 </div>
 
 <img src="media/home.png" alt="Dendra のホーム画面：あいさつ、確認が必要なカード、小さなホコリの友だち 3 匹">

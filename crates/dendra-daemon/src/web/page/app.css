@@ -1393,6 +1393,16 @@ textarea.clip { position: fixed; left: -9999px; top: 0; }
 .fact-old { color: var(--label2); text-decoration: line-through; }
 .fact-tag { font-size: 12px; color: var(--label2); }
 .fact-from { margin-top: 2px; font-size: 12px; color: var(--label2); }
+.fact-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.fact-pair > div { padding: 8px 10px; border-radius: 8px; background: var(--raised); }
+.fact-ways { border: 0; margin: 0 0 8px; padding: 0; }
+.fact-ways legend { padding: 0; font-weight: 600; }
+.fact-way { display: flex; gap: 8px; align-items: center; min-height: 32px; }
+.fact-way input { margin: 0; }
+.fact-apart { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.fact-apart[hidden] { display: none; }
+.fact-apart label { display: flex; flex-direction: column; gap: 2px; }
+.fact-apart input { margin: 0; }
 
 .putin > p { margin: 0 0 8px; font-size: 13px; line-height: 1.55; }
 .putin > .actions { justify-content: flex-end; margin-top: 8px; }

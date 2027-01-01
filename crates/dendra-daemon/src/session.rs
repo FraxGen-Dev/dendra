@@ -961,7 +961,7 @@ impl Sessions {
             let reply = said.map(|m| {
                 use dendra_core::personal::{Reply, reply_for};
                 let company = match repo.as_deref().map(dendra_core::lang::repo) {
-                    Some(dendra_core::lang::Lang::En) => Reply::En,
+                    Some(dendra_core::lang::Lang::En) => Reply::Theirs,
                     _ => Reply::Ko,
                 };
                 reply_for(m, company)
@@ -1919,6 +1919,11 @@ impl Sessions {
 
     fn runs(&self) -> MutexGuard<'_, HashMap<i64, Run>> {
         lock(&self.runs)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn any_turn(&self) -> bool {
+        !self.runs().is_empty()
     }
 
     pub fn start(&self, node_id: i64, cwd: &str) -> Result<Node, String> {
@@ -3255,11 +3260,11 @@ impl Sessions {
         let said = self
             .runs()
             .get(&node_id)
-            .map(|r| r.said)
+            .map(|r| r.said.clone())
             .unwrap_or_default();
         let covered =
             always.is_some() && !asked.detail_cut && crate::always::this_turn(&p.tool, &p.input);
-        if covered && said.rest() {
+        if covered && said.rest(&p.tool, &p.input) {
             let sent = control.answer_permission(
                 &p.request_id,
                 &PermissionAnswer::Allow {
@@ -3404,7 +3409,7 @@ impl Sessions {
             k => k,
         };
         if let Some(r) = self.runs().get_mut(&node_id) {
-            r.said.answer(allow, keep);
+            r.said.answer(allow, keep, &p.tool, &p.input);
         }
         let sent = p.control.answer_permission(request_id, &answer);
         let allowed = allow && sent.is_ok();

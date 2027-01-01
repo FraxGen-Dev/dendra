@@ -11,7 +11,7 @@ use crate::session::Sessions;
 
 pub(super) fn offer(repo: &Path, decided: &[String]) -> Option<Shorter> {
     let mut files = Vec::new();
-    let mut saved = 0usize;
+    let (mut was, mut now) = (0usize, 0usize);
     let mut shown = String::new();
     for path in shorter::paths() {
         let maybe = std::fs::read_to_string(native(repo, path))
@@ -33,7 +33,8 @@ pub(super) fn offer(repo: &Path, decided: &[String]) -> Option<Shorter> {
             company::on_demand(head).is_some() && !company::always_loaded(path)
         });
         if !later {
-            saved += old.len().saturating_sub(new.len());
+            was += old.len();
+            now += new.len();
         }
         shown.push_str(&format!("{path} {} {}\n", version(&old), version(&new)));
         files.push(ShorterFile {
@@ -42,7 +43,7 @@ pub(super) fn offer(repo: &Path, decided: &[String]) -> Option<Shorter> {
             new,
         });
     }
-    let tokens = u32::try_from(saved / 3).unwrap_or(u32::MAX);
+    let tokens = u32::try_from(was.saturating_sub(now) / 3).unwrap_or(u32::MAX);
     (!files.is_empty()).then(|| Shorter {
         shown: version(&shown),
         tokens,
@@ -70,7 +71,7 @@ pub(super) fn decide(
         }
         let what = t_in!(
             dendra_core::lang::repo(&repo),
-            "기본 규칙을 짧은 글로 바꿈({n}개 파일)",
+            "기본 규칙을 새 글로 바꿈({n}개 파일)",
             n = o.files.len()
         )
         .to_string();
@@ -81,7 +82,7 @@ pub(super) fn decide(
             kind: "shorten".into(),
             state: "applied".into(),
             what,
-            why: t!("뜻과 막는 것은 그대로이고 되풀이되는 말만 줄인 글입니다.").to_string(),
+            why: t!("고친 적 없는 기본 규칙 파일을 Dendra의 지금 글로 바꿨습니다.").to_string(),
             ask: None,
             change: Change::Shorten {
                 files: paths.clone(),

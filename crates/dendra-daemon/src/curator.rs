@@ -87,6 +87,7 @@ pub const LABEL_MERGE: (&str, &str) = ("일하는 법 합치기", "merge how-tos
 pub const LABEL_REFRESH: (&str, &str) = ("세션 최신화", "refresh session");
 pub const LABEL_REPLACE: (&str, &str) = ("세션 교체", "replace session");
 pub const LABEL_RULE: (&str, &str) = ("규칙 파일 고치기: ", "edit rule file: ");
+pub const LABEL_FACT: (&str, &str) = ("사실 파일 고치기: ", "edit fact file: ");
 
 const NO_ASK_SECTION: [(Lang, &str); 2] = [(Lang::Ko, "## 목록"), (Lang::En, "## List")];
 const NO_ASK_BY: [(Lang, &str); 2] = [(Lang::Ko, "허락:"), (Lang::En, "allowed by:")];
@@ -2562,19 +2563,38 @@ fn judge_edit(ctx: &Ctx<'_>, a: &Act) -> Verdict {
             }
             let at = text.find(before.as_str()).unwrap_or(0);
             if at < role_head_len(&text) {
-                return ask(
-                    i,
-                    t!(
-                        "역할의 칸(담당, 권한 등)은 사람이 승인합니다. 스스로 고치는 것은 역할 메모리뿐입니다"
-                    ),
-                );
+                return ask(i, t!("역할의 칸(담당, 권한 등)은 사람이 승인합니다"));
             }
         }
-        return match (always, shown) {
-            (Some(_), Some(w)) => ask(i, always_why(w)),
-            (Some(_), None) => ask(i, t!("사람이 승인합니다")),
-            (None, _) => Verdict::Do(i),
-        };
+        if always.is_some() {
+            return ask(
+                i,
+                shown
+                    .map(always_why)
+                    .unwrap_or_else(|| t!("사람이 승인합니다").to_string()),
+            );
+        }
+        if let Some(f) = ctx.tainted.first() {
+            return ask(
+                i,
+                t!(
+                    "이번 정리에 에이전트도 쓸 수 있는 글({file} 등 {n}개)이 들어 있어 사실 고침은 사람이 승인합니다",
+                    file = f,
+                    n = ctx.tainted.len()
+                ),
+            );
+        }
+        let label = (
+            format!("{}{path}", LABEL_FACT.0),
+            format!("{}{path}", LABEL_FACT.1),
+        );
+        return ask_unless_listed(
+            ctx,
+            i,
+            (&label.0, &label.1),
+            t!("적힌 사실을 바꾸는 것은 사람이 승인합니다"),
+            None,
+        );
     }
     let label = (
         format!("{}{path}", LABEL_RULE.0),

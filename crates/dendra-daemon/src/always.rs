@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use dendra_core::paths::final_path;
@@ -268,18 +269,20 @@ impl From<bool> for Keep {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Said {
     yes: u32,
     no: bool,
     rest: bool,
+    seen: BTreeSet<String>,
 }
 
 const TIRED: u32 = 2;
 
 impl Said {
-    pub(crate) fn answer(&mut self, allowed: bool, keep: Keep) {
+    pub(crate) fn answer(&mut self, allowed: bool, keep: Keep, tool: &str, input: &Value) {
         if allowed {
+            self.seen.extend(programs(tool, input).unwrap_or_default());
             self.yes = self.yes.saturating_add(1);
             self.rest |= keep == Keep::Rest && !self.no;
         } else {
@@ -287,12 +290,84 @@ impl Said {
             self.rest = false;
         }
     }
-    pub(crate) fn rest(&self) -> bool {
-        self.rest
+    pub(crate) fn rest(&self, tool: &str, input: &Value) -> bool {
+        self.rest && programs(tool, input).is_some_and(|p| p.iter().all(|x| self.seen.contains(x)))
     }
     pub(crate) fn tired(&self) -> bool {
         !self.no && self.yes >= TIRED
     }
+}
+
+fn programs(tool: &str, input: &Value) -> Option<BTreeSet<String>> {
+    if !matches!(tool, "Bash" | "PowerShell") {
+        return None;
+    }
+    let command = input.get("command").and_then(Value::as_str)?;
+    if command.trim().is_empty() {
+        return None;
+    }
+    let (mut parts, mut now, mut quote, mut before) = (Vec::new(), String::new(), None, '\n');
+    for c in command.chars() {
+        match quote {
+            Some(q) => {
+                if c == '`' || (q == '"' && c == '(' && now.ends_with('$')) {
+                    return None;
+                }
+                if c == q {
+                    quote = None;
+                }
+                now.push(c);
+            }
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                now.push(c);
+            }
+            None if c == '`' => return None,
+            None if matches!(c, '\n' | '\r' | ';' | '|' | '&' | '(' | ')' | '{' | '}') => {
+                parts.push((before, std::mem::take(&mut now)));
+                before = c;
+            }
+            None => now.push(c),
+        }
+    }
+    if quote.is_some() {
+        return None;
+    }
+    parts.push((before, now));
+    let mut out = BTreeSet::new();
+    for (before, p) in &parts {
+        let mut p = p.trim();
+        if tool == "PowerShell" && *before != '&' {
+            while p.starts_with(['$', '['])
+                && let Some((_, right)) = p.split_once('=')
+            {
+                p = right.trim();
+            }
+            if p.starts_with('$') {
+                if let Some((_, name)) = p.rsplit_once('.') {
+                    out.insert(format!(".{}", name.to_lowercase()));
+                }
+                continue;
+            }
+            if p.starts_with(|c: char| c.is_ascii_digit() || "\"'@,-+!".contains(c)) {
+                continue;
+            }
+        }
+        if p.is_empty() {
+            continue;
+        }
+        let first = match p.chars().next() {
+            Some(q @ ('"' | '\'')) => p[1..].split(q).next()?,
+            _ => p.split_whitespace().next()?,
+        };
+        let name = first.rsplit(['/', '\\']).next()?.to_lowercase();
+        let name = [".exe", ".cmd", ".bat", ".ps1", ".com"]
+            .iter()
+            .find_map(|e| name.strip_suffix(e))
+            .unwrap_or(&name);
+        out.insert(name.to_string());
+    }
+    Some(out)
 }
 
 pub(crate) fn this_turn(tool: &str, input: &Value) -> bool {
@@ -790,17 +865,58 @@ mod tests {
     #[test]
     fn 카드_210_두_번_허락한_뒤에만_거절하면_걷는다() {
         let mut s = Said::default();
+        let run = json!({ "command": "python a.py" });
+        let rest = |s: &Said| s.rest("Bash", &run);
         assert!(!s.tired());
-        s.answer(true, Keep::Once);
+        s.answer(true, Keep::Once, "Bash", &run);
         assert!(!s.tired());
-        s.answer(true, Keep::Once);
-        assert!(s.tired() && !s.rest());
-        s.answer(true, Keep::Rest);
-        assert!(s.rest());
-        s.answer(false, Keep::Once);
-        assert!(!s.rest() && !s.tired());
-        s.answer(true, Keep::Rest);
-        assert!(!s.rest());
+        s.answer(true, Keep::Once, "Bash", &run);
+        assert!(s.tired() && !rest(&s));
+        s.answer(true, Keep::Rest, "Bash", &run);
+        assert!(rest(&s));
+        s.answer(false, Keep::Once, "Bash", &run);
+        assert!(!rest(&s) && !s.tired());
+        s.answer(true, Keep::Rest, "Bash", &run);
+        assert!(!rest(&s));
+    }
+
+    #[test]
+    fn 처음_보는_프로그램은_그만_묻기_뒤에도_묻는다() {
+        let c = |c: &str| json!({ "command": c });
+        let mut s = Said::default();
+        s.answer(true, Keep::Once, "PowerShell", &c("python a.py | Out-Null"));
+        s.answer(
+            true,
+            Keep::Rest,
+            "PowerShell",
+            &c("& \"C:\\Program Files\\T\\tool.exe\" x; Copy-Item a b"),
+        );
+        for ok in [
+            "python b.py",
+            "Python.exe -c \"print(1); print(2)\" | out-null",
+            "copy-item c d; tool y",
+            "$x = python b.py; \"끝 $x\"",
+            "$n = 3; $n",
+        ] {
+            assert!(s.rest("PowerShell", &c(ok)), "{ok}");
+        }
+        for no in [
+            "mosquitto_pub -t a -m b",
+            "python b.py; rclone copy a b",
+            "python b.py && 送信 x",
+            "python b.py | tee x",
+            "python \"$(rclone x)\"",
+            "python `rclone x`",
+            "python 'a",
+            "$x = rclone a b",
+            "$x = $y = rclone a b",
+            "& $x",
+            "$w.DownloadString('a')",
+            "[IO.File]::Delete('a')",
+            "",
+        ] {
+            assert!(!s.rest("PowerShell", &c(no)), "{no}");
+        }
     }
 
     #[test]

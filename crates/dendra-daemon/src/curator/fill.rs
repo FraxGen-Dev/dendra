@@ -1508,6 +1508,7 @@ fn put(
                     owner: None,
                     old_company: None,
                     wide: false,
+                    bare: None,
                 },
             ));
         }
@@ -1547,6 +1548,7 @@ fn put(
                                 owner: None,
                                 old_company: None,
                                 wide: false,
+                                bare: None,
                             },
                         ));
                     }
@@ -1674,6 +1676,7 @@ fn fix_in_place(
                 owner: None,
                 old_company: None,
                 wide: false,
+                bare: None,
             });
         } else {
             rules::check("", &rule_line(line)?)?;

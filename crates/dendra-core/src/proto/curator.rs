@@ -513,6 +513,8 @@ pub struct FactLine {
     pub old_company: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wide: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bare: Option<String>,
 }
 
 impl FactLine {
@@ -538,6 +540,17 @@ pub struct FactPick {
     pub keep: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub company: Option<bool>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replace: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart: Option<Apart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Apart {
+    pub name: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

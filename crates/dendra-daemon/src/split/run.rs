@@ -261,6 +261,12 @@ pub(super) fn go(
             break Some(gone(&role));
         }
         let rules = crate::delegate::rules(sessions);
+        if let Some(line) = &rules.unread {
+            break Some(t!(
+                "회사가 정한 상한을 읽지 못했습니다: {line}",
+                line = line
+            ));
+        }
         if rules.max_delegations.is_some_and(|m| s.turns >= m) {
             break Some(t!("회사가 정한 맡기기 횟수 상한에 닿았습니다.").into());
         }

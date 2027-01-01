@@ -425,6 +425,17 @@ pub fn stop_reasons_in(
     let mut out = Vec::new();
     if rule.approval {
         out.push(t_in!(l, "규칙이 사람 승인을 요구한다((승인))").to_string());
+    } else if !rule.auto {
+        out.push(
+            t_in!(
+                l,
+                "사람이 시작하는 규칙이다(사람 없이 시작하게 하려면 화살표를 ⇒로 적는다)"
+            )
+            .to_string(),
+        );
+    }
+    if let Some(line) = &rules.unread {
+        out.push(t_in!(l, "상한을 읽지 못했다({line})", line = line));
     }
     if depth > i64::from(rules.max_handoffs) {
         out.push(t_in!(
@@ -656,7 +667,7 @@ mod tests {
 
     #[test]
     fn 멈출_까닭() {
-        let r = rules("## 규칙\n- 기획 → 개발\n## 상한\n- 넘기는 횟수: 2\n- 비용(USD): 1\n");
+        let r = rules("## 규칙\n- 기획 ⇒ 개발\n## 상한\n- 넘기는 횟수: 2\n- 비용(USD): 1\n");
         let rule = r.rules[0].clone();
         assert!(stop_reasons(&r, &rule, 1, 0).is_empty());
         assert!(stop_reasons(&r, &rule, 2, 99).is_empty());
@@ -665,12 +676,22 @@ mod tests {
         let s = stop_reasons(&r, &rule, 1, 100);
         assert!(s[0].contains("상한 $1.00"), "{s:?}");
 
-        let r = rules("## 규칙\n- 개발 → 배포 담당\n- 개발 → 검증 (승인)\n");
+        for line in ["기획 → 개발", "企画 → 開発: 本番にデプロイする", "a -> b"]
+        {
+            let r = rules(&format!("## 규칙\n- {line}\n"));
+            let s = stop_reasons(&r, &r.rules[0], 1, 0);
+            assert!(s.len() == 1 && s[0].contains("사람이 시작하는"), "{s:?}");
+        }
+        let r = rules("## 규칙\n- 가 ⇒ 나\n## 上限\n- 回数: 1\n");
+        let s = stop_reasons(&r, &r.rules[0], 1, 0);
+        assert!(s.len() == 1 && s[0].contains("回数: 1"), "{s:?}");
+
+        let r = rules("## 규칙\n- 개발 ⇒ 배포 담당\n- 개발 ⇒ 검증 (승인)\n");
         assert!(stop_reasons(&r, &r.rules[0], 1, 0)[0].contains("'배포'"));
         assert!(stop_reasons(&r, &r.rules[1], 1, 0)[0].contains("(승인)"));
 
         let r = rules(
-            "## 규칙\n- 가 → 나: 고객에게 메일을 보낸다\n## 상한\n- 권한 방식: bypassPermissions\n",
+            "## 규칙\n- 가 ⇒ 나: 고객에게 메일을 보낸다\n## 상한\n- 권한 방식: bypassPermissions\n",
         );
         let s = stop_reasons(&r, &r.rules[0], 1, 0);
         assert_eq!(s.len(), 2, "{s:?}");

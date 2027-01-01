@@ -52,6 +52,8 @@ pub use win::{
     Listener, Peer, Process, before_exit, connect, flush, peer, peer_closed, peer_pid, tcp_peer,
 };
 
+#[cfg(target_os = "linux")]
+pub use unix::tcp_holders;
 #[cfg(unix)]
 pub use unix::{Listener, Peer, Process, before_exit, connect, flush, peer, peer_closed, peer_pid};
 
@@ -622,6 +624,55 @@ mod unix {
         Some(Peer { pid, start })
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn tcp_holders(
+        client: std::net::SocketAddrV4,
+        server: std::net::SocketAddrV4,
+    ) -> Option<(Vec<Peer>, bool)> {
+        let hex = |a: std::net::SocketAddrV4| {
+            format!(
+                "{:08X}:{:04X}",
+                u32::from_ne_bytes(a.ip().octets()),
+                a.port()
+            )
+        };
+        let (from, to) = (hex(client), hex(server));
+        let table = std::fs::read_to_string("/proc/net/tcp").ok()?;
+        let inode = table.lines().skip(1).find_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            (f.get(1) == Some(&from.as_str()) && f.get(2) == Some(&to.as_str()))
+                .then(|| f.get(9).map(|i| i.to_string()))?
+        })?;
+        let socket = PathBuf::from(format!("socket:[{inode}]"));
+        let (mut held, mut hidden) = (Vec::new(), Vec::new());
+        for e in std::fs::read_dir("/proc").ok()?.flatten() {
+            let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
+                continue;
+            };
+            let found = match std::fs::read_dir(e.path().join("fd")) {
+                Ok(fds) => fds
+                    .flatten()
+                    .any(|f| std::fs::read_link(f.path()).is_ok_and(|t| t == socket)),
+                Err(_) => {
+                    hidden.push(pid);
+                    false
+                }
+            };
+            if found {
+                held.push(pid);
+            }
+        }
+        let sure = !held.is_empty();
+        let peers = if sure { held } else { hidden }
+            .into_iter()
+            .filter_map(|pid| {
+                let start = crate::proc::start_of(pid)?;
+                Some(Peer { pid, start })
+            })
+            .collect();
+        Some((peers, sure))
+    }
+
     fn euid() -> u32 {
         unsafe { libc::geteuid() }
     }
@@ -1113,5 +1164,29 @@ mod tests {
         assert!(!peer_closed(&server).unwrap());
         drop(client);
         assert!(peer_closed(&server).unwrap());
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn 웹에_연결한_프로세스를_리눅스에서도_찾는다() {
+        use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let c = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (s, _) = l.accept().unwrap();
+        let (SocketAddr::V4(client), SocketAddr::V4(server)) =
+            (s.peer_addr().unwrap(), s.local_addr().unwrap())
+        else {
+            panic!("IPv4");
+        };
+        let (peers, sure) = tcp_holders(client, server).unwrap();
+        assert!(sure && peers.iter().any(|p| p.pid() == std::process::id()));
+        let none = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 1);
+        assert!(tcp_holders(none, server).is_none());
+        drop(c);
     }
 }

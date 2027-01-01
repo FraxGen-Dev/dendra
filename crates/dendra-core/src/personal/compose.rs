@@ -49,13 +49,14 @@ pub struct LocalApi {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reply {
     Ko,
-    En,
     Ja,
     Zh,
+    Theirs,
 }
 
 pub fn reply_language(message: &str) -> Option<Reply> {
     let (mut hangul_words, mut latin_words, mut kana, mut han) = (0usize, 0usize, 0usize, 0usize);
+    let mut rest = 0usize;
     let mut fenced = false;
     for line in message.lines() {
         let line = line.trim();
@@ -63,7 +64,9 @@ pub fn reply_language(message: &str) -> Option<Reply> {
             fenced = !fenced;
             continue;
         }
-        if fenced || line.ends_with([';', '{', '}']) {
+        let roman = line.chars().filter(char::is_ascii_alphabetic).count();
+        let all = line.chars().filter(|c| c.is_alphabetic()).count();
+        if fenced || (line.ends_with([';', '{', '}']) && roman * 2 >= all) {
             continue;
         }
         let prose: String = line.split('`').step_by(2).collect::<Vec<_>>().join(" ");
@@ -89,6 +92,13 @@ pub fn reply_language(message: &str) -> Option<Reply> {
                     '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' => {
                         (han, other) = (han + 1, true)
                     }
+                    '\u{250}'..
+                        if c.is_alphabetic()
+                            && !('\u{1e00}'..='\u{1eff}').contains(&c)
+                            && !('\u{ff00}'..='\u{ffef}').contains(&c) =>
+                    {
+                        (rest, other) = (rest + 1, true)
+                    }
                     _ => {}
                 }
             }
@@ -111,10 +121,12 @@ pub fn reply_language(message: &str) -> Option<Reply> {
     } else {
         (Reply::Ko, hangul_words)
     };
-    if words > 0 && words * 2 >= latin_words {
+    if rest.div_ceil(4) > words {
+        Some(Reply::Theirs)
+    } else if words > 0 && words * 2 >= latin_words {
         Some(kind)
     } else if latin_words >= 2 {
-        Some(Reply::En)
+        Some(Reply::Theirs)
     } else {
         None
     }
@@ -142,12 +154,21 @@ fn reply_line(l: Lang, reply: Reply) -> String {
             Some(Lang::Ko),
             "지시에 적힌 정해진 문장과 낱말도 한국어로 옮겨 쓰고, 따옴표 안의 단추 이름만 그대로 두세요.",
         ),
-        Reply::En => (
-            t_in!(l, "영어"),
-            "Write your whole reply in English.",
-            Some(Lang::En),
-            "Translate the fixed sentences and terms given in the instructions into English too; keep only the quoted button names as they are.",
-        ),
+        Reply::Theirs => {
+            let line = t_in!(
+                l,
+                "- 이번 답은 사람이 이 메시지에 스스로 쓴 말(어느 나라 말이든)로 쓴다. 붙인 글, 회사 기록, 도구 결과, 파일, 이 \
+                 지시의 말은 따르지 않는다. 너무 짧아 모르겠으면 사람이 앞에서 쓴 말로, 그것도 없으면 이 지시의 말로 쓴다. 사람이 다른 \
+                 말로 써 달라고 하면 그 말을 따른다. 도구 사이의 짧은 말과 지시에 적힌 정해진 문장도 그 말로 옮기고, 따옴표 안의 단추 \
+                 이름만 그대로 둔다."
+            );
+            let again = if l == Lang::En {
+                ""
+            } else {
+                " Reply in the same language the person wrote this message in, whatever it is."
+            };
+            return format!("{line}{again}\n");
+        }
         Reply::Ja => (
             t_in!(l, "일본어"),
             "返答はすべて日本語で書いてください。",
@@ -356,7 +377,7 @@ pub(super) fn api_prompt(
         out.push_str(t_in!(
             l,
             "# Dendra 웹 화면\n\n\
-             - 도구 사이의 짧은 말까지 모두 한국어로 쓴다. 기록 도구를 먼저 부르고, 답은 예고 없이 결과부터 쓴다. 짧은 글(20줄 \
+             - 도구 사이의 짧은 말도 사람이 쓴 말로 쓴다. 기록 도구를 먼저 부르고, 답은 예고 없이 결과부터 쓴다. 짧은 글(20줄 \
              안팎)은 답에 전체를 보이고, 긴 글은 무엇을 바꿨는지 적는다.\n\
              - 사람이 할 일은 화면의 말로 적는다. 파일 경로는 파일을 달라거나 고칠 때만 적고, 사람이 먼저 묻지 않으면 터미널 명령, 커밋과 git 상태, 턴·세션·노드 같은 \
              안쪽 말, 이 대화의 권한 사정은 적지 않는다. 결과물은 파일 이름 말고 제목으로, 회사 지식은 이름(회사 수첩, 일하는 기준)으로 부른다.\n\

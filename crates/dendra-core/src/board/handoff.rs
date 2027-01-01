@@ -84,6 +84,7 @@ pub struct Rule {
     pub to: String,
     pub condition: Option<String>,
     pub approval: bool,
+    pub auto: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +96,7 @@ pub struct Rules {
     pub max_delegations: Option<u32>,
     pub max_delegation_cost_cents: Option<u64>,
     pub problems: Vec<String>,
+    pub unread: Option<String>,
 }
 
 impl Rules {
@@ -133,7 +135,9 @@ pub fn parse(text: &str) -> Rules {
         max_delegations: None,
         max_delegation_cost_cents: None,
         problems: Vec::new(),
+        unread: None,
     };
+    let (mut stray, mut limits) = (None, false);
     let mut section = String::new();
     let mut fenced = false;
     let mut seen = Seen::default();
@@ -167,10 +171,35 @@ pub fn parse(text: &str) -> Rules {
                 )),
             }
         } else if S_LIMITS.contains(&section.as_str()) {
+            limits = true;
+            let before = out.problems.len();
             limit(item, &mut out, &mut seen);
+            let mode = item
+                .split_once([':', '：'])
+                .is_some_and(|(k, _)| L_MODE.contains(&squash(k).to_lowercase().as_str()));
+            if out.problems.len() > before && !mode {
+                out.unread.get_or_insert(item.to_string());
+            }
+        } else if !section.is_empty() && stray.is_none() && amount(item) {
+            stray = Some(item.to_string());
         }
     }
+    if let Some(item) = stray.filter(|_| !limits) {
+        out.problems.push(t!(
+            "상한으로 보이는 줄의 제목을 읽지 못했습니다(`## 상한`이나 `## Limits`): {item}",
+            item = item
+        ));
+        out.unread = Some(item);
+    }
     out
+}
+
+fn amount(item: &str) -> bool {
+    item.split_once([':', '：']).is_some_and(|(_, v)| {
+        v.trim()
+            .trim_start_matches('$')
+            .starts_with(|c: char| c.is_numeric())
+    })
 }
 
 fn rule(item: &str) -> Option<Rule> {
@@ -178,7 +207,11 @@ fn rule(item: &str) -> Option<Rule> {
         Some((h, c)) => (h, Some(c.trim()).filter(|c| !c.is_empty())),
         None => (item, None),
     };
-    let (from, to) = head.split_once('→').or_else(|| head.split_once("->"))?;
+    let arrow = |marks: [&str; 2]| marks.iter().find_map(|m| head.split_once(m));
+    let (auto, (from, to)) = match arrow(["⇒", "=>"]) {
+        Some(x) => (true, x),
+        None => (false, arrow(["→", "->"])?),
+    };
     let mut to = to.trim().to_string();
     let mut approval = false;
     for mark in APPROVAL_MARKS {
@@ -199,6 +232,7 @@ fn rule(item: &str) -> Option<Rule> {
         to,
         condition: cond.map(str::to_string),
         approval,
+        auto,
     })
 }
 
@@ -338,7 +372,7 @@ required: false
 
 ## 규칙
 - <끝난 카드의 담당 역할> → <다음 역할>: <완료 조건>
-- 기획 → 개발: 기획 카드의 결정대로 만든 코드가 시험을 통과한다
+- 기획 ⇒ 개발: 기획 카드의 결정대로 만든 코드가 시험을 통과한다
 - 개발 -> 검증
 - 검증 → 배포 담당 (승인): 배포 계획이 있다
 - 잘못된 줄
@@ -364,8 +398,11 @@ required: false
                 to: "개발".into(),
                 condition: Some("기획 카드의 결정대로 만든 코드가 시험을 통과한다".into()),
                 approval: false,
+                auto: true,
             }
         );
+        assert!(!r.rules[1].auto);
+        assert!(r.unread.is_none());
         assert_eq!(r.rules[1].to, "검증");
         assert_eq!(r.rules[1].condition, None);
         assert!(r.rules[2].approval);
@@ -399,6 +436,7 @@ required: false
         );
         let r = parse("## 상한\n- 맡기기 횟수: 많이\n");
         assert_eq!((r.max_delegations, r.problems.len()), (None, 1));
+        assert!(r.unread.is_some());
         let r = parse("## 상한\n- 권한 방식: bypassPermissions\n");
         assert_eq!(r.permission, "bypassPermissions");
         assert!(!HANDOFF_MODES.contains(&r.permission.as_str()));
@@ -417,6 +455,29 @@ required: false
             (r.max_delegations, r.max_delegation_cost_cents),
             (None, None)
         );
+    }
+
+    #[test]
+    fn 읽지_못한_상한은_남는다() {
+        for text in [
+            "## 上限\n- 引き継ぎ回数: 1\n",
+            "## Límites\n- Coste (USD): $0.10\n",
+            "## 상한\n- 引き継ぎ回数: 1\n",
+            "## 상한\n- 넘기는 횟수: 한 번\n",
+        ] {
+            let r = parse(text);
+            assert!(r.unread.is_some(), "{text}");
+            assert!(!r.problems.is_empty(), "{text}");
+        }
+        for text in [
+            "",
+            "## 규칙\n- 가 → 나\n",
+            "설명: 3\n- 목록: 3\n",
+            "## 상한\n- 넘기는 횟수: 2\n\n## 기록\n- 바꾼 날: 2026-12-01\n",
+            "## 상한\n- 권한 방식: bypassPermissions\n",
+        ] {
+            assert!(parse(text).unread.is_none(), "{text}");
+        }
     }
 
     #[test]

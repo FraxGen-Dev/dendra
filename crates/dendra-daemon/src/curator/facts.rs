@@ -1031,16 +1031,19 @@ pub(super) fn propose(
             !team && owner.is_some() && !known.iter().any(|f| same_line(f, &key, owner.as_deref()));
         let lands = owner.as_deref().filter(|_| !wide);
         let spoken = value.clone();
+        let mut bare = None;
         if let Some(day) = today {
             let mut v = when::dated(&value, day);
             if !tried
                 && let Some(old) = known.iter().find(|f| same_line(f, &key, lands))
                 && let Some(both) = when::keep_current(&old.value, &v, day)
             {
-                v = both;
+                bare = Some(std::mem::replace(&mut v, both));
             }
             if v.chars().count() <= VALUE_MAX {
                 value = v;
+            } else {
+                bare = None;
             }
         }
         if known.iter().any(|f| {
@@ -1089,6 +1092,7 @@ pub(super) fn propose(
             owner,
             old_company: None,
             wide,
+            bare,
         });
     }
     if add.is_empty() {
@@ -1431,6 +1435,24 @@ pub(super) fn accept(
         if let Some(company) = p.company {
             line.settle(Some(company));
         }
+        if let Some(a) = &p.apart {
+            let (name, value) = check(&a.name, facts::split_owner(&a.value).0)?;
+            if facts::key(&name) == facts::key(&line.name) {
+                return Err(t!(
+                    "따로 적으려면 \"{name}\"과 다른 이름을 적으십시오.",
+                    name = line.name
+                ));
+            }
+            line.name = name;
+            line.value = value;
+            line.old = None;
+            line.also = String::new();
+        } else if line.old.is_some() && !p.replace {
+            return Err(t!(
+                "\"{name}\"은(는) 이미 적힌 줄이 있습니다. 바꿀지 따로 적을지 고르십시오.",
+                name = line.name
+            ));
+        }
         if p.keep {
             let x = super::linked::index(&repo);
             line.value = line
@@ -1545,6 +1567,7 @@ pub(super) fn edit(
                 owner,
                 old_company: None,
                 wide: false,
+                bare: None,
             }
         }
         None => {
@@ -1564,6 +1587,7 @@ pub(super) fn edit(
                 owner,
                 old_company: None,
                 wide: false,
+                bare: None,
             }
         }
     };
@@ -1660,6 +1684,7 @@ pub(super) fn fill(
                 owner: None,
                 old_company: None,
                 wide: false,
+                bare: None,
             }))
         });
         match checked {

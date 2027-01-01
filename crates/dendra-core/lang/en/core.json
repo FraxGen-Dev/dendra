@@ -285,6 +285,7 @@
  "맡기기 횟수는 0 이상의 정수입니다: {v}. 상한 없이 둡니다.": "Delegations must be a whole number 0 or more: {v}. Leaving it without a limit.",
  "맡기기 비용 상한은 `5.00`처럼 달러로 적습니다: {v}. 상한 없이 둡니다.": "Write the delegation cost limit in dollars, like `5.00`: {v}. Leaving it without a limit.",
  "권한 방식 {mode}은(는) 회사 설정보다 넓어 사람 없이 쓰지 않습니다. 넘기기는 멈추고 사람에게 묻습니다. 쓸 수 있는 것: {modes}": "Permission mode {mode} is wider than the company settings, so it is not used without a person. Handoffs stop and ask a person. Allowed: {modes}",
+ "상한으로 보이는 줄의 제목을 읽지 못했습니다(`## 상한`이나 `## Limits`): {item}": "The heading above a line that looks like a limit could not be read (use `## Limits` or the Korean heading): {item}",
  "모르는 상한입니다: {item}": "Unknown limit: {item}",
  "대기": "waiting",
  "진행": "doing",

@@ -338,7 +338,7 @@ const Work = (() => {
         scripts, moved,
         irreversible(v) ? el('p', { class: 'ask-warn' }, t('허락하면 되돌릴 수 없습니다(밖으로 보내기, 지우기, 배포, 돈이 드는 일).')) : null,
         v.detail ? el('details', { class: 'ask-more' }, el('summary', {}, v.detail_cut ? t('자세히 · 잘림') : t('자세히')), el('code', { translate: 'no' }, v.detail)) : null,
-        rest ? el('p', { class: 'ask-always' }, t('"이 답에서는 그만 묻기"를 누르면 이 답이 끝날 때까지 명령을 묻지 않고 실행합니다. 창을 닫아도 이어집니다. 지우기, 인터넷, 설치, git은 그래도 묻습니다. 명령이 부르는 파일 안의 일까지는 가리지 못합니다.')) : null,
+        rest ? el('p', { class: 'ask-always' }, t('"이 답에서는 그만 묻기"를 누르면 이 답이 끝날 때까지, 이 답에서 이미 허락한 프로그램의 명령을 묻지 않고 실행합니다. 처음 보는 프로그램은 묻습니다. 창을 닫아도 이어집니다. 지우기, 인터넷, 설치, git은 그래도 묻습니다. 명령이 부르는 파일 안의 일까지는 가리지 못합니다.')) : null,
         always && !rest ? el('p', { class: 'ask-always' }, t('"앞으로 묻지 않기"를 누르면 이번도 허락하고, 이 서비스의 작업 폴더에서 똑같은 명령은 부르는 파일이 바뀌어도 묻지 않고 실행합니다. 개인 설정에서 지웁니다.')) : null,
         always && !rest && v.always_what ? el('p', { class: 'ask-always' }, t('묻지 않을 명령:'), ' ', el('code', { translate: 'no' }, v.always_what)) : null,
         foot));

@@ -195,7 +195,7 @@ pub fn secret_word(w: &str) -> bool {
     {
         return true;
     }
-    if base64_run(w) {
+    if base64_run(w) || mixed(w) {
         return true;
     }
     if w.len() < 32 || w.contains("://") || w.contains('\\') || w.matches('/').count() > 1 {
@@ -205,6 +205,42 @@ pub fn secret_word(w: &str) -> bool {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || "_-+/=.".contains(c));
     ok && w.chars().any(|c| c.is_ascii_digit()) && w.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+fn mixed(w: &str) -> bool {
+    if !w
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "_-=".contains(c))
+    {
+        return false;
+    }
+    let kinds: Vec<u8> = w
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(kind)
+        .collect();
+    let turns = kinds.windows(2).filter(|p| p[0] != p[1]).count();
+    kinds.len() >= 12 && (0..3).all(|k| kinds.contains(&k)) && turns * 2 >= kinds.len()
+}
+
+fn kind(c: char) -> u8 {
+    match c {
+        'a'..='z' => 0,
+        'A'..='Z' => 1,
+        '0'..='9' => 2,
+        _ => 3,
+    }
+}
+
+fn password_like(v: &str) -> bool {
+    (8..=64).contains(&v.len())
+        && v.chars().all(|c| c.is_ascii_graphic())
+        && !v.contains(['/', '\\', '<', '>', '(', ')', '{', '}', '[', ']', '|', '`'])
+        && !v
+            .split_once('@')
+            .is_some_and(|(_, host)| host.contains('.'))
+        && v.contains(['!', '@', '#', '$', '%', '^', '&', '*', '?', '~'])
+        && (0..3).all(|k| v.chars().any(|c| kind(c) == k))
 }
 
 fn base64_run(w: &str) -> bool {
@@ -241,11 +277,14 @@ pub fn text(s: &str) -> (String, bool) {
     (out, any)
 }
 
+const WIDE: [&[u8]; 2] = ["：".as_bytes(), "＝".as_bytes()];
+
 fn line_kv(line: &str) -> (String, bool) {
     let bytes = line.as_bytes();
     let mut spans: Vec<(usize, usize)> = Vec::new();
     for (sep, &b) in bytes.iter().enumerate() {
-        if b != b':' && b != b'=' {
+        let wide = WIDE.iter().any(|w| bytes[sep..].starts_with(w));
+        if b != b':' && b != b'=' && !wide {
             continue;
         }
         if bytes.get(sep + 1) == Some(&b'/') || (sep > 0 && b":=".contains(&bytes[sep - 1])) {
@@ -260,13 +299,15 @@ fn line_kv(line: &str) -> (String, bool) {
             && (bytes[k_start - 1].is_ascii_alphanumeric()
                 || bytes[k_start - 1] >= 0x80
                 || b"_-.".contains(&bytes[k_start - 1]))
+            && !WIDE.iter().any(|w| bytes[..k_start].ends_with(w))
         {
             k_start -= 1;
         }
-        if k_start == k_end || !secret_key(&line[k_start..k_end]) {
+        if k_start == k_end {
             continue;
         }
-        let mut j = sep + 1;
+        let named = secret_key(&line[k_start..k_end]);
+        let mut j = sep + if wide { WIDE[0].len() } else { 1 };
         while j < bytes.len() && bytes[j] == b' ' {
             j += 1;
         }
@@ -299,8 +340,11 @@ fn line_kv(line: &str) -> (String, bool) {
             }
             j = scan(j);
         }
-        if j > vstart && &line[vstart..j] != MASK && !plain(&line[k_start..k_end], &line[vstart..j])
-        {
+        let value = &line[vstart..j];
+        if value.is_empty() || value == MASK {
+            continue;
+        }
+        if password_like(value) || (named && !plain(&line[k_start..k_end], value)) {
             spans.push((vstart, j));
         }
     }
@@ -597,6 +641,30 @@ mod tests {
     fn 비밀이_없으면_그대로다() {
         let s = "# 말투\n- 존댓말 대신 '-다' 체로 짧게 쓴다.\n- 표는 쓰지 않는다.";
         assert_eq!(text(s), (s.to_string(), false));
+    }
+
+    #[test]
+    fn 이름을_몰라도_값의_꼴로_가린다() {
+        for (s, hidden) in [
+            ("パスワード：Tq7#mZ2w", "Tq7#mZ2w"),
+            ("пароль: Tq7#mZ2w", "Tq7#mZ2w"),
+            ("contraseña: Tq7#mZ2w", "Tq7#mZ2w"),
+            ("비밀번호：봄날", "봄날"),
+            ("新しい鍵は a7Kq2Zx9Lm4T です", "a7Kq2Zx9Lm4T"),
+        ] {
+            let (t, any) = text(s);
+            assert!(any && !t.contains(hidden), "{s} → {t}");
+        }
+        for s in [
+            "어댑터: ClaudeAdapterV2",
+            "ライブラリ：Win32_System_IO",
+            "연락: Minsu7@example.com",
+            "커밋 7@ac201d4c",
+            "会議：2027年1月5日 15:00",
+            "주소: https://example.com/A1b2?x=C3",
+        ] {
+            assert_eq!(text(s), (s.to_string(), false));
+        }
     }
 
     #[test]
