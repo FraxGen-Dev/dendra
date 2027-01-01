@@ -1002,6 +1002,8 @@
   "회사 수첩에 적지 못했습니다({names}): {why}": "Not saved to the company notebook ({names}): {why}",
   "회사 수첩에 {n}줄을 적었습니다. 다음 일부터 씁니다.": "Lines saved to the company notebook: {n}. Used from the next job on.",
   "작업 폴더에 남은 파일을 확인하지 못했습니다: {why}": "Could not check the files left in the work folder: {why}",
+  "회사 자료로 저장하기": "Save to company files",
+  "이 대화가 쓴 파일 {n}개를 아직 저장하지 않았습니다.": "{n} files written in this chat are not saved yet.",
   "파일 {n}개 더 보기": "Show {n} more files",
   "수첩의 \"{line}\"과 같은 값입니다. 다른 이름으로 또 적을까요?": "The notebook already has this value as \"{line}\". Add it again under another name?",
   "이번 한 번만 맞는 값 같습니다. 그래도 회사 수첩에 적을까요?": "This looks true only this once. Add it to the company notebook anyway?",

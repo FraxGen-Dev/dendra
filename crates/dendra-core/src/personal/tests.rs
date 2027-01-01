@@ -4983,3 +4983,31 @@ fn 회사_폴더의_안내_파일은_고치지_않았을_때만_지도로_바꾼
     commit_all(&w.repo, "회사가 고침");
     assert!(!look(&plain).0);
 }
+
+#[test]
+fn 옛_주소로_연_회사_폴더의_메모리도_빼지_않는다() {
+    let t = crate::scratch::Scratch::new("옮긴 회사 메모리");
+    let new = t.join("새 자리").join("회사 지식");
+    std::fs::create_dir_all(new.join("services").join("가게")).unwrap();
+    let old = t.join("옛 자리");
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&old)
+            .arg(t.join("새 자리"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(t.join("새 자리"), &old).unwrap();
+    let cwd = old.join("회사 지식").join("services").join("가게");
+    let ex = compose::ancestor_excludes(&cwd, Some(&new));
+    assert!(!ex.iter().any(|e| e.contains("/회사 지식/")), "{ex:#?}");
+    assert!(
+        ex.iter().any(|e| e.ends_with("/옛 자리/CLAUDE.md")),
+        "{ex:#?}"
+    );
+    let _ = std::fs::remove_dir(&old).or_else(|_| std::fs::remove_file(&old));
+}

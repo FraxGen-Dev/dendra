@@ -2031,7 +2031,7 @@ function leftOf(c) {
   if (!lefts.has(k)) {
     lefts.set(k, null);
     api('/api/card/uncommitted?number=' + encodeURIComponent(c.number))
-      .then(v => lefts.set(k, { files: v.files || [], code: v.code || null }))
+      .then(v => lefts.set(k, { files: v.files || [], code: v.code || null, late: v.late || [] }))
       .catch(e => lefts.set(k, { files: [], why: e.message }))
       .finally(() => renderFinish());
   }
@@ -2048,6 +2048,32 @@ function leftNote(left) {
     el('ul', { class: 'fin-cond fin-files' }, ...left.files.slice(0, LEFT_SHOWN).map(li)),
     rest.length ? el('details', { class: 'fin-more' }, el('summary', {}, t('파일 {n}개 더 보기', { n: rest.length })),
       el('ul', { class: 'fin-cond fin-files' }, ...rest.map(li))) : null].filter(Boolean);
+}
+
+function lateBox(c, files) {
+  const key = leftKey(c), msg = el('p', { class: 'msg', 'aria-live': 'polite' });
+  const save = el('button', { type: 'button', class: 'primary', id: 'late-save' }, t('회사 자료로 저장하기'));
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    try {
+      const v = await post('/api/card/save', { number: c.number, files });
+      lefts.delete(key);
+      toastChange(v);
+      await loadCards();
+      await redrawCard(c.number);
+      renderFinish();
+    } catch (e) {
+      save.disabled = false;
+      if (!(e instanceof Reopen)) setMsg(msg, t('저장하지 못했습니다: {why}', { why: webText(e.message) }), true);
+    }
+  });
+  const rest = files.slice(LEFT_SHOWN), one = f => el('li', { translate: 'no', title: f }, Work.named(f));
+  return el('div', { class: 'fin-late' },
+    el('p', { class: 'fin-h fin-left-h' }, t('이 대화가 쓴 파일 {n}개를 아직 저장하지 않았습니다.', { n: files.length })),
+    el('ul', { class: 'fin-cond fin-files' }, ...files.slice(0, LEFT_SHOWN).map(one)),
+    rest.length ? el('details', { class: 'fin-more' }, el('summary', {}, t('파일 {n}개 더 보기', { n: rest.length })),
+      el('ul', { class: 'fin-cond fin-files' }, ...rest.map(one))) : null,
+    el('div', { class: 'fin-row' }, save), msg);
 }
 
 function codeWaits(left) {
@@ -2506,6 +2532,7 @@ function finishBox(li, c, node, kind, msg) {
         quiet(t('이어서 새 카드로'), () => followCard(c, filled(all)))),
       ...st.notes.map(x => el('p', { class: 'fin-sub' }, x)), msg);
     const done = leftOf(c);
+    if (done && (done.late || []).length) li.append(lateBox(c, done.late));
     if (codeWaits(done)) li.append(handInBox(c, done));
     return;
   }

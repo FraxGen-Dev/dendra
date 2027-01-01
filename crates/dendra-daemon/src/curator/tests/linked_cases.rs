@@ -1855,3 +1855,56 @@ fn 직접_고친_표와_문단과_지운_규칙도_알아챈다() {
         []
     );
 }
+
+#[test]
+fn 하는_일의_카드에_적은_말이_바뀐_것도_알아챈다() {
+    let e = env("이어진 카드 고침");
+    seed(&e);
+    let seen = |was: &str, now: &str| {
+        commit_file(&e, CARD, was, "뼈대");
+        let from = head_of(&e);
+        commit_file(&e, CARD, now, "손으로 고침");
+        linked::hand_changes(&e.repo, &from, &head_of(&e))
+            .into_iter()
+            .map(|c| (c.old, c.new))
+            .collect::<Vec<_>>()
+    };
+    let t = "# 1 일\n\n- 상태: 진행\n\n## 할 일\n- [ ] 목요일에 거두기\n- 문자는 6일에 보낸다\n";
+    let next = t
+        .replace("상태: 진행", "상태: 확인")
+        .replace("- [ ] 목", "- [x] 목")
+        .replace("6일", "13일");
+    assert_eq!(
+        seen(t, &next),
+        [(
+            "문자는 6일에 보낸다".to_string(),
+            "문자는 13일에 보낸다".to_string()
+        )]
+    );
+    let more = format!("{t}\n1/4 통화. 이번만 정오에 마감\n");
+    assert_eq!(
+        seen(t, &more),
+        [(String::new(), "1/4 통화. 이번만 정오에 마감".to_string())]
+    );
+    assert_eq!(seen(t, &t.replace("- 문자는 6일에 보낸다\n", "")), []);
+    let done = t.replace("상태: 진행", "상태: 완료");
+    assert_eq!(seen(&done, &done.replace("6일", "13일")), []);
+
+    commit_file(&e, CARD, t, "뼈대");
+    op(&e, CuratorOp::Status);
+    let opens = e.seen.opens.load(Ordering::SeqCst);
+    answer(&e, r#"{"lines":[]}"#);
+    commit_file(&e, CARD, &t.replace("6일", "13일"), "손으로 고침");
+    let v = op(&e, CuratorOp::Status);
+    let later = state(&e)
+        .items
+        .iter()
+        .filter(|i| matches!(&i.change, Change::Links { read, .. } if read == "later"))
+        .count();
+    assert!(later == 1 || e.seen.opens.load(Ordering::SeqCst) > opens);
+    assert!(
+        later == 0 || v.items.iter().all(|i| i.kind != "links"),
+        "{:#?}",
+        v.items
+    );
+}

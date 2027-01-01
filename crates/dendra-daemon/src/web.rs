@@ -138,6 +138,16 @@ pub trait Source: Send + Sync + 'static {
         Ok(Vec::new())
     }
 
+    fn late_files(&self, _number: u32) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
+    fn save_late(&self, _number: u32, _files: &[String]) -> Response {
+        Response::Error {
+            message: t!("이 데몬은 회사 자료에 넣지 못합니다.").into(),
+        }
+    }
+
     fn settle_left(&self, _number: u32, _left: Option<&Left>) -> Result<Vec<String>, String> {
         Ok(Vec::new())
     }
@@ -357,6 +367,14 @@ impl Source for crate::session::Sessions {
 
     fn left_files(&self, number: u32) -> Result<Vec<String>, String> {
         crate::cards::left_files(self, number)
+    }
+
+    fn late_files(&self, number: u32) -> Result<Vec<String>, String> {
+        crate::cards::late_files(self, number)
+    }
+
+    fn save_late(&self, number: u32, files: &[String]) -> Response {
+        crate::cards::putin::save_late(self, number, files)
     }
 
     fn code_place(&self, number: u32) -> Option<serde_json::Value> {
@@ -921,6 +939,7 @@ impl Server {
                         "type": "uncommitted",
                         "files": files,
                         "code": self.source.code_place(n),
+                        "late": self.source.late_files(n).unwrap_or_default(),
                     }),
                     Err(message) => serde_json::json!({ "type": "error", "message": message }),
                 };
@@ -1072,6 +1091,13 @@ impl Server {
                     Err(why) => return Resp::text(400, &why),
                 };
                 return self.changed(self.source.seen(b.number, &b.text));
+            }
+            SAVE_PATH => {
+                let b: SaveBody = match parse(&req.body) {
+                    Ok(b) => b,
+                    Err(why) => return Resp::text(400, &why),
+                };
+                return self.changed(self.source.save_late(b.number, &b.files));
             }
             PUT_IN_UNDO_PATH => {
                 let b: PutInUndoBody = match parse(&req.body) {
@@ -2190,6 +2216,7 @@ pub const SPLIT_RUN_PATH: &str = "/api/split/run";
 pub const FINISH_PATH: &str = "/api/card/finish";
 pub const PUT_IN_PATH: &str = "/api/card/putin";
 pub const SEEN_PATH: &str = "/api/card/seen";
+pub const SAVE_PATH: &str = "/api/card/save";
 pub const PUT_IN_UNDO_PATH: &str = "/api/card/putin/undo";
 pub const PUT_IN_WAITING_PATH: &str = "/api/card/putin/waiting";
 pub const NO_ROLE_PATH: &str = "/api/card/norole";
@@ -2851,6 +2878,13 @@ struct PutInBody {
     tip: String,
     #[serde(default)]
     left: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveBody {
+    number: u32,
+    files: Vec<String>,
 }
 
 #[derive(Deserialize)]

@@ -1341,7 +1341,8 @@ pub(super) fn catch_up(sessions: &Sessions) -> Result<(), String> {
 
 fn due(later: &[&Item], now: &str) -> bool {
     let hour = |s: &str| s.get(..13).map(str::to_string);
-    later.len() >= 5 || later.iter().any(|i| hour(&i.at) != hour(now))
+    let card = |i: &Item| matches!(&i.change, Change::Links { path, .. } if of_card(path));
+    later.iter().filter(|i| !card(i)).count() >= 5 || later.iter().any(|i| hour(&i.at) != hour(now))
 }
 
 fn stands(repo: &Path, i: &Item) -> bool {
@@ -2132,10 +2133,16 @@ pub(super) fn hand_edits(sessions: &Sessions) -> Result<(), String> {
     let x = index(&repo);
     for c in hand_changes(&repo, &seen, &at) {
         let mut rows = hits(&repo, &x, &c);
-        if c.old.is_empty() {
+        let card = of_card(&c.path);
+        let later = card || c.old.is_empty();
+        if later {
             rows.clear();
         }
-        let product = product_hits(sessions, &repo, &c);
+        let product = if card {
+            Vec::new()
+        } else {
+            product_hits(sessions, &repo, &c)
+        };
         let mut n = links_item(&repo, &c, rows, t!("직접 고침"), now(sessions));
         n.why = t!("사람이 직접 고친 줄과 이어진 곳입니다").to_string();
         if let Change::Links {
@@ -2143,7 +2150,7 @@ pub(super) fn hand_edits(sessions: &Sessions) -> Result<(), String> {
         } = &mut n.change
         {
             *p = product;
-            *read = if c.old.is_empty() { LATER } else { WAIT }.into();
+            *read = if later { LATER } else { WAIT }.into();
         }
         push(&mut st, n);
     }
@@ -2193,6 +2200,24 @@ fn setting(line: &str) -> bool {
     let name = rules::bare(line).split([':', '：']).next().unwrap_or("");
     let name = name.trim();
     name == "위임 수준" || name.eq_ignore_ascii_case("Delegation level")
+}
+
+fn of_card(path: &str) -> bool {
+    path.starts_with("board/cards/")
+}
+
+fn words_in<'a>(path: &str, line: &'a str) -> &'a str {
+    let t = line.trim();
+    if !of_card(path) {
+        return t;
+    }
+    if ["- 상태:", "- Status:"].iter().any(|h| t.starts_with(h)) {
+        return "";
+    }
+    ["- [ ] ", "- [x] ", "- [X] "]
+        .iter()
+        .find_map(|b| t.strip_prefix(b))
+        .unwrap_or(t)
 }
 
 const HAND_LINES: usize = 20;
@@ -2246,16 +2271,25 @@ pub(super) fn hand_changes(repo: &Path, from: &str, to: &str) -> Vec<Said> {
         let all = |k: usize| -> HashSet<&str> {
             hunks
                 .iter()
-                .flat_map(|h| if k == 0 { &h.1 } else { &h.2 })
-                .map(|l| l.trim())
+                .flat_map(|h| {
+                    let lines = if k == 0 { &h.1 } else { &h.2 };
+                    lines.iter().map(|l| words_in(h.0, l))
+                })
                 .collect()
         };
         let (gone, came) = (all(0), all(1));
         for (path, del, add) in &hunks {
             let only = del.iter().all(|l| l.trim().is_empty());
             if links::level_of(path).is_none()
-                || path.starts_with("board/")
+                || (path.starts_with("board/") && !of_card(path))
                 || path.starts_with("drafts/")
+            {
+                continue;
+            }
+            let card = of_card(path);
+            if card
+                && git_text(repo, &["show", &format!("{to}:{path}")])
+                    .map_or(true, |t| links::card_closed(&t))
             {
                 continue;
             }
@@ -2263,15 +2297,21 @@ pub(super) fn hand_changes(repo: &Path, from: &str, to: &str) -> Vec<Said> {
                 .iter()
                 .copied()
                 .filter(|l| {
-                    let t = l.trim();
+                    let t = words_in(path, l);
                     !t.is_empty() && !came.contains(t) && !t.ends_with("<>") && !setting(l)
                 })
                 .collect();
             let add: Vec<&str> = add
                 .iter()
                 .copied()
-                .filter(|l| !l.trim().is_empty() && !gone.contains(l.trim()))
+                .filter(|l| {
+                    let t = words_in(path, l);
+                    !t.is_empty() && !gone.contains(t)
+                })
                 .collect();
+            if card && add.is_empty() {
+                continue;
+            }
             if (del.is_empty() && !(only && !add.is_empty()))
                 || del.len() > HAND_LINES
                 || add.len() > 2 * HAND_LINES
@@ -2298,6 +2338,7 @@ pub(super) fn hand_changes(repo: &Path, from: &str, to: &str) -> Vec<Said> {
             }
         }
     }
+    out.sort_by_key(|c| of_card(&c.path));
     out.truncate(10);
     out
 }

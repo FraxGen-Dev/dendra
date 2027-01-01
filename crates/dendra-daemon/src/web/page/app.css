@@ -961,6 +961,7 @@ ul.cond.proposed li + li::before { left: 14px; }
 .rfread .pv { max-height: 360px; overflow: auto; }
 .chat .log li.finish, .chat .log li.short, .chat .log li.outcheck.found { white-space: normal; max-width: 640px; padding: 12px 14px; border-radius: 14px; background: var(--raised); box-shadow: var(--sh-card); }
 .finish .fin-h { margin: 0 0 8px; font-size: 13px; color: var(--label); }
+.finish .fin-late { margin-top: 12px; }
 .finish .fin-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .finish .fin-f { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 200px; }
 .finish .fin-f label { font-size: 12px; color: var(--label2); }
@@ -971,7 +972,7 @@ ul.cond.proposed li + li::before { left: 14px; }
 .outcheck .out-spots li + li { margin-top: 8px; }
 .outcheck .out-spots p { margin: 0; overflow-wrap: anywhere; }
 .finish .fin-cond { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.5; }
-.finish .fin-files li { overflow-wrap: anywhere; font-family: var(--mono, monospace); font-size: 12px; }
+.finish .fin-files li { overflow-wrap: anywhere; }
 .finish .fill-ask[hidden] { display: none; }
 .chat .log .err .actions { margin: 8px 0 0; }
 .finish .fin-left { list-style: none; padding-left: 0; }

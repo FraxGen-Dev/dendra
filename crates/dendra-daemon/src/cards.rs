@@ -1179,7 +1179,27 @@ fn record_result(
     let Some(line) = from_answers(sessions, card, done::result_line) else {
         return;
     };
-    if crate::curator::facts::unfit_result(&line) {
+    write_result(board, card, &line, today, notices);
+}
+
+fn renew_result(
+    sessions: &Sessions,
+    board: &Board,
+    card: &Card,
+    today: &str,
+    notices: &mut Vec<String>,
+) {
+    let Some((_, _, line)) = last_result(sessions, card) else {
+        return;
+    };
+    if dendra_core::personal::done::logged(&card.log).is_none_or(|x| x.1 != line) {
+        write_result(board, card, &line, today, notices);
+    }
+}
+
+fn write_result(board: &Board, card: &Card, line: &str, today: &str, notices: &mut Vec<String>) {
+    use dendra_core::personal::done;
+    if crate::curator::facts::unfit_result(line) {
         return;
     }
     let rl = lang::repo(board.root());
@@ -1311,6 +1331,13 @@ pub(crate) fn left_files(sessions: &Sessions, number: u32) -> Result<Vec<String>
     Ok(left_of(sessions, &card)?.map(|x| x.1).unwrap_or_default())
 }
 
+pub(crate) fn late_files(sessions: &Sessions, number: u32) -> Result<Vec<String>, String> {
+    let _g = board_lock();
+    let (board, _) = open(sessions)?;
+    let card = board.get(number)?;
+    crate::results::late(sessions, &board, &card)
+}
+
 pub(crate) fn code_place(sessions: &Sessions, number: u32) -> Option<serde_json::Value> {
     let _g = board_lock();
     let (board, _) = open(sessions).ok()?;
@@ -1379,15 +1406,10 @@ fn settle_in(
             t!("그사이 남은 파일이 바뀌어 커밋하지 않았습니다. 다시 보고 누르십시오.").into(),
         );
     }
-    let busy = sessions.running_nodes().into_iter().any(|id| {
-        sessions
-            .store()
-            .get_node(id)
-            .ok()
-            .flatten()
-            .and_then(|n| n.cwd)
-            .is_some_and(|c| Path::new(&c).starts_with(&dir))
-    });
+    let busy = sessions
+        .running_nodes()
+        .into_iter()
+        .any(|id| works_in(sessions, id, &dir));
     if busy {
         return Err(t!(
             "에이전트가 일하는 중이라 끝내지 않았습니다. 답이 온 뒤에 다시 누르십시오."
@@ -1504,16 +1526,10 @@ fn save_work(sessions: &Sessions, node: Option<i64>, message: &str) -> Result<Re
             "작업 사본이 이 카드의 브랜치에 있지 않습니다(master, main에는 커밋하지 않습니다)."
         ));
     }
-    let other = sessions.running_nodes().into_iter().any(|id| {
-        id != node
-            && sessions
-                .store()
-                .get_node(id)
-                .ok()
-                .flatten()
-                .and_then(|n| n.cwd)
-                .is_some_and(|c| Path::new(&c).starts_with(dir))
-    });
+    let other = sessions
+        .running_nodes()
+        .into_iter()
+        .any(|id| id != node && works_in(sessions, id, dir));
     if other {
         return no(t!("같은 작업 폴더에서 다른 에이전트가 일하는 중입니다."));
     }
@@ -2743,15 +2759,10 @@ fn after_close(
     let path = recorded_folder(sessions, &rec, card);
     let num = format!("{:03}", card.number);
     let rl = lang::repo(board.root());
-    let busy = sessions.running_nodes().into_iter().any(|id| {
-        sessions
-            .store()
-            .get_node(id)
-            .ok()
-            .flatten()
-            .and_then(|n| n.cwd)
-            .is_some_and(|c| Path::new(&c).starts_with(&path))
-    });
+    let busy = sessions
+        .running_nodes()
+        .into_iter()
+        .any(|id| works_in(sessions, id, &path));
     let busy_text = |l: Lang| {
         t_in!(
             l,
@@ -3182,6 +3193,12 @@ pub(crate) fn fork_lineage(sessions: &Sessions, id: i64) -> Result<Vec<i64>, Str
         }
     }
     Ok(out)
+}
+
+fn works_in(sessions: &Sessions, node: i64, dir: &Path) -> bool {
+    let node = sessions.store().get_node(node).ok().flatten();
+    node.and_then(|n| n.cwd)
+        .is_some_and(|c| inside(Path::new(&c), dir))
 }
 
 fn inside(p: &Path, base: &Path) -> bool {
