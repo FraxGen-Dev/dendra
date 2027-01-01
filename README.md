@@ -80,7 +80,7 @@ Development, design and marketing do different work, but they inherit the same c
 
 ### The one who checks isn't the one who made it
 
-Ask in one line and the work is split and put in order. Someone who didn't make it checks it and sends it back if it falls short. A person presses the final "done".
+Ask in one line and the work is split and put in order. Someone who didn't make it checks it and sends it back if it falls short. A person presses **Finish** at the end.
 
 <img src="media/gif/en-4-split.gif" width="100%" alt="A one-line request is split into making and checking, and the finished web page opens">
 
@@ -90,14 +90,15 @@ Ask in one line and the work is split and put in order. Someone who didn't make 
 
 Once you have a thousand lines, or ten thousand, you can't make the AI read them all. Dendra reads the request and brings only the lines that job needs.
 
-- **Different words still find it.** Ask "When can a customer get their money back?" and it can find "Refund period". The table it compares meanings with is inside the program, so searching calls no model and asks nothing online. It works in English and Korean for now.
+- **Different words still find it.** Ask "When can a customer get their money back?" and it can find "Refund period". The table it compares meanings with is inside the program, so searching calls no model and asks nothing online. It works in English and Korean for now, and it can still miss a line that is worded very differently.
+- **It answers in your language.** Write in Italian, Ukrainian or Tamil and Dendra asks the AI to answer in the same language. Text for someone else can be in another language if you ask. In our test, 47 of 48 requests in eight such languages were answered in the right one; the requests were written by an AI and each was tried once.
 - **It speaks up first.** If a request goes against something the company decided, it says so. When money, text for customers or safety is involved, it is told to ask before making anything.
 - **News gets around.** Tell one conversation that a payment came in or that a deadline moved, and the others know it when you ask.
 - **Letters get a second look.** When an answer contains text meant for customers or partners, a separate reading compares it with your company documents and points out lines that differ. One press fixes them. It misses things too, so read important letters yourself. You can turn it off.
-- **Old values step aside.** When a value changes, the current line is used instead of the old one. If two lines disagree, Dendra asks which is right.
+- **Old values step aside.** When a value changes, the current line is used instead of the old one. Before a new fact replaces a line, you see both and choose: replace it, or write it separately. If two lines disagree, Dendra asks which is right.
 - **You see what was used.** Press the note under an answer to see which company knowledge went into it, who wrote it and when.
 
-All of it is plain text in git that you can read and edit. New rules and values go in when a person approves them.
+All of it is plain text in git that you can read and edit. New rules and values go in when a person approves them, unless you've told Dendra not to ask.
 
 ## Something it made
 
@@ -122,24 +123,11 @@ All of it is plain text in git that you can read and edit. New rules and values 
 
 Playing in the corner of the screen costs nothing, because no model is called. You can send them off for a rest in the settings.
 
-## Compared with other tools
+## Where it still falls short
 
-We gave the same café jobs to two other tools on the same Windows PC, names withheld. Company A makes an AI agent manager. Company B makes a task board for coding agents.
-
-| | Dendra | Company A | Company B |
-|---|---|---|---|
-| Memory while idle | **about 30 MB** | about 1.5 GB | about 260 MB |
-| Disk | **about 37 MB** | about 5.0 GB | about 0.7 GB |
-| First launch to first result | **about 3 min** | about 13 min 30 s | about 3 min |
-| Agent permissions | **only what each role is given** | "skip all checks" by default | "skip all checks" by default |
-| A rule said once, in the next job | **followed** | not followed | followed (after 2 approvals and 3 merges) |
-
-<details>
-<summary>How we measured</summary>
-
-<sub>All three were measured once on 2026-12-21 with the same model (Claude Sonnet) and the same requests. Dendra's memory and program size were measured again with this version on 2026-12-26. Companies A and B may have changed since. Memory is the program without its agents. Disk for A and B includes data and caches created during setup; about 0.5 GB of B is a separately downloaded copy of Claude Code. Time runs from first launch to first answer: A's includes a 3-minute install and working around a Windows setup step that got stuck, B's includes the first download and about 1 minute of settings. Dendra's program had been downloaded beforehand. The table lists the points where Dendra stood out. For the same three jobs, Dendra 0.2.1 took 15 clicks and about $0.41; B took 14 clicks and about $0.15.</sub>
-
-</details>
+- **Similar names.** Ask about a customer who isn't in your records and Dendra usually says so, but it often goes on to suggest the value of a similarly named one (17 of 24 questions in our test). Check the name before you use a suggested value.
+- **It doesn't keep everything you mention.** Things said in passing can be missed, so press **Add** for what matters or write it in the notebook.
+- **A few extra questions.** It sometimes asks before steps that turn out to be harmless.
 
 ## Good to know
 
@@ -147,6 +135,7 @@ We gave the same café jobs to two other tools on the same Windows PC, names wit
 - **Usage comes out of your own plan.** Each card shows what Claude's work cost.
 - **It doesn't run off on its own.** On a subscription, scheduled work is only prepared; it starts when a person presses start.
 - **Teams can share it.** Connect a private GitHub or GitLab repository and everyone sees the same board and knowledge.
+- **It stays small.** About 35 to 40 MB of memory while waiting, without the agents, and about 38 MB on disk. Measured with 0.2.22 on Windows, 2027-01-01.
 - The screens are in English and Korean. We recommend 8 GB of memory.
 
 Commands, structure and how permissions work are in the [guide](GUIDE.md). If you are an AI agent looking through this repository, start there too.
