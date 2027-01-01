@@ -1384,7 +1384,13 @@ textarea.clip { position: fixed; left: -9999px; top: 0; }
 .book-act { display: flex; gap: 6px; flex: 0 0 auto; }
 .book-form { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; }
 .book-form input { flex: 1 1 140px; min-width: 0; }
-.book-form input:nth-of-type(2) { flex: 2 1 220px; }
+.book-form input:nth-of-type(2), .book-form textarea { flex: 2 1 220px; min-width: 0; }
+.book-form textarea { resize: none; field-sizing: content; max-height: 220px; }
+.book-long { flex: 1 1 100%; }
+.book-long:empty { display: none; }
+.book-long p { margin: 0 0 8px; }
+.book-start { padding: 16px; }
+.book-start p { margin: 0 0 12px; }
 .facts-pick { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .facts-pick li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; background: var(--fill2); }
 .facts-pick input { margin-top: 3px; flex: 0 0 auto; }

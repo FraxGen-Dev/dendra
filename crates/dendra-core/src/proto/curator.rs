@@ -677,8 +677,15 @@ pub struct LastRun {
     pub ledger_id: Option<i64>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LineMax {
+    pub value: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct View {
+    #[serde(default)]
+    pub line_max: LineMax,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<Health>,
     #[serde(default)]

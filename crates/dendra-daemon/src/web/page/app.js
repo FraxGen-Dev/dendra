@@ -58,6 +58,13 @@ function el(tag, attrs, ...kids) {
 
 const $ = id => document.getElementById(id);
 
+document.addEventListener('beforeinput', e => {
+  const x = e.target;
+  if (!x || !(x.maxLength > 0) || !e.data || e.data.length < 2) return;
+  const lost = x.value.length - (x.selectionEnd - x.selectionStart) + e.data.length - x.maxLength;
+  if (lost > 0) toast(t('이 칸에는 {max}자까지 들어갑니다. 뒤의 {n}자는 빠졌습니다.', { max: x.maxLength, n: lost }), true);
+});
+
 function badge(text, cls) {
   return el('span', { class: 'badge ' + cls, title: text }, text);
 }

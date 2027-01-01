@@ -33,7 +33,7 @@
       return v;
     } catch (e) {
       if (!(typeof Reopen === 'function' && e instanceof Reopen)) toast(e.message, true);
-      load();
+      load(true);
       throw e;
     }
   }
@@ -514,15 +514,15 @@
       const pair = (l, old, id) => {
         const ck = choiceKey(l);
         const a = apartOf(l);
-        const field = (key, label, max) => {
-          const i = el('input', { type: 'text', maxlength: max, dir: 'auto', 'aria-label': label });
+        const field = (key, label) => {
+          const i = el('input', { type: 'text', dir: 'auto', 'aria-label': label });
           i.value = a[key];
           i.addEventListener('input', () => { a[key] = i.value; apart.set(ck, a); sync(); });
           return el('label', {}, el('span', {}, label), i);
         };
         const form = el('div', { class: 'fact-apart' },
           el('p', { class: 'fact-tag' }, t('옛 줄과 가려지게 이름을 고쳐 적으십시오. 옛 줄은 그대로 둡니다.')),
-          field('name', t('이름'), '40'), field('value', t('값'), '160'));
+          field('name', t('이름')), field('value', t('값')));
         form.hidden = choice.get(ck) !== 'apart';
         const way = (v, text) => {
           const r = el('input', { type: 'radio', name: id + '-way', value: v });
@@ -602,6 +602,7 @@
   }
 
   let editing = null;
+  let edited = null;
   let spot = null;
   const draft = { name: '', value: '' };
   const draftTried = { name: '', value: '' };
@@ -612,14 +613,38 @@
     try { await act('/api/facts/edit', body, ok); return true; } catch (e) { return false; }
   }
 
-  function bookForm(name, value, submit, extra, tried) {
-    const n = el('input', { type: 'text', maxlength: '40', 'aria-label': t('이름'), placeholder: tried ? t('예: 하트 시스템') : t('예: 환불 기한'), dir: 'auto' });
-    const v = el('input', { type: 'text', maxlength: '160', 'aria-label': tried ? t('결과') : t('값'), placeholder: tried ? t('예: 첫 이틀 잔존이 떨어져 뺐다') : t('예: 결제하고 7일 안'), dir: 'auto' });
+  function bookForm(name, value, submit, extra, tried, passed) {
+    const n = el('input', { type: 'text', 'aria-label': t('이름'), placeholder: tried ? t('예: 하트 시스템') : t('예: 환불 기한'), dir: 'auto' });
+    const v = el('textarea', { rows: '1', 'aria-label': tried ? t('결과') : t('값'), placeholder: tried ? t('예: 첫 이틀 잔존이 떨어져 뺐다') : t('예: 결제하고 7일 안'), dir: 'auto' });
     n.value = name; v.value = value;
     const go = el('button', { type: 'submit', class: 'primary' }, extra ? t('저장') : t('적기'));
-    const form = el('form', { class: 'book-form' }, n, v, el('div', { class: 'book-act' }, go, extra || null));
+    const note = el('div', { class: 'book-long', role: 'status' });
+    const max = view.line_max || {};
+    const over = () => [...v.value.trim()].length > max.value || /[\r\n]/.test(v.value.trim());
+    const tell = () => {
+      const long = over();
+      if (long === !!note.firstChild) return;
+      const move = el('button', { type: 'button' }, t('문서로 채우기로 넘기기'));
+      move.addEventListener('click', () => {
+        const text = (n.value.trim() ? n.value.trim() + '\n' : '') + v.value;
+        if (passed) passed();
+        window.Fill.open(text);
+      });
+      note.replaceChildren(...(!long ? [] : view.staff
+        ? [el('p', {}, t('한 줄에 적기에는 깁니다. 아직 저장하지 않았습니다. {n}자까지의 한 줄로 나눠 적어 주세요.', { n: max.value }))]
+        : [el('p', {}, t('한 줄에 적기에는 깁니다. 아직 저장하지 않았습니다. 문서로 채우기로 넘기면 폴폴이 읽고 여러 줄로 나눕니다.')), move]));
+    };
+    v.addEventListener('input', tell);
+    v.addEventListener('keydown', ev => {
+      if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
+      ev.preventDefault();
+      form.requestSubmit();
+    });
+    const form = el('form', { class: 'book-form' }, n, v, el('div', { class: 'book-act' }, go, extra || null), note);
+    tell();
     form.addEventListener('submit', async ev => {
       ev.preventDefault();
+      if (over()) { const b = note.querySelector('button'); if (b) b.focus(); return; }
       if (!n.value.trim() || !v.value.trim()) { toast(t('이름과 값을 모두 적으십시오.'), true); return; }
       go.disabled = true;
       if (!(await submit(n.value, v.value))) go.disabled = false;
@@ -634,19 +659,19 @@
     const owner = f.owner || null;
     if (editing === key) {
       const cancel = el('button', { type: 'button' }, t('그만두기'));
-      cancel.addEventListener('click', () => { editing = null; renderBook(); });
-      const { form } = bookForm(f.name, f.value, async (name, value) => {
-        editing = null;
+      cancel.addEventListener('click', () => { editing = null; edited = null; renderBook(true); });
+      const now = edited || { name: f.name, value: f.value };
+      const { form, n, v } = bookForm(now.name, now.value, async (name, value) => {
         const ok = await saveFact({ old: line, name, value, tried, owner }, t('수첩에 적었습니다.'));
-        if (!ok) editing = key;
-        renderBook(true);
+        if (ok) { editing = null; edited = null; renderBook(true); }
         return ok;
-      }, cancel, tried);
+      }, cancel, tried, () => { editing = null; edited = null; });
+      for (const x of [n, v]) x.addEventListener('input', () => { edited = { name: n.value, value: v.value }; });
       return el('li', { class: 'book-row editing' }, form);
     }
     const fix = el('button', { type: 'button', 'aria-label': t('{name} 고치기', { name: f.name }) }, t('고치기'));
     const del = el('button', { type: 'button', 'aria-label': t('{name} 지우기', { name: f.name }) }, t('지우기'));
-    fix.addEventListener('click', () => { editing = key; renderBook(true); const x = document.querySelector('#notebook .book-row.editing input:nth-of-type(2)'); if (x) x.focus(); });
+    fix.addEventListener('click', () => { editing = key; edited = null; renderBook(true); const x = document.querySelector('#notebook .book-row.editing textarea'); if (x) x.focus(); });
     del.addEventListener('click', async () => {
       del.disabled = true;
       if (!(await saveFact({ old: line, tried, owner }, t('수첩에서 지웠습니다. 폴폴 칸에서 되돌릴 수 있습니다.')))) del.disabled = false;
@@ -673,6 +698,13 @@
     b.addEventListener('click', () => window.Fill.open());
     b.hidden = !!(view && view.staff);
     return b;
+  }
+
+  function startFill() {
+    const b = el('button', { type: 'button', class: 'primary' }, t('가진 글 붙여 넣기'));
+    b.addEventListener('click', () => window.Fill.open());
+    return el('div', { class: 'grp book-start' },
+      el('p', {}, t('가격표, 인계 메모, 안내문이 있으면 통째로 붙여 넣으세요. 폴폴이 읽고 줄로 나누면 고른 것만 적습니다.')), b);
   }
 
   const KEY_MODEL_HINT = 'dendra.meaning.hint';
@@ -702,7 +734,7 @@
   function renderBook(force) {
     const box = $('notebook');
     if (!box || box.hidden || !view) return;
-    if (!force && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    if (!force && box.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
     const facts = view.facts || [];
     const tried = view.tried || [];
     const close = el('button', { type: 'button', class: 'ghost ico', 'aria-label': t('닫기'), title: t('닫기') }, icon('i-x'));
@@ -712,7 +744,7 @@
         const ok = await saveFact({ name, value, tried: isTried }, t('수첩에 적었습니다.'));
         if (ok) { d.name = ''; d.value = ''; renderBook(true); const x = document.querySelector('#notebook .' + cls + ' input'); if (x) x.focus(); }
         return ok;
-      }, null, isTried);
+      }, null, isTried, () => { d.name = ''; d.value = ''; });
       add.form.classList.add('book-add', cls);
       add.n.addEventListener('input', () => { d.name = add.n.value; });
       add.v.addEventListener('input', () => { d.value = add.v.value; });
@@ -724,7 +756,7 @@
       el('p', { class: 'muted' }, facts.length
         ? t('에이전트가 일할 때 보는 회사의 사실입니다.')
         : t('아직 적은 것이 없습니다. 대화에서 영업시간이나 전화번호를 말하면 "기억할까요?"를 묻고, 아래에 직접 적어도 됩니다.')),
-      fillLink(),
+      facts.length || view.staff ? fillLink() : startFill(),
       modelHint(),
       facts.length ? el('ul', { class: 'grp book-list' }, ...facts.map(f => bookRow(f, false))) : '',
       adder(draft, false, 'book-add-fact'),
@@ -781,6 +813,7 @@
     pageBack();
     $('book-nav').removeAttribute('aria-current');
     editing = null;
+    edited = null;
     spot = null;
     renderHead();
     renderEmpty();
@@ -1045,12 +1078,20 @@
     if (first) first.focus({ preventScroll: true });
   }
 
-  async function load() {
+  let drawn = '';
+  async function load(again) {
     if (!KEY || closedWindow) return;
     const box = document.getElementById('curator-box');
     if (box && box.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
     try {
       const v = await api('/api/curator');
+      const off = typeof onboarding !== 'undefined' && onboarding;
+      const key = JSON.stringify([v.view, !!off]);
+      if (again !== true && key === drawn && JSON.stringify([view, !!off]) === key) {
+        if (typeof window.chatRules === 'function') window.chatRules();
+        return;
+      }
+      drawn = key;
       view = v.view;
     } catch (e) {
       return;

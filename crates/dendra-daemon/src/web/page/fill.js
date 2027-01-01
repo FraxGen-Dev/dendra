@@ -127,7 +127,7 @@
       el('p', {}, t('파일을 여기에 끌어다 놓거나 고르세요.')),
       el('p', { class: 'muted' }, t('글, 표(csv), 웹 문서, 워드 파일')),
       choose, input);
-    const area = el('textarea', { rows: '4', 'aria-label': t('붙여 넣을 글'), placeholder: t('또는 글을 여기에 붙여 넣으세요.') });
+    const area = el('textarea', { rows: pasted ? '10' : '4', 'aria-label': t('붙여 넣을 글'), placeholder: t('또는 글을 여기에 붙여 넣으세요.') });
     area.value = pasted;
     const add = el('button', { type: 'button' }, t('붙인 글 올리기'));
     add.disabled = !pasted.trim();
@@ -197,8 +197,8 @@
     }
     let body;
     if (edit) {
-      const name = el('input', { type: 'text', maxlength: '40', 'aria-label': t('이름'), value: edit.name });
-      const value = el('input', { type: 'text', maxlength: '160', 'aria-label': t('값'), value: edit.value });
+      const name = el('input', { type: 'text', 'aria-label': t('이름'), value: edit.name });
+      const value = el('input', { type: 'text', 'aria-label': t('값'), value: edit.value });
       name.addEventListener('input', () => { edit.name = name.value; });
       value.addEventListener('input', () => { edit.value = value.value; });
       body = el('div', { class: 'book-form' }, name, value);
@@ -348,7 +348,8 @@
     poll();
   }
 
-  function openFill() {
+  function openFill(text) {
+    if (typeof text === 'string' && text.trim()) pasted = (pasted.trim() ? pasted + '\n\n' : '') + text;
     if (typeof closePersonal === 'function') closePersonal();
     const q = $('questions');
     if (q && !q.hidden) $('q-nav').click();

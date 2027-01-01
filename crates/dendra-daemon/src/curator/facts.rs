@@ -9,7 +9,7 @@ use super::when::{self, Day};
 use super::*;
 
 const NAME_MAX: usize = 40;
-const VALUE_MAX: usize = 160;
+pub(super) const VALUE_MAX: usize = 160;
 const PAIRS_MAX: usize = 12;
 const PENDING_MAX: usize = 40;
 const SOURCES_MAX: u32 = 100;

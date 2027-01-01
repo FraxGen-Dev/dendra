@@ -6239,6 +6239,9 @@ pub fn view(sessions: &Sessions) -> Result<View, String> {
     let places = rule_places(sessions);
     let names = names_of(repo.as_deref(), &items, &places);
     Ok(View {
+        line_max: dendra_core::proto::curator::LineMax {
+            value: facts::VALUE_MAX,
+        },
         staff: sessions
             .data_dir()
             .is_some_and(dendra_core::hosting::me::is_staff),
