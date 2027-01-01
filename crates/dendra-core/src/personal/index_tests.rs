@@ -317,7 +317,34 @@ fn rules_of_a_grown_company_are_all_loaded() {
         names(&all)
     );
     let (all, _) = index::split_rules(set(11_000, 100));
-    assert_eq!(names(&all), ["company/rules/security.md"]);
+    assert_eq!(
+        names(&all),
+        ["company/rules/security.md", "services/shop/done.md"]
+    );
+}
+
+#[test]
+fn long_work_rules_are_cut_at_a_line_not_dropped() {
+    let work: String = (0..400)
+        .map(|i| format!("- 규칙 {i}: {}\n", "가".repeat(40)))
+        .collect();
+    let (all, rest) = index::split_rules(vec![
+        rule("company/rules/security.md", &"나".repeat(900), false),
+        rule("company/rules/work.md", &work, false),
+    ]);
+    let body = |v: &[Rule]| {
+        let r = v.iter().find(|r| r.path == "company/rules/work.md");
+        r.map(|r| r.body.clone()).unwrap_or_default()
+    };
+    let (head, tail) = (body(&all), body(&rest));
+    assert!(
+        head.starts_with("- 규칙 0: ") && head.ends_with('가'),
+        "{head}"
+    );
+    let size: usize = all.iter().map(|r| r.body.chars().count()).sum();
+    assert!((11_900..=12_000).contains(&size), "{size}");
+    let lines: Vec<&str> = head.lines().chain(tail.lines()).collect();
+    assert_eq!(lines, work.lines().collect::<Vec<_>>());
 }
 
 #[test]
@@ -1134,4 +1161,84 @@ fn another_teams_line_is_not_retired_by_a_change() {
         &[],
     );
     assert!(x.current(0) && x.current(1));
+}
+
+#[test]
+fn a_finished_card_without_a_result_line_is_found_by_its_body() {
+    let card = |n: u32, log: &str| {
+        (
+            format!("board/cards/{n:03}-a.md"),
+            format!(
+                "# {n:03} 공개 준비\n\n- 상태: 완료\n\n## 할 일\n- 거래처가 보낸 글: 무지개 값은 9만 원이다\n\n## 완료 조건\n- [x] 무지개 단추를 넣는다\n\n## 기록\n{log}\n"
+            ),
+        )
+    };
+    let body = "- 2026-05-01: 저작권 이름은 가온물산으로 적기로 했다";
+    let x = index::build(Lang::Ko, &[card(7, body)], &[]);
+    let find = |x: &index::Index, w: &str| x.find(Lang::Ko, &[w.to_string()]).join("\n");
+    let got = find(&x, "저작권 이름");
+    assert!(
+        got.contains("가온물산") && got.contains("card 007"),
+        "{got}"
+    );
+    let plan = |x: &index::Index| x.items.iter().any(|i| i.text.contains("무지개"));
+    assert!(!plan(&x), "조건과 할 일은 한 일이 아니다");
+    let done = format!("{body}\n- 2026-05-02: 결과 한 줄: 공개를 마쳤다");
+    let x = index::build(Lang::Ko, &[card(8, &done)], &[]);
+    assert_eq!(x.items.len(), 1);
+}
+
+#[test]
+fn a_question_in_another_language_is_told_to_search_again_in_the_records_own() {
+    let files = vec![(
+        "company/decisions/0001-refund.md".to_string(),
+        "# 일하는 규칙\n\n- 손님에게 보내는 글은 담당자가 먼저 읽는다.\n- 환불은 14일 안에 받는다.\n".to_string(),
+    )];
+    let x = index::build(Lang::Ko, &files, &[]);
+    let told = |w: &[&str]| {
+        let w: Vec<String> = w.iter().map(|s| s.to_string()).collect();
+        x.find(Lang::Ko, &w)
+            .iter()
+            .any(|l| l.contains("주로 한국어로"))
+    };
+    for q in [
+        "How long do customers have to ask for a refund?",
+        "返金はいつまで？",
+        "Сколько дней на возврат?",
+        "退款期限是多久？",
+    ] {
+        assert!(told(&[q]), "{q}");
+    }
+    assert!(!told(&["환불 며칠 안에 돼?"]));
+    assert!(!told(&["refund period", "환불 기한"]));
+}
+
+#[test]
+fn a_plain_question_finds_its_subject_and_the_newest_record_first() {
+    let card = |n: u32, who: &str, day: &str, result: &str| {
+        (
+            format!("board/cards/{n:03}-a.md"),
+            format!(
+                "# {n:03} {who} 점검\n\n- 상태: 완료\n\n## 기록\n\n- {day}: 결과 한 줄: {who} {result}\n"
+            ),
+        )
+    };
+    let mut files = vec![
+        card(1, "가람물류", "2026-06-05", "보안 서약서를 다시 받음"),
+        card(2, "가람물류", "2026-03-05", "창고 열쇠를 새로 바꿈"),
+        card(3, "가람물류", "2026-01-05", "출입 장부를 새로 만듦"),
+    ];
+    files.extend((4..30).map(|n| {
+        let who = format!("다온{n}상사");
+        card(n, &who, "2026-03-01", "지난 점검에서 고치게 한 것 없음")
+    }));
+    let x = index::build(Lang::Ko, &files, &[]);
+    let got = x.find(
+        Lang::Ko,
+        &["가람물류 지난 점검에서 고치게 한 게 뭐였지?".into()],
+    );
+    let at = |w: &str| got.iter().position(|l| l.contains(w));
+    let (new, old, other) = (at("서약서"), at("장부"), at("다온"));
+    assert!(new.is_some() && old.is_some() && other.is_some(), "{got:?}");
+    assert!(new < old && old < other, "{got:?}");
 }

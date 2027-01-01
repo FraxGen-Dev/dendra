@@ -579,6 +579,7 @@ fn 위의_턴도_끝났으면_사람이나_다음_턴이_받고_구독이면_이
         rep.notices
     );
     assert_eq!(w.d(db).seen_how.as_deref(), Some("turn"));
+    assert!(w.ready().is_empty(), "{:?}", w.ready());
     let _ = w.person("위", "또 다음").finish(done("알았다"));
     assert_eq!(w.last_got("위"), "또 다음");
     let _ = a;

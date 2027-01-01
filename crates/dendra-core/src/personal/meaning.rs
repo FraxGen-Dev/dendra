@@ -440,6 +440,10 @@ impl Meaning {
             line.norm = norm;
         }
         let found = count.into_iter().map(|(w, c)| (key(w), c)).collect();
+        drop((often, cache));
+        if spread::threads(n) > 1 {
+            std::thread::spawn(move || drop(said));
+        }
         Meaning {
             found,
             mean,

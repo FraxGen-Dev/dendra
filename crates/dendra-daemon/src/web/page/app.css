@@ -255,6 +255,9 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 2px; }
 }
 .reopen .i { color: var(--s-bad); margin-top: 2px; }
 .reopen strong { font-weight: 600; margin-right: 6px; }
+.unsent { flex: none; max-height: 45vh; overflow: auto; padding: 12px 24px; background: var(--side); border-bottom: .5px solid var(--edge); }
+.unsent textarea { width: 100%; margin: 6px 0; }
+.unsent span { margin-left: 8px; }
 
 .cols { flex: 1; display: grid; grid-template-columns: var(--sw) minmax(0, 1fr) var(--iw); min-height: 0; }
 .cols.right-closed { grid-template-columns: var(--sw) minmax(0, 1fr) 0; }
@@ -900,6 +903,7 @@ ul.cond li[aria-busy="true"] label { cursor: progress; }
 #hr-box .hr-report p.muted { margin: 4px 0 0; font-size: 12px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
 .qrest { margin: 8px 2px 0; font-size: 12px; }
 .qrest button.link { height: auto; padding: 0; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.model-hint button.link { height: auto; padding: 2px 6px; font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .chat .log .steplist li.retried { color: var(--label3t); }
 .steplist li.retried .why { color: var(--label3t); }
 .mk.retried::before { background: var(--label3); }
@@ -1244,6 +1248,11 @@ progress::-moz-progress-bar { border-radius: 99px; background: linear-gradient(9
 .dash .todo .title { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .dash .todo .why { font-size: 12px; font-weight: 400; color: var(--t-check); }
 .dash h3 { margin: 30px 0 10px; font-size: 13px; color: var(--label2); }
+.dash .offer { margin-top: 28px; padding: 16px 18px; border-radius: 16px; background: var(--raised); box-shadow: var(--sh-card); }
+.dash .offer h3 { margin: 0 0 6px; color: inherit; }
+.dash .offer p { margin: 0 0 6px; }
+.dash .offer .actions { margin-top: 12px; justify-content: flex-start; }
+.dash .offer .actions button { min-height: 36px; }
 .dash .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .dash .chips button { height: 34px; padding: 0 16px; }
 

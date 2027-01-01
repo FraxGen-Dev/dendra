@@ -45,6 +45,7 @@ const BACKOFF: [u64; 4] = [30, 60, 120, 300];
 
 #[derive(Default)]
 struct State {
+    company_noted: Option<PathBuf>,
     counters: Counters,
     synced_at: Option<String>,
     failing_since: Option<String>,
@@ -726,6 +727,82 @@ fn secret_refused(url: &str) -> String {
     )
 }
 
+const COMPANY: &str = "dendra.company";
+
+fn note_company(c: &Ctx) {
+    if let Some(root) = company_of(&c.repo) {
+        let _ = g(&c.place, &["config", COMPANY, &root]);
+    }
+}
+
+pub(crate) fn company_of(repo: &Path) -> Option<String> {
+    let roots = g(repo, &["rev-list", "--max-parents=0", "HEAD"]).ok()?;
+    let root = roots.lines().last()?.trim();
+    (!root.is_empty()).then(|| root.to_string())
+}
+
+fn note_company_once(c: &Ctx) {
+    if with_state(|s| s.company_noted.as_deref() == Some(c.place.as_path())) {
+        return;
+    }
+    if g(&c.place, &["config", "--get", COMPANY]).is_err() {
+        let same = place_origin(c)
+            .and_then(|have| {
+                knowledge_origin(c).map(|url| crate::hosting::same_remote(&have, &url))
+            })
+            .unwrap_or(false);
+        if !same {
+            return;
+        }
+        note_company(c);
+    }
+    with_state(|s| s.company_noted = Some(c.place.clone()));
+}
+
+fn set_aside_other_company(sessions: &Sessions, c: &Ctx, url: &str) -> Result<(), String> {
+    if !c.place.join(".git").is_dir() {
+        return Ok(());
+    }
+    let Ok(have) = place_origin(c) else {
+        return Ok(());
+    };
+    if crate::hosting::same_remote(&have, url) {
+        return Ok(());
+    }
+    if let Ok(root) = g(&c.place, &["config", "--get", COMPANY])
+        && rev(&c.repo, root.trim()).is_some()
+    {
+        return Ok(());
+    }
+    let _g = board_lock();
+    let name = c.place.file_name().unwrap_or_default().to_string_lossy();
+    let aside = c.place.with_file_name(format!("{name}-old-{}", stamp()));
+    std::fs::rename(&c.place, &aside).map_err(|e| {
+        t!(
+            "앞 회사의 작업판을 옮겨 두지 못해 켜지 않았습니다: {e}",
+            e = e
+        )
+    })?;
+    let st = sessions.store();
+    let why = t!("다른 회사 저장소의 작업판이라 올리지 않았습니다.");
+    for o in st.board_ops(&c.repo_key, &["pending", "turn_wait"])? {
+        st.set_board_op_state(o.id, "dropped", Some(why))?;
+    }
+    for k in [KEY_BASE, KEY_HEAD, KEY_FLAGS, KEY_OWN] {
+        st.set_setting(&key(k, &c.repo_key), "")?;
+    }
+    drop(st);
+    with_state(|s| {
+        s.presence.clear();
+        s.company_noted = None;
+    });
+    notice(t!(
+        "연결한 회사 저장소가 바뀌어 앞 회사의 작업판을 따로 옮겨 두고 새로 시작했습니다: {path}",
+        path = aside.display()
+    ));
+    Ok(())
+}
+
 fn init_place(c: &Ctx) -> Result<(), String> {
     let url = knowledge_origin(c)?;
     std::fs::create_dir_all(&c.place).map_err(|e| e.to_string())?;
@@ -788,6 +865,7 @@ fn init_place(c: &Ctx) -> Result<(), String> {
         .unwrap_or_else(|| "dendra@localhost".into());
     g(&c.place, &["config", "user.name", &name])?;
     g(&c.place, &["config", "user.email", &email])?;
+    note_company(c);
     Ok(())
 }
 
@@ -807,6 +885,7 @@ pub(crate) fn round(sessions: &Sessions, deadline: Option<Instant>) -> Result<Ro
         return Ok(Round::default());
     };
     with_state(|s| s.counters.rounds += 1);
+    note_company_once(&c);
     if let Some(stop) = with_state(|s| s.stopped.clone()) {
         return Err(stop);
     }
@@ -912,11 +991,30 @@ fn round_inner(sessions: &Sessions, c: &Ctx, deadline: Option<Instant>) -> Resul
                 .lines()
                 .map(str::to_string)
                 .collect();
+        let open = sessions
+            .store()
+            .board_ops(&c.repo_key, &["pending", "turn_wait"])
+            .map_err(Net::Other)?;
         let (pushable, held, already) = split_ops(&open, &remote_commits);
         for id in &already {
             let _ = sessions.store().set_board_op_state(*id, "pushed", None);
         }
-        let applied = replay(sessions, c, &pushable, true);
+        let applied = match replay(sessions, c, &pushable, true) {
+            Ok(ids) => ids,
+            Err(e) => {
+                if let Some(h) = rev(&c.place, "HEAD") {
+                    let _ = sessions
+                        .store()
+                        .set_setting(&key(KEY_HEAD, &c.repo_key), &h);
+                }
+                set_base(sessions, c, &tip);
+                return Err(Net::Other(e));
+            }
+        };
+        let held: Vec<_> = held
+            .iter()
+            .filter_map(|o| sessions.store().board_op(o.id).ok().flatten())
+            .collect();
         let target = rev(&c.place, "HEAD").unwrap_or_else(|| tip.clone());
         let _ = replay(sessions, c, &held, false);
         if let Some(h) = rev(&c.place, "HEAD") {
@@ -1012,9 +1110,10 @@ fn replay(
     c: &Ctx,
     ops: &[dendra_core::store::BoardOp],
     settle: bool,
-) -> Vec<i64> {
+) -> Result<Vec<i64>, String> {
     let b = replay_board(c);
     let mut done = Vec::new();
+    let mut failed = None;
     let mut map: HashMap<u32, u32> = HashMap::new();
     let plan = plan_imports(sessions, c, &b, ops, settle);
     let mut moved: Vec<(u32, u32)> = Vec::new();
@@ -1063,6 +1162,13 @@ fn replay(
         };
         if settle && number != o.card && !matches!(op, Op::Import { .. }) {
             let _ = sessions.store().set_board_op_body(o.id, number, &o.body);
+        }
+        if let Outcome::Applied(ch) | Outcome::Partial { change: ch, .. } = &outcome
+            && let (None, Some(e)) = (&ch.commit, &ch.commit_error)
+            && edited(c).unwrap_or(true)
+        {
+            failed = Some(e.clone());
+            break;
         }
         match outcome {
             Outcome::Applied(ch) => {
@@ -1122,6 +1228,15 @@ fn replay(
             Outcome::Dropped(_) => {}
         }
     }
+    if settle && !map.is_empty() {
+        let refs: Vec<(u32, u32)> = map.iter().map(|(old, new)| (*old, *new)).collect();
+        if let Err(e) = sessions.store().renumber_cards(&refs, &proposal_prefix(c)) {
+            notice(t!(
+                "옮겨 온 카드의 번호를 이 PC의 예약·넘기기·조건 제안에 고치지 못했습니다: {e}",
+                e = e
+            ));
+        }
+    }
     if !moved.is_empty() {
         let keep: HashSet<u32> = plan
             .iter()
@@ -1149,7 +1264,15 @@ fn replay(
             ));
         }
     }
-    done
+    if let Some(e) = failed {
+        let _ = g(&c.place, &["reset", "--quiet", "--hard", "HEAD"]);
+        let _ = g(&c.place, &["clean", "-fdq"]);
+        return Err(t!(
+            "작업판 바꾸기를 커밋하지 못해 이번에는 맞추지 않았습니다. 다음에 다시 합니다: {e}",
+            e = clean(&e)
+        ));
+    }
+    Ok(done)
 }
 
 fn proposal_prefix(c: &Ctx) -> String {
@@ -1270,7 +1393,16 @@ fn create_or_renumber(
                 number: target,
             })
             .unwrap_or_else(|_| o.body.clone());
-            let _ = sessions.store().set_board_op_body(o.id, target, &body);
+            let st = sessions.store();
+            let _ = st.set_board_op_body(o.id, target, &body);
+            for later in st
+                .board_ops(&c.repo_key, &["pending", "turn_wait"])
+                .unwrap_or_default()
+                .iter()
+                .filter(|l| l.id > o.id && l.card == o.card)
+            {
+                let _ = st.set_board_op_body(later.id, target, &later.body);
+            }
         }
     }
     Outcome::Applied(ch)
@@ -1663,6 +1795,26 @@ fn place_origin(c: &Ctx) -> Result<String, String> {
     g(&c.place, &["remote", "get-url", "origin"]).map(|s| s.trim().to_string())
 }
 
+fn push_goes_to(c: &Ctx, origin: &str) -> Result<(), String> {
+    let urls = g(
+        &c.place,
+        &["remote", "get-url", "--push", "--all", "origin"],
+    )?;
+    for url in urls.lines().map(str::trim).filter(|u| !u.is_empty()) {
+        if crate::hosting::has_secret_userinfo(url) {
+            return Err(secret_refused(url));
+        }
+        if !crate::hosting::same_remote(url, origin) {
+            return Err(t!(
+                "이 PC의 git 설정 때문에 작업판이 회사 저장소({origin})가 아닌 곳({url})에 올라가게 되어 있어 올리지 않았습니다. git 설정의 pushInsteadOf나 pushurl을 확인하십시오.",
+                origin = clean(origin),
+                url = clean(url)
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn private_ok(sessions: &Sessions, c: &Ctx) -> Result<(), String> {
     let origin = place_origin(c)?;
     if crate::hosting::has_secret_userinfo(&origin) {
@@ -1672,6 +1824,7 @@ fn private_ok(sessions: &Sessions, c: &Ctx) -> Result<(), String> {
         });
         return Err(secret_refused(&origin));
     }
+    push_goes_to(c, &origin)?;
     if let Some(memo) = with_state(|s| remembered(s, &origin, Instant::now())) {
         return memo;
     }
@@ -1961,7 +2114,7 @@ pub(crate) fn after_request(sessions: &Sessions) -> Vec<String> {
     out
 }
 
-pub(crate) fn settle_create(sessions: &Sessions, change: &mut Change, ids: &[i64]) {
+pub(crate) fn settle_create(sessions: &Sessions, change: &mut Change, ids: &[i64]) -> bool {
     let notices = after_request(sessions);
     let st_ops: Vec<_> = {
         let st = sessions.store();
@@ -1970,21 +2123,23 @@ pub(crate) fn settle_create(sessions: &Sessions, change: &mut Change, ids: &[i64
             .collect()
     };
     let Some(op) = st_ops.iter().find(|o| o.kind == "create") else {
-        return;
+        return false;
     };
-    if op.state == "pushed" {
-        if let Some(b) = board(sessions)
-            && let Ok(card) = b.get(op.card)
-        {
-            change.cards = vec![card];
-        }
-    } else {
+    if op.state != "dropped"
+        && let Some(b) = board(sessions)
+        && let Ok(card) = b.get(op.card)
+    {
+        change.cards = vec![card];
+    }
+    let pushed = op.state == "pushed";
+    if !pushed {
         change.notices.push(t!(
             "카드 {no}은(는) 임시 번호입니다. 회사 작업판에 올라가면 번호가 정해지고, 겹치면 바뀝니다. 그 전에는 세션, 검토 세션, 예약, 넘기기를 맡길 수 없습니다.",
             no = format!("{:03}", op.card)
         ));
         change.notices.extend(notices);
     }
+    pushed
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2314,7 +2469,11 @@ pub(crate) fn enable(sessions: &Sessions, done: &mut Vec<String>) -> Result<(), 
             url = clean(&url)
         ));
     }
+    set_aside_other_company(sessions, &c, &url)?;
     init_place(&c)?;
+    push_goes_to(&c, &origin)?;
+    crate::cards::retry_unrecorded(sessions);
+    let had = rev(&c.place, "HEAD").is_some();
     keep_nodes(sessions, &c);
     let deadline = Some(Instant::now() + NET_TIMEOUT);
     let remote = ls_remote(&c, deadline).map_err(|e| e.text())?;
@@ -2327,6 +2486,7 @@ pub(crate) fn enable(sessions: &Sessions, done: &mut Vec<String>) -> Result<(), 
             vet(&c, &tip)?;
             {
                 let _g = board_lock();
+                manual_check(sessions, &c, &tip)?;
                 g(&c.place, &["reset", "--quiet", "--hard", &tip])?;
             }
             imports = true;
@@ -2382,6 +2542,9 @@ pub(crate) fn enable(sessions: &Sessions, done: &mut Vec<String>) -> Result<(), 
                     fetch(&c, &[board_refspec()], deadline).map_err(|e| e.text())?;
                     let tip = received_tip(&c)?;
                     vet(&c, &tip)?;
+                    if had {
+                        manual_check(sessions, &c, &tip)?;
+                    }
                     g(&c.place, &["reset", "--quiet", "--hard", &tip])?;
                     imports = true;
                 }
@@ -3016,7 +3179,7 @@ mod tests {
         let full = mine(board::MAX_NUMBER, "겹친 카드");
         let fine = mine(7, "빈 번호 카드");
         let ops = s.store().board_ops(&key, &["pending"]).unwrap();
-        let done = replay(&s, &c, &ops, true);
+        let done = replay(&s, &c, &ops, true).unwrap();
         assert_eq!(done, [full, fine]);
         assert!(s.store().dropped_board_ops(&key, 20).unwrap().is_empty());
         let b = Board::synced(&repo, &place, &c.pc);
@@ -3109,7 +3272,7 @@ mod tests {
             .unwrap();
         let ops = s.store().board_ops(&rk, &["pending"]).unwrap();
         let before = rev_parse(&c.place);
-        assert_eq!(replay(&s, &c, &ops, true).len(), 1);
+        assert_eq!(replay(&s, &c, &ops, true).unwrap().len(), 1);
         let card = b.get(1).unwrap();
         assert_eq!(card.title, "내 제목");
         let texts: Vec<_> = card.conditions.iter().map(|c| c.text.as_str()).collect();
@@ -3120,7 +3283,7 @@ mod tests {
         assert!(note.contains("'내'") && !note.contains("내 제목"), "{note}");
         git(&c.place, &["reset", "-q", "--hard", &before]);
         let ops = s.store().board_ops(&rk, &["pending"]).unwrap();
-        assert_eq!(replay(&s, &c, &ops, true).len(), 1);
+        assert_eq!(replay(&s, &c, &ops, true).unwrap().len(), 1);
         assert_eq!(b.get(1).unwrap().title, "내 제목");
         assert_eq!(s.store().board_ops(&rk, &["dropped"]).unwrap().len(), 1);
     }
@@ -3145,6 +3308,152 @@ mod tests {
         std::fs::write(&index, good).unwrap();
         manual_check(&s, &c, &tip).unwrap();
         assert!(kept().contains("dendra/kept/board-"));
+    }
+
+    fn pend(s: &Sessions, rk: &str, card: u32, op: &Op) -> i64 {
+        s.store()
+            .add_board_op(&NewBoardOp {
+                repo: rk,
+                card,
+                kind: op.kind(),
+                body: &serde_json::to_string(op).unwrap(),
+                who: "나",
+                node: None,
+                today: "2026-12-30",
+                state: "pending",
+            })
+            .unwrap()
+    }
+
+    fn create_op(title: &str, number: u32) -> Op {
+        Op::Create {
+            new: new_card(title),
+            number,
+        }
+    }
+
+    #[test]
+    fn 번호가_바뀌면_뒤에_적은_바꾸기도_따라간다() {
+        let (_tmp, s, c, repo, rk) = setup("뒤따르는 번호");
+        let b = Board::synced(&repo, &c.place, &c.pc);
+        b.create(&new_card("남의 카드"), "2026-12-30").unwrap();
+        let made = pend(&s, &rk, 1, &create_op("내 카드", 1));
+        let ops = s.store().board_ops(&rk, &["pending"]).unwrap();
+        let note = pend(&s, &rk, 1, &create_op("뒤에 적은 것", 1));
+        assert_eq!(replay(&s, &c, &ops, true).unwrap(), [made]);
+        assert_eq!(b.get(2).unwrap().title, "내 카드");
+        assert_eq!(s.store().board_op(note).unwrap().unwrap().card, 2);
+    }
+
+    #[test]
+    fn 커밋하지_못하면_얹은_것으로_세지_않는다() {
+        let (_tmp, s, c, repo, rk) = setup("커밋 실패");
+        let b = Board::synced(&repo, &c.place, &c.pc);
+        b.create(&new_card("처음"), "2026-12-30").unwrap();
+        let hooks = c.place.join(".git").join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        let hook = hooks.join("pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let id = pend(&s, &rk, 2, &create_op("둘째", 2));
+        let ops = s.store().board_ops(&rk, &["pending"]).unwrap();
+        assert!(replay(&s, &c, &ops, true).is_err());
+        assert_eq!(s.store().board_op(id).unwrap().unwrap().state, "pending");
+        assert!(!edited(&c).unwrap());
+        std::fs::remove_file(&hook).unwrap();
+        assert_eq!(replay(&s, &c, &ops, true).unwrap(), [id]);
+        assert_eq!(b.get(2).unwrap().title, "둘째");
+    }
+
+    #[test]
+    fn 올리지_못한_카드도_바뀐_번호로_돌려준다() {
+        let (_tmp, s, c, repo, rk) = setup("못 올린 번호");
+        let b = Board::synced(&repo, &c.place, &c.pc);
+        let other = b.create(&new_card("남의 카드"), "2026-12-30").unwrap();
+        b.create(&new_card("내 카드"), "2026-12-30").unwrap();
+        let id = pend(&s, &rk, 2, &create_op("내 카드", 2));
+        s.store().set_setting(&key(KEY_ON, &rk), "0").unwrap();
+        let mut ch = Change {
+            cards: other.cards.clone(),
+            ..Change::none()
+        };
+        assert!(!settle_create(&s, &mut ch, &[id]));
+        assert_eq!(ch.cards[0].number, 2);
+        assert_eq!(ch.cards[0].title, "내 카드");
+    }
+
+    #[test]
+    fn 다른_회사_저장소를_이으면_앞_작업판을_쓰지_않는다() {
+        let (_tmp, s, c, repo, rk) = setup("회사 바뀜");
+        git(
+            &repo,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://example.invalid/a/one.git",
+            ],
+        );
+        init_place(&c).unwrap();
+        let b = Board::synced(&repo, &c.place, &c.pc);
+        b.create(&new_card("앞 회사 카드"), "2026-12-30").unwrap();
+        s.store().set_setting(&key(KEY_BASE, &rk), "abc").unwrap();
+        let id = pend(&s, &rk, 1, &create_op("앞 회사 카드", 1));
+        let renamed = "https://example.invalid/a/renamed.git";
+        set_aside_other_company(&s, &c, renamed).unwrap();
+        assert!(b.get(1).is_ok());
+        std::fs::rename(repo.join(".git"), repo.join("옛 git")).unwrap();
+        init(&repo);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "다른 회사"]);
+        let two = "https://example.invalid/b/two.git";
+        git(&repo, &["remote", "add", "origin", two]);
+        set_aside_other_company(&s, &c, two).unwrap();
+        assert!(!c.place.exists());
+        let old = std::fs::read_dir(c.place.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().contains("-old-"))
+            .unwrap();
+        assert!(old.path().join(".git").is_dir());
+        assert_eq!(s.store().board_op(id).unwrap().unwrap().state, "dropped");
+        assert_eq!(
+            s.store().setting(&key(KEY_BASE, &rk)).unwrap().as_deref(),
+            Some("")
+        );
+        init_place(&c).unwrap();
+        assert!(rev(&c.place, "HEAD").is_none());
+    }
+
+    #[test]
+    fn 올리는_곳이_다르면_올리지_않는다() {
+        let (_tmp, s, c, _repo, _rk) = setup("올리는 주소");
+        let origin = "https://example.invalid/a/one.git";
+        git(&c.place, &["remote", "add", "origin", origin]);
+        push_goes_to(&c, origin).unwrap();
+        let from = "https://example.invalid/";
+        git(
+            &c.place,
+            &["config", "url.git@example.invalid:.pushInsteadOf", from],
+        );
+        push_goes_to(&c, origin).unwrap();
+        git(
+            &c.place,
+            &[
+                "config",
+                "--unset-all",
+                "url.git@example.invalid:.pushInsteadOf",
+            ],
+        );
+        git(
+            &c.place,
+            &["config", "url.https://other.invalid/.pushInsteadOf", from],
+        );
+        assert!(push_goes_to(&c, origin).is_err());
+        assert!(private_ok(&s, &c).unwrap_err().contains("other.invalid"));
     }
 
     fn commit_as(dir: &Path, who: &str, files: &[(&str, &str)]) {
@@ -3398,7 +3707,7 @@ mod tests {
         let ops = s.store().board_ops(&rk, &["pending"]).unwrap();
         std::thread::scope(|sc| {
             sc.spawn(|| {
-                let _ = tx.send(replay(&s, &c, &ops, true));
+                let _ = tx.send(replay(&s, &c, &ops, true).unwrap());
             });
             let done = rx
                 .recv_timeout(Duration::from_secs(120))
@@ -3499,7 +3808,7 @@ mod tests {
             })
             .unwrap();
         let ops = s.store().board_ops(&rk, &["pending"]).unwrap();
-        assert_eq!(replay(&s, &c, &ops, true).len(), 1);
+        assert_eq!(replay(&s, &c, &ops, true).unwrap().len(), 1);
         assert_eq!(b.numbers().unwrap(), [1, 3]);
         assert_eq!(b.get(3).unwrap().title, "내 새 카드");
     }
@@ -3586,7 +3895,7 @@ mod tests {
         assert!(ops.iter().any(|o| o.who == "이 대표"));
         git(&c.place, &["reset", "-q", "--hard", &base]);
         let ops: Vec<_> = ops.into_iter().filter(|o| o.who != "김 새이름").collect();
-        assert_eq!(replay(&s, &c, &ops, false).len(), ops.len());
+        assert_eq!(replay(&s, &c, &ops, false).unwrap().len(), ops.len());
         assert_eq!(
             git_out(&c.place, &["log", "--format=%an", &format!("{base}..HEAD")])
                 .lines()

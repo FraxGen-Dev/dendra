@@ -87,3 +87,21 @@ jobs:
           if (-not (Test-Path C:\run\code.txt)) { 'The tests did not finish in time.'; exit 1 }
           $code = [int](Get-Content C:\run\code.txt).Trim()
           exit $code
+
+  linux:
+    # The tests that only exist outside Windows.
+    # Reported, but not yet a reason to stop a release: they have never run here before.
+    name: linux-only
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          rustup default "$RUST"
+      - name: Test
+        run: bash scripts/linux-only-tests.sh

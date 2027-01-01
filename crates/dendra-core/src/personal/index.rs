@@ -7,7 +7,7 @@ use super::called::{self, Called};
 use super::company::{self, Rule, Snapshot};
 use super::meaning::Meaning;
 use super::pick::{self, Hay, Query};
-use super::{done, facts, links, mask, shape, suspect};
+use super::{done, embed, facts, links, mask, shape, suspect, tongue};
 use crate::lang::Lang;
 use crate::t_in;
 
@@ -37,7 +37,12 @@ const RANK_SOFT: f32 = 2.0;
 const MEANING_WEIGHT: f32 = 0.5;
 const MEANING_HOLD: usize = 3;
 const ALL_SOFT: f32 = 10.0;
+const ASK_WORDS: usize = 16;
+const ABOUT_FRESH: f32 = 0.6;
 const ABOUT_WEIGHT: f32 = 2.0;
+const MODEL_WEIGHT: f32 = 2.0;
+const MODEL_LINES: usize = 60;
+const LEFT_WEIGHT: f32 = 2.0;
 const SHARED: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -49,6 +54,7 @@ pub enum Kind {
     Howto,
     Rule,
     Paper,
+    Log,
 }
 
 impl Kind {
@@ -61,6 +67,7 @@ impl Kind {
             Kind::Howto => t_in!(l, "하는 법"),
             Kind::Rule => t_in!(l, "규칙"),
             Kind::Paper => t_in!(l, "회사 문서"),
+            Kind::Log => t_in!(l, "끝낸 일의 본문"),
         }
     }
 }
@@ -69,6 +76,7 @@ impl Kind {
 pub struct Item {
     pub kind: Kind,
     pub name: String,
+    pub head: String,
     pub text: String,
     pub also: String,
     pub service: Option<String>,
@@ -127,6 +135,8 @@ pub struct Index {
     rare: Vec<Vec<String>>,
     by_word: HashMap<String, Vec<usize>>,
     meaning: OnceLock<Meaning>,
+    embed_keys: OnceLock<Vec<(usize, u64)>>,
+    tongue: OnceLock<Option<tongue::Tongue>>,
     made: HashMap<u64, std::ops::Range<usize>>,
     pasted: Vec<(u32, String)>,
 }
@@ -186,15 +196,80 @@ pub fn split_rules(rules: Vec<Rule>) -> (Vec<Rule>, Vec<Rule>) {
     }
     let must = |r: &Rule| r.required || r.when.is_some() || company::always_loaded(&r.path);
     let usual = |r: &Rule| r.path == WORK_RULES || super::rules_note::service_of(&r.path).is_some();
-    let with_usual = rules
+    let mut left =
+        RULES_KEPT_MAX.saturating_sub(rules.iter().filter(|r| must(r)).map(size).sum::<usize>());
+    let mut fits: HashSet<String> = HashSet::new();
+    for r in rules
         .iter()
-        .filter(|r| must(r) || usual(r))
-        .map(size)
-        .sum::<usize>()
-        <= RULES_KEPT_MAX;
-    rules
+        .filter(|r| usual(r) && !must(r) && r.path != WORK_RULES)
+    {
+        if size(r) <= left {
+            left -= size(r);
+            fits.insert(r.path.clone());
+        }
+    }
+    let (mut kept, mut rest) = (Vec::new(), Vec::new());
+    for r in rules {
+        if must(&r) || fits.contains(&r.path) {
+            kept.push(r);
+        } else if r.path != WORK_RULES {
+            rest.push(r);
+        } else if size(&r) <= left {
+            kept.push(r);
+        } else {
+            let at = cut_at_line(&r.body, left);
+            let (head, tail) = r.body.split_at(at);
+            if !head.trim().is_empty() {
+                kept.push(Rule {
+                    body: head.trim_end().to_string(),
+                    ..r.clone()
+                });
+            }
+            rest.push(Rule {
+                body: tail.to_string(),
+                ..r
+            });
+        }
+    }
+    (kept, rest)
+}
+
+fn cut_at_line(text: &str, most: usize) -> usize {
+    let (mut at, mut chars) = (0, 0);
+    for l in text.split_inclusive('\n') {
+        chars += l.chars().count();
+        if chars > most {
+            break;
+        }
+        at += l.len();
+    }
+    at
+}
+
+const LOG_LINES: usize = 60;
+
+fn card_lines(text: &str) -> Vec<&str> {
+    const PLANS: [&str; 7] = [
+        "할 일",
+        "To do",
+        "완료 조건",
+        "시험 방법",
+        "Done when",
+        "Completion",
+        "How to test",
+    ];
+    let Some(at) = text.find("\n## ") else {
+        return Vec::new();
+    };
+    headed_lines(&text[at..])
         .into_iter()
-        .partition(|r| must(r) || (with_usual && usual(r)))
+        .filter(|(head, line)| {
+            let said = line.trim_start_matches(|c: char| c.is_ascii_digit() || "-: ".contains(c));
+            !PLANS.iter().any(|p| head.contains(p)) && said.chars().count() >= 12
+        })
+        .map(|(_, line)| line)
+        .take(LOG_LINES)
+        .collect()
 }
 
 pub fn reads(path: &str) -> bool {
@@ -397,6 +472,7 @@ fn item(kind: Kind, path: &str, name: &str, text: String) -> Item {
     Item {
         kind,
         name: safe(name, 40),
+        head: String::new(),
         text,
         also: String::new(),
         service: None,
@@ -420,9 +496,9 @@ fn parse_file(l: Lang, path: &str, text: &str, items: &mut Vec<Item>, marks: &mu
             let raw: Vec<&str> = text.lines().collect();
             let parsed = facts::parse(text);
             let lines = facts::lines_of(&parsed);
-            for (fact, line) in parsed.into_iter().zip(lines) {
-                marks.resize(items.len(), String::new());
-                marks.push(facts::mark_owned(&line, fact.owner.as_deref()));
+            let both: Vec<_> = parsed.into_iter().zip(lines).collect();
+            let made = super::spread::map(&both, |(fact, line)| {
+                let mark = facts::mark_owned(line, fact.owner.as_deref());
                 let mut x = item(kind, path, &fact.name, safe(&fact.line(), ITEM_CHARS));
                 x.owner = fact
                     .owner
@@ -431,7 +507,12 @@ fn parse_file(l: Lang, path: &str, text: &str, items: &mut Vec<Item>, marks: &mu
                 if let Some((_, value)) = raw.get(fact.at).and_then(|l| facts::split(l)) {
                     x.also = safe(&facts::split_also(&value).1.join(" "), 80);
                 }
+                (x, mark)
+            });
+            marks.resize(items.len(), String::new());
+            for (x, mark) in made {
                 items.push(x);
+                marks.push(mark);
             }
         }
         ["company", "decisions", file] => {
@@ -505,9 +586,23 @@ fn parse_file(l: Lang, path: &str, text: &str, items: &mut Vec<Item>, marks: &mu
             };
             let mut x = item(Kind::Done, path, &title, safe(&line, ITEM_CHARS));
             x.card = Some(number);
+            let bare = logged.is_none();
             x.date = logged.map(|d| d.0).unwrap_or_default();
             x.service = service;
+            let body = if bare { card_lines(text) } else { Vec::new() };
+            let logs: Vec<Item> = body
+                .into_iter()
+                .map(|line| {
+                    let line = format!("{number:03} {}: {line}", short(&title, 40));
+                    Item {
+                        kind: Kind::Log,
+                        text: safe(&line, ITEM_CHARS),
+                        ..x.clone()
+                    }
+                })
+                .collect();
             items.push(x);
+            items.extend(logs);
         }
         ["skills", dir, _] => {
             let head = company::front(text).map(|(h, _)| h).unwrap_or_default();
@@ -523,8 +618,9 @@ fn parse_file(l: Lang, path: &str, text: &str, items: &mut Vec<Item>, marks: &mu
             ));
         }
         ["services", service, _] => {
-            for line in body_lines(text) {
+            for (head, line) in with_heads(text) {
                 let mut x = item(Kind::Howto, path, line, safe(line, ITEM_CHARS));
+                x.head = safe(head, 60);
                 x.service = Some((*service).to_string());
                 items.push(x);
             }
@@ -578,12 +674,16 @@ pub(super) fn build_on(
             .iter()
             .filter(|(key, ..)| !old.is_some_and(|o| o.made.contains_key(key)))
             .collect();
-        super::spread::few(&new, |(_, path, text)| {
+        let mut order: Vec<usize> = (0..new.len()).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(new[*i].2.len()));
+        let mut made = super::spread::files(&order, |i| {
+            let (_, path, text) = new[*i];
             let (mut items, mut marks) = (Vec::new(), Vec::new());
             parse_file(l, path, text, &mut items, &mut marks);
-            (items, marks)
-        })
-        .into_iter()
+            (*i, items, marks)
+        });
+        made.sort_by_key(|(i, ..)| *i);
+        made.into_iter().map(|(_, items, marks)| (items, marks))
     };
     for (key, path, text) in known {
         match path {
@@ -608,8 +708,9 @@ pub(super) fn build_on(
         let (key, start) = (file_key(l, true, &r.path, &r.body), items.len());
         let old = reuse.take(key, &mut items, &mut marks);
         if old.is_none() {
-            for line in body_lines(&r.body) {
+            for (head, line) in with_heads(&r.body) {
                 let mut x = item(Kind::Rule, &r.path, line, safe(line, ITEM_CHARS));
+                x.head = safe(head, 60);
                 x.service = super::rules_note::service_of(&r.path).map(String::from);
                 items.push(x);
             }
@@ -626,8 +727,12 @@ pub(super) fn build_on(
         }
     }
     let checked = suspect::checked(checked);
-    let mut x = finish_with(l, items, marks, (changes, &checked), reuse, meant);
-    x.pasted = files.iter().filter_map(|(p, t)| pasted(p, t)).collect();
+    let (mut x, pasted) = super::spread::both(
+        files.len(),
+        || finish_with(l, items, marks, (changes, &checked), reuse, meant),
+        || super::spread::map(files, |(p, t)| pasted(p, t)),
+    );
+    x.pasted = pasted.into_iter().flatten().collect();
     x
 }
 
@@ -665,6 +770,15 @@ pub(super) fn of_papers(l: Lang, files: &[(String, String, String)]) -> Index {
     }
     let checked = HashMap::new();
     finish_with(l, items, Vec::new(), ("", &checked), Reuse::default(), true)
+}
+
+fn with_heads(text: &str) -> Vec<(&str, &str)> {
+    let headed = headed_lines(text);
+    let lines = body_lines(text);
+    if headed.len() == lines.len() {
+        return headed;
+    }
+    lines.into_iter().map(|l| ("", l)).collect()
 }
 
 fn headed_lines(text: &str) -> Vec<(&str, &str)> {
@@ -779,16 +893,31 @@ fn finish(
     let from = |i: usize| Some((reuse.old?, (*reuse.from.get(i)?)?));
     let n = items.len();
     let all: Vec<usize> = (0..n).collect();
-    let ((changed_by, refs), terms) = super::spread::both(
+    let ((changed_by, refs), cut) = super::spread::both(
         n,
         || super::spread::both(n, || past_of(l, &items, changes), || references(&items)),
         || {
             super::spread::map(&all, |i| match from(*i) {
-                Some((old, j)) => old.terms[j].clone(),
-                None => links::terms(&items[*i].text).into_iter().collect(),
+                Some((old, j)) => (
+                    old.terms[j].clone(),
+                    old.hay[j].clone(),
+                    old.also[j].clone(),
+                ),
+                None => (
+                    links::terms(&items[*i].text).into_iter().collect(),
+                    Hay::of(&items[*i].text),
+                    Hay::of(&items[*i].also),
+                ),
             })
         },
     );
+    let mut terms: Vec<Arc<[String]>> = Vec::with_capacity(n);
+    let (mut hay, mut also) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    for (t, h, a) in cut {
+        terms.push(t);
+        hay.push(h);
+        also.push(a);
+    }
     let (mut old, past_marks) = changed_by;
     for (x, m) in items.iter_mut().zip(past_marks) {
         x.mark = m;
@@ -860,32 +989,17 @@ fn finish(
             }
         }
     }
-    let hay = (0..items.len())
-        .map(|i| match from(i) {
-            Some((old, j)) => old.hay[j].clone(),
-            None => Hay::of(&items[i].text),
-        })
-        .collect();
-    let also = (0..items.len())
-        .map(|i| match from(i) {
-            Some((old, j)) => old.also[j].clone(),
-            None => Hay::of(&items[i].also),
-        })
-        .collect();
     let mut seen: HashMap<&str, u32> = HashMap::new();
     for w in terms.iter().flat_map(|t| t.iter()) {
         *seen.entry(w.as_str()).or_default() += 1;
     }
     let most = (items.len() / 50).max(3) as u32;
-    let rare: Vec<Vec<String>> = terms
-        .iter()
-        .map(|set| {
-            set.iter()
-                .filter(|w| (2..=most).contains(&seen[w.as_str()]))
-                .cloned()
-                .collect()
-        })
-        .collect();
+    let rare: Vec<Vec<String>> = super::spread::map(&terms, |set| {
+        set.iter()
+            .filter(|w| (2..=most).contains(&seen[w.as_str()]))
+            .cloned()
+            .collect()
+    });
     let mut by_word: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, set) in rare.iter().enumerate() {
         for w in set {
@@ -906,6 +1020,8 @@ fn finish(
         rare,
         by_word,
         meaning: OnceLock::new(),
+        embed_keys: OnceLock::new(),
+        tongue: OnceLock::new(),
         made: reuse.made,
         pasted: Vec::new(),
     }
@@ -936,7 +1052,7 @@ fn references(items: &[Item]) -> Vec<Vec<usize>> {
     let mut skills: Vec<(&str, usize)> = Vec::new();
     for (i, x) in items.iter().enumerate() {
         paths.entry(&x.path).or_default().push(i);
-        if let Some(n) = x.card {
+        if let Some(n) = x.card.filter(|_| x.kind != Kind::Log) {
             cards.insert(n, i);
         }
         if let Some(file) = x.path.strip_prefix("company/decisions/") {
@@ -988,7 +1104,7 @@ struct Held {
 const PAST: usize = 2;
 const NEAR: usize = 8;
 const SURE: f32 = 0.7;
-const KEEP: usize = 3;
+const KEEP: usize = 1;
 
 pub fn of(repo: &Path) -> Result<Arc<Index>, String> {
     static KEPT: Mutex<Vec<Held>> = Mutex::new(Vec::new());
@@ -1012,8 +1128,12 @@ pub fn of(repo: &Path) -> Result<Arc<Index>, String> {
     }
     let snap = Snapshot::of(repo)?;
     let picked: Vec<_> = snap.entries.iter().filter(|e| reads(&e.path)).collect();
-    let rules = company::rules_in(repo, &snap)?.rules;
-    let texts = snap.read(repo, &picked)?;
+    let (rules, texts) = super::spread::both(
+        picked.len(),
+        || company::rules_in(repo, &snap),
+        || snap.read(repo, &picked),
+    );
+    let (rules, texts) = (rules?.rules, texts?);
     let files: Vec<(String, String)> = picked
         .iter()
         .zip(texts)
@@ -1054,6 +1174,14 @@ pub fn of(repo: &Path) -> Result<Arc<Index>, String> {
 pub fn warm(repo: &Path) -> Result<(), String> {
     of(repo)?.warm();
     Ok(())
+}
+
+fn fresh(days: &[&str], day: &str) -> f32 {
+    if day.is_empty() || days.is_empty() {
+        return 1.0;
+    }
+    let later = days.len() - days.partition_point(|d| *d <= day);
+    1.0 - ABOUT_FRESH * later as f32 / days.len() as f32
 }
 
 #[derive(Debug, Default)]
@@ -1153,28 +1281,93 @@ impl Index {
     fn rank_about(&self, phrases: &[Query], about: &[Vec<usize>], scope: &Scope) -> Vec<usize> {
         let near = self.by_meaning(phrases, scope);
         let first = self.rank_with(phrases, &meant(&[&near]), scope);
-        if phrases.len() < 2 {
+        let one = phrases.len() < 2;
+        if one && about.is_empty() {
             return first;
         }
-        let s = Query::all(phrases).scores_also(&self.hay, &self.also);
-        let mut all: Vec<usize> = (0..s.len())
-            .filter(|i| s[*i] > 0.0 && self.open(*i, scope))
-            .collect();
-        all.sort_by(|a, b| s[*b].total_cmp(&s[*a]).then(b.cmp(a)));
+        let all = if one {
+            first.clone()
+        } else {
+            let s = Query::all(phrases).scores_also(&self.hay, &self.also);
+            let mut all: Vec<usize> = (0..s.len())
+                .filter(|i| s[*i] > 0.0 && self.open(*i, scope))
+                .collect();
+            all.sort_by(|a, b| s[*b].total_cmp(&s[*a]).then(b.cmp(a)));
+            all
+        };
         let mut sum: HashMap<usize, f32> = HashMap::new();
-        let mut add = |list: &mut dyn Iterator<Item = usize>, weight: f32| {
-            for (n, i) in list.enumerate() {
-                *sum.entry(i).or_default() += weight / (ALL_SOFT + n as f32);
+        let mut add = |list: &[usize], weight: f32| {
+            for (n, i) in list.iter().enumerate() {
+                *sum.entry(*i).or_default() += weight / (ALL_SOFT + n as f32);
             }
         };
-        add(&mut first.into_iter(), 1.0);
-        add(&mut all.iter().copied(), 1.0);
+        add(&first, 1.0);
+        if !one {
+            add(&all, 1.0);
+        }
         for lines in about {
+            let days = self.days(lines);
             let lines: HashSet<usize> = lines.iter().copied().collect();
-            add(
-                &mut all.iter().copied().filter(|i| lines.contains(i)),
-                ABOUT_WEIGHT,
-            );
+            for (n, i) in all.iter().filter(|i| lines.contains(i)).enumerate() {
+                let fresh = fresh(&days, self.items[*i].date.as_str());
+                *sum.entry(*i).or_default() += ABOUT_WEIGHT * fresh / (ALL_SOFT + n as f32);
+            }
+        }
+        let mut out: Vec<(usize, f32)> = sum.into_iter().collect();
+        out.sort_by(|a, b| b.1.total_cmp(&a.1).then(b.0.cmp(&a.0)));
+        out.into_iter().map(|x| x.0).collect()
+    }
+
+    fn days(&self, lines: &[usize]) -> Vec<&str> {
+        let mut days: Vec<&str> = lines
+            .iter()
+            .map(|i| self.items[*i].date.as_str())
+            .filter(|d| !d.is_empty())
+            .collect();
+        days.sort_unstable();
+        days
+    }
+
+    fn with_model(
+        &self,
+        ranked: Vec<usize>,
+        asked: Option<embed::Asked>,
+        about: &[Vec<usize>],
+        scope: &Scope,
+    ) -> Vec<usize> {
+        let Some(asked) = asked else {
+            return ranked;
+        };
+        let keys = self.embed_keys.get_or_init(|| embed::keys(&self.items));
+        let near = asked.rank(keys, MODEL_LINES, &|i| self.open(i, scope));
+        if near.is_empty() {
+            return ranked;
+        }
+        let mut seen = HashSet::new();
+        let near: Vec<usize> = near
+            .into_iter()
+            .filter_map(|i| self.now(i))
+            .flat_map(|i| {
+                let new = self.changed.iter().filter(move |p| p.old == i);
+                new.map(|p| p.new).chain(std::iter::once(i))
+            })
+            .filter(|i| self.open(*i, scope) && seen.insert(*i))
+            .collect();
+        let about: Vec<(HashSet<usize>, Vec<&str>)> = about
+            .iter()
+            .map(|lines| (lines.iter().copied().collect(), self.days(lines)))
+            .collect();
+        let mut sum: HashMap<usize, f32> = HashMap::new();
+        for (n, i) in ranked.iter().enumerate() {
+            *sum.entry(*i).or_default() += 1.0 / (ALL_SOFT + n as f32);
+        }
+        for (n, i) in near.iter().enumerate() {
+            let fresh = about
+                .iter()
+                .filter(|(lines, _)| lines.contains(i))
+                .map(|(_, days)| fresh(days, &self.items[*i].date))
+                .fold(1.0, f32::min);
+            *sum.entry(*i).or_default() += MODEL_WEIGHT * fresh / (ALL_SOFT + n as f32);
         }
         let mut out: Vec<(usize, f32)> = sum.into_iter().collect();
         out.sort_by(|a, b| b.1.total_cmp(&a.1).then(b.0.cmp(&a.0)));
@@ -1339,8 +1532,10 @@ impl Index {
         };
         let mut rest: Vec<usize> = (0..self.items.len())
             .filter(|i| {
-                !matches!(self.items[*i].kind, Kind::Howto | Kind::Rule | Kind::Paper)
-                    && self.open(*i, scope)
+                !matches!(
+                    self.items[*i].kind,
+                    Kind::Howto | Kind::Rule | Kind::Paper | Kind::Log
+                ) && self.open(*i, scope)
                     && self.now(*i) == Some(*i)
             })
             .collect();
@@ -1371,7 +1566,8 @@ impl Index {
                     }
                     staff += 1;
                 }
-                if !seen.insert(*i)
+                if x.kind == Kind::Log
+                    || !seen.insert(*i)
                     || used + x.size() > budget
                     || (done
                         && (cards >= done::NOTE_CARDS || card_chars + x.size() > done::NOTE_MAX))
@@ -1390,7 +1586,9 @@ impl Index {
 
     fn size_of(&self, scope: &Scope) -> usize {
         (0..self.items.len())
-            .filter(|i| self.items[*i].kind != Kind::Paper && self.open(*i, scope))
+            .filter(|i| {
+                !matches!(self.items[*i].kind, Kind::Paper | Kind::Log) && self.open(*i, scope)
+            })
             .map(|i| self.items[i].size())
             .sum()
     }
@@ -1614,30 +1812,38 @@ impl Index {
     pub fn similar(&self, i: usize, n: usize) -> Vec<usize> {
         let x = &self.items[i];
         let scores = Query::words(&x.text).scores_also(&self.hay, &self.also);
-        let value = suspect::value(x);
+        let alike = self.alike(i);
         let mut at: Vec<usize> = (0..self.items.len())
-            .filter(|j| {
-                let y = &self.items[*j];
-                *j != i
-                    && scores[*j] >= pick::MATCH
-                    && suspect::comparable(y.kind)
-                    && !matches!((&x.service, &y.service), (Some(a), Some(b)) if a != b)
-                    && !(matches!(x.kind, Kind::Fact | Kind::Tried)
-                        && matches!(y.kind, Kind::Fact | Kind::Tried)
-                        && x.owner != y.owner)
-                    && !(x.kind == Kind::Decision && x.path == y.path)
-                    && self.now(*j) == Some(*j)
-                    && suspect::value(y) != value
-            })
+            .filter(|j| scores[*j] >= pick::MATCH && alike(*j))
             .collect();
-        let len = |j: usize| (self.items[j].text.chars().count() as f32).max(20.0).sqrt();
-        at.sort_by(|a, b| {
-            (scores[*b] / len(*b))
-                .total_cmp(&(scores[*a] / len(*a)))
-                .then(b.cmp(a))
-        });
+        let left = suspect::left_values(&x.text);
+        let score = |j: usize| {
+            let text = &self.items[j].text;
+            let told = left.iter().any(|v| suspect::holds(text, v));
+            let len = (text.chars().count() as f32).max(20.0).sqrt();
+            scores[j] / len * if told { LEFT_WEIGHT } else { 1.0 }
+        };
+        let of: HashMap<usize, f32> = at.iter().map(|j| (*j, score(*j))).collect();
+        at.sort_by(|a, b| of[b].total_cmp(&of[a]).then(b.cmp(a)));
         at.truncate(n);
         at
+    }
+
+    fn alike(&self, i: usize) -> impl Fn(usize) -> bool + '_ {
+        let x = &self.items[i];
+        let value = suspect::value(x);
+        move |j| {
+            let y = &self.items[j];
+            j != i
+                && suspect::comparable(y.kind)
+                && !matches!((&x.service, &y.service), (Some(a), Some(b)) if a != b)
+                && !(matches!(x.kind, Kind::Fact | Kind::Tried)
+                    && matches!(y.kind, Kind::Fact | Kind::Tried)
+                    && x.owner != y.owner)
+                && !(x.kind == Kind::Decision && x.path == y.path)
+                && self.now(j) == Some(j)
+                && suspect::value(y) != value
+        }
     }
 
     pub fn current(&self, i: usize) -> bool {
@@ -1751,11 +1957,20 @@ impl Index {
             .collect()
     }
 
+    pub fn other_tongue(&self, words: &[String]) -> Option<tongue::Tongue> {
+        let main = self
+            .tongue
+            .get_or_init(|| tongue::of(self.items.iter().map(|x| x.text.as_str())));
+        tongue::differs(words, *main)
+    }
+
     pub fn find_beside(&self, l: Lang, words: &[String], beside: &[String]) -> Vec<String> {
         let scope = Scope::default();
         let mut phrases: Vec<Query> = words.iter().map(|w| Query::words(w)).collect();
         let called = called::look(words, &self.hay);
+        let asked = embed::ask(&called::spelled(words, &called));
         let (mut said, mut unknown) = (Vec::new(), Vec::new());
+        let foreign = self.other_tongue(words).map(|t| tongue::note(l, t));
         let beside: Vec<String> = beside.iter().map(|b| called::joined(b)).collect();
         let mut new: Vec<String> = Vec::new();
         for c in called.iter().flatten() {
@@ -1814,9 +2029,21 @@ impl Index {
                     told.extend(names.iter().cloned());
                 }
             }
+            if words.len() == 1 {
+                let runs: Vec<String> = pick::runs(&words[0]).collect();
+                told.extend((0..runs.len().min(ASK_WORDS)).map(|i| {
+                    runs[i..]
+                        .iter()
+                        .take(4)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                }));
+            }
             let about = called::subjects(&told, &self.hay);
             let ranked = self.rank_about(&phrases, &about, &scope);
-            self.with_past(self.follow(&ranked, &scope), &ranked, &phrases)
+            let hits = self.with_model(self.follow(&ranked, &scope), asked, &about, &scope);
+            self.with_past(hits, &ranked, &phrases)
         };
         let pasted = pasted_lines(l, &pasted);
         if hits.is_empty() {
@@ -1829,6 +2056,7 @@ impl Index {
                 )
                 .to_string(),
             ];
+            out.extend(foreign);
             out.extend(pasted);
             return out;
         }
@@ -1849,6 +2077,7 @@ impl Index {
             );
             out[0] = format!("{}\n{how}", out[0]);
         }
+        out.extend(foreign);
         out.extend(said);
         if !unknown.is_empty() {
             out.push(t_in!(

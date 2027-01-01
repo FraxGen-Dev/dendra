@@ -742,6 +742,7 @@ fn 바쁜_노드로_가는_트리거는_거절하고_세지_않으며_띄우지_
     run_job(
         &e.s,
         Job {
+            reserved: None,
             node_id: node,
             message: "늦은 문의".into(),
             options: TurnOptions::default(),
@@ -772,6 +773,7 @@ fn 버려진_일은_잡은_노드_자리를_놓는다() {
     let card = new_card(&e, "자리", "비서");
     let node = crate::cards::ensure_card_session(&e.s, card).unwrap().id;
     let job = |slot: Option<crate::session::Slot>| Job {
+        reserved: None,
         node_id: node,
         message: "x".into(),
         options: TurnOptions::default(),
@@ -820,6 +822,7 @@ fn 턴_안에서_실패한_트리거는_대장에_한_줄만_남는다() {
     run_job(
         &e.s,
         Job {
+            reserved: None,
             node_id: node,
             message: "새 문의".into(),
             options: TurnOptions::default(),
@@ -2374,4 +2377,75 @@ fn 새_카드의_한도와_네트워크_경로는_데몬이_거절한다() {
             other => panic!("{other:?}"),
         }
     }
+}
+
+#[test]
+fn 도는_것의_비용까지_세어_하루_상한을_넘지_않는다() {
+    let e = env("잡아 둔 비용", None);
+    let limits = dendra_core::board::unattended::ScheduleLimits {
+        per_day: 20,
+        per_day_cents: 100,
+        per_run_cents: 60,
+    };
+    assert_eq!(reserve_schedule(&e.s, &limits, 60), Ok(60));
+    assert_eq!(reserve_schedule(&e.s, &limits, 60), Ok(40));
+    let m = reserve_schedule(&e.s, &limits, 60).unwrap_err();
+    assert!(m.contains("하루 상한 $1.00"), "{m}");
+    let ask = TurnOptions {
+        max_budget_cents: Some(60),
+        ..TurnOptions::default()
+    };
+    let r = crate::hr::again::one_call(&e.s, &limits, &ask, |_| -> Result<(), String> {
+        panic!("상한에 닿았는데 불렀다")
+    });
+    assert!(r.is_err());
+    release_schedule(&e.s, 40);
+    let got = crate::hr::again::one_call(&e.s, &limits, &ask, |o| Ok(o.max_budget_cents));
+    assert_eq!(got, Ok(Some(40)));
+    release_schedule(&e.s, 60);
+    assert_eq!(e.s.schedules_cents.load(Ordering::SeqCst), 0);
+    assert_eq!(reserve_schedule(&e.s, &limits, 95), Ok(95));
+    assert!(reserve_schedule(&e.s, &limits, 60).is_err());
+}
+
+#[test]
+fn 다른_회사의_예약과_시작_기다림은_돌지_않는다() {
+    let e = env("다른 회사 예약", None);
+    let card = new_card(&e, "매일 정리", "비서");
+    let Response::Schedules { schedules, .. } = ok(&e, schedule(card, "+1s")) else {
+        panic!()
+    };
+    let id = schedules[0].id;
+    e.s.store()
+        .set_setting(&company_key("schedule", id), "다른 회사")
+        .unwrap();
+    let done = wait_outcome(&e, id);
+    let o = done.last_outcome.unwrap();
+    assert!(o.contains("다른 회사에서 건 예약"), "{o}");
+    assert!(e.s.store().ready_list(true).unwrap().is_empty());
+    let Response::Schedules { schedules, .. } = ok(&e, schedule(card, "+1s")) else {
+        panic!()
+    };
+    wait_outcome(&e, schedules[0].id);
+    let r = wait_ready(&e, 1).remove(0);
+    let key = company_key("ready", r.id);
+    let mine = e.s.store().setting(&key).unwrap();
+    assert!(mine.is_some());
+    e.s.store().set_setting(&key, "다른 회사").unwrap();
+    let m = start_ready(&e.s, r.id, None).unwrap_err();
+    assert!(m.contains("다른 회사의 일입니다"), "{m}");
+    assert_eq!(e.s.store().ready(r.id).unwrap().unwrap().state, "waiting");
+}
+
+#[test]
+fn 뜨기_전에_끊긴_시작은_다시_기다린다() {
+    let e = env("끊긴 시작", None);
+    let card = new_card(&e, "매일 정리", "비서");
+    ok(&e, schedule(card, "+1s"));
+    let r = wait_ready(&e, 1).remove(0);
+    e.s.store().decide_ready(r.id, "started", "김").unwrap();
+    recover(&e.s);
+    let back = e.s.store().ready(r.id).unwrap().unwrap();
+    assert_eq!(back.state, "waiting");
+    assert!(back.last_error.unwrap().contains("시작하기 전에"));
 }

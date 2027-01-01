@@ -600,6 +600,7 @@ pub(crate) fn continue_node(sessions: &Sessions, node: i64, d: &Delegation) {
                 by.slot = Some(held.token());
                 by.tree = Some(tree);
                 let job = Job {
+                    reserved: None,
                     node_id: node,
                     message: continue_message(sessions.repo_lang()).into(),
                     options: options.clone(),
@@ -905,6 +906,28 @@ pub(crate) fn at_turn_end(sessions: &Sessions, node_id: i64, by: &RunBy) -> Opti
     #[cfg(test)]
     test_hook(&AFTER_TURN_END);
     up
+}
+
+pub(crate) fn drop_stale_continue(sessions: &Sessions, node_id: i64) {
+    let store = sessions.store();
+    let r = (|| -> Result<(), String> {
+        if store
+            .delegations_for(node_id, true)?
+            .iter()
+            .any(|d| d.ended_at.is_some())
+        {
+            return Ok(());
+        }
+        for r in store.ready_list(true)? {
+            if r.node_id == node_id && r.source_ref.starts_with(READY_REF) {
+                store.decide_ready(r.id, "skipped", t!("Dendra(결과가 이미 전달됨)"))?;
+            }
+        }
+        Ok(())
+    })();
+    if let Err(e) = r {
+        eprintln!("dndr daemon: {e}");
+    }
 }
 
 #[cfg(test)]

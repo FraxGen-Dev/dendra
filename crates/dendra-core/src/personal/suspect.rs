@@ -87,6 +87,58 @@ pub fn value(x: &Item) -> String {
     links::squeeze(text)
 }
 
+const MOVED: [&str; 24] = [
+    "바꾸", "바꿔", "바꿨", "바꾼", "바뀌", "바뀐", "바뀜", "고치", "고쳤", "고친", "옮기", "옮긴",
+    "옮겼", "올리", "올렸", "올린", "내리", "내렸", "늘리", "늘렸", "늘린", "줄이", "줄였", "변경",
+];
+
+pub fn left_values(text: &str) -> Vec<String> {
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric() && c != '→')
+                .replace(',', "")
+        })
+        .collect();
+    let number = |w: &str| w.contains(|c: char| c.is_ascii_digit());
+    let moved = |w: &String| MOVED.iter().any(|m| w.starts_with(m));
+    let mut out: Vec<String> = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        let after = &words[i + 1..];
+        let to = |is: &dyn Fn(&String) -> bool| after.iter().take(4).position(is);
+        let ko = w.strip_suffix("에서").filter(|v| {
+            to(&|w| w.ends_with('로')).is_some_and(|n| {
+                (number(v) && number(&after[n])) || after[n + 1..].iter().take(2).any(moved)
+            })
+        });
+        let en = (i > 0 && words[i - 1].eq_ignore_ascii_case("from"))
+            .then_some(w.as_str())
+            .filter(|v| {
+                to(&|w| w.eq_ignore_ascii_case("to"))
+                    .is_some_and(|n| number(v) && after.get(n + 1).is_some_and(|w| number(w)))
+            });
+        let arrow = (after.first().is_some_and(|w| w == "→")
+            && number(w)
+            && after.get(1).is_some_and(|w| number(w)))
+        .then_some(w.as_str());
+        if let Some(v) = ko.or(en).or(arrow).filter(|v| !v.is_empty()) {
+            out.push(v.to_string());
+        }
+    }
+    out
+}
+
+pub fn holds(text: &str, value: &str) -> bool {
+    let text = text.replace(',', "");
+    text.match_indices(value).any(|(at, _)| {
+        let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+        let before = text[..at].chars().next_back();
+        let after = text[at + value.len()..].chars().next();
+        !(digit(value.chars().next()) && digit(before))
+            && !(digit(value.chars().next_back()) && digit(after))
+    })
+}
+
 pub fn repeats(items: &[Item]) -> usize {
     let mut seen = HashSet::new();
     items

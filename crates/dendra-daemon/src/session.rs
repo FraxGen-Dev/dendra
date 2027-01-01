@@ -61,6 +61,8 @@ pub struct Sessions {
     pub(crate) queue: Mutex<Option<crate::unattended::Queue>>,
     pub(crate) triggers_pending: std::sync::atomic::AtomicU32,
     pub(crate) schedules_pending: std::sync::atomic::AtomicU32,
+    pub(crate) triggers_cents: std::sync::atomic::AtomicU64,
+    pub(crate) schedules_cents: std::sync::atomic::AtomicU64,
     pub(crate) caps: Mutex<()>,
     onboarding: Option<std::sync::Arc<dyn crate::web::Onboarding>>,
     pub(crate) ready_lock: Mutex<()>,
@@ -312,6 +314,7 @@ struct Facts {
     end: Option<TurnEnd>,
     cost_base: Option<f64>,
     cost_unread: bool,
+    reads_only: bool,
     edits: Vec<FileEdit>,
     ok_tools: HashSet<String>,
     model: Option<String>,
@@ -629,6 +632,8 @@ impl Sessions {
             queue: Mutex::new(None),
             triggers_pending: std::sync::atomic::AtomicU32::new(0),
             schedules_pending: std::sync::atomic::AtomicU32::new(0),
+            triggers_cents: std::sync::atomic::AtomicU64::new(0),
+            schedules_cents: std::sync::atomic::AtomicU64::new(0),
             caps: Mutex::new(()),
             ready_lock: Mutex::new(()),
             revoke_backoff: Mutex::default(),
@@ -2436,7 +2441,10 @@ impl Sessions {
         let files = touched::merge(
             Path::new(&cwd),
             &facts.edited_paths(),
-            git_files.as_deref().unwrap_or_default(),
+            match &git_files {
+                Some(f) if !facts.reads_only => f,
+                _ => &[],
+            },
         );
         let (outcome, is_error, mut result_text) = match (&facts.end, &result) {
             (Some(e), _) => (e.outcome.clone(), e.is_error, e.text.clone()),
@@ -2452,7 +2460,9 @@ impl Sessions {
             crate::split::after_person_turn(self, node_id, &result_text, !files.is_empty());
         }
         let up = if facts.turn_id.is_some() {
-            crate::delegate::at_turn_end(self, node_id, by)
+            let up = crate::delegate::at_turn_end(self, node_id, by);
+            crate::delegate::drop_stale_continue(self, node_id);
+            up
         } else {
             None
         };
@@ -2698,6 +2708,7 @@ impl Sessions {
             None => None,
         };
         notices.extend(profile_notes);
+        facts.reads_only = profile.codex.is_some() && turn_tools(&profile, options).is_none();
         let mut fold_pending = folded.is_some();
         if let Some(fold) = folded {
             profile.turn_note = Some(match profile.turn_note.take() {

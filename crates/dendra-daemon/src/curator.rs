@@ -1654,38 +1654,49 @@ pub(crate) fn wake(sessions: &Arc<Sessions>) -> Result<Option<String>, String> {
         )));
     }
     let limits = crate::unattended::schedule_limits(sessions);
-    if let Err(why) = crate::unattended::reserve_schedule(sessions, &limits) {
-        st.last = Some(LastRun {
-            at: now(sessions),
-            cause: "schedule".into(),
-            estimate_usd: None,
-            cost_usd: None,
-            outcome: "not_started".into(),
-            summary: why.clone(),
-            done: 0,
-            proposed: 0,
-            refused: Vec::new(),
-            stopped: false,
-            left: st.left.len() as u32,
-            ledger_id: None,
-        });
-        save(sessions, &st)?;
-        return Ok(Some(why));
-    }
+    let got = crate::unattended::reserve_schedule(sessions, &limits, limits.per_day_cents);
+    let held = match got {
+        Ok(c) => c,
+        Err(why) => {
+            st.last = Some(LastRun {
+                at: now(sessions),
+                cause: "schedule".into(),
+                estimate_usd: None,
+                cost_usd: None,
+                outcome: "not_started".into(),
+                summary: why.clone(),
+                done: 0,
+                proposed: 0,
+                refused: Vec::new(),
+                stopped: false,
+                left: st.left.len() as u32,
+                ledger_id: None,
+            });
+            save(sessions, &st)?;
+            return Ok(Some(why));
+        }
+    };
     let (message, e) = match plan(sessions, &repo, &mut st, "schedule") {
         Ok(x) => x,
         Err(err) => {
-            crate::unattended::release_schedule(sessions);
+            crate::unattended::release_schedule(sessions, held);
             return Err(err);
         }
     };
+    let mut opts = options(&e, true);
+    let cents = opts.max_budget_cents.unwrap_or(held).min(held);
+    opts.max_budget_cents = Some(cents);
+    sessions
+        .schedules_cents
+        .fetch_sub(held - cents, std::sync::atomic::Ordering::SeqCst);
     save(sessions, &st)?;
     crate::unattended::spawn_job(
         sessions,
         Job {
+            reserved: Some(cents),
             node_id: node,
             message,
-            options: options(&e, true),
+            options: opts,
             by: RunBy {
                 cause: "schedule",
                 cause_ref: Some(READY_REF.into()),
@@ -1795,6 +1806,7 @@ fn run_now(sessions: &Sessions, by: Option<&str>) -> Result<Response, String> {
         ));
     }
     sessions.enqueue(Job {
+        reserved: None,
         node_id: node,
         message,
         options: options(&e, false),
@@ -3031,13 +3043,37 @@ fn files_under(repo: &Path, rel: &str) -> Vec<String> {
     out
 }
 
+pub(crate) fn nothing_staged(repo: &Path, paths: &[String]) -> Result<(), String> {
+    let lit: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
+    let mut args = vec![
+        "diff",
+        "--cached",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--",
+    ];
+    args.extend(lit.iter().map(String::as_str));
+    let opts = dendra_core::git::Opts::new(dendra_core::git::TIMEOUT).read_only();
+    let out = dendra_core::git::text(repo, &args, &opts)?;
+    match out.split('\0').find(|p| !p.is_empty()) {
+        Some(path) => Err(t!(
+            "{path}에 커밋하지 않은 바뀜이 있어 손대지 않았습니다. 바뀜을 커밋하거나 되돌린 뒤 다시 하십시오.",
+            path = path
+        )),
+        None => Ok(()),
+    }
+}
+
 fn commit(repo: &Path, paths: &[String], what: &str) -> Result<String, String> {
     let _b = crate::cards::board_lock();
     let head = commit_prefix(lang::repo(repo));
     let what = format!("{head}: {what}");
     let mut all = paths.to_vec();
     let before = linked::extra(repo, &mut all)?;
-    let done = if all.len() == paths.len() {
+    let done = if let Err(e) = nothing_staged(repo, &all) {
+        Err(e)
+    } else if all.len() == paths.len() {
         commit_paths(repo, &all, &what)
     } else {
         dendra_core::board::git::commit_paths_as(repo, &all, &what, None)
@@ -3403,6 +3439,7 @@ fn session_apply(
                     };
                     let slot = sessions.hold(id, &by)?;
                     sessions.enqueue(Job {
+                        reserved: None,
                         node_id: id,
                         message,
                         options: TurnOptions::default(),
@@ -5706,6 +5743,17 @@ fn suggest(
             asked
         }
         None => Vec::new(),
+    };
+    let line = match (
+        intro,
+        sessions
+            .store()
+            .today()
+            .ok()
+            .and_then(|d| when::Day::parse(&d)),
+    ) {
+        (false, Some(day)) => rule_line(&when::settled(&line, day))?,
+        _ => line,
     };
     let repo_lang = lang::repo(&repo);
     let _g = lock();

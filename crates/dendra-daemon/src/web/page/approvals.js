@@ -469,6 +469,12 @@ function openPersonal() {
   loadPersonal();
 }
 
+let wantModel = false;
+function openModelSetting() {
+  wantModel = true;
+  openPersonal();
+}
+
 function closePersonal() {
   if (!personalOpen) return;
   personalOpen = false;
@@ -664,6 +670,7 @@ function renderPersonal() {
     el('section', { class: 'pgrp plang' }, el('h2', { class: 'gh', id: 'p-lang-l' }, t('화면 말')), langPicker('p-lang-l')),
     el('section', { class: 'pgrp plang' }, el('h2', { class: 'gh', id: 'p-bots-l' }, t('먼지 친구들')), Bots.picker('p-bots-l'),
       keepOpen(el('details', { class: 'adet' }, el('summary', {}, t('누가 무슨 일을 하나요?')), Bots.intro()), 'me:bots')),
+    modelSection(),
     alwaysSection(),
     group(t('회사 규칙'), company.length, companyRows, t('회사 규칙이 없습니다.')),
     group(t('옮긴 항목'), mine.length, mineRows, t('아직 옮긴 항목이 없습니다.')),
@@ -692,3 +699,88 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('focus', () => { loadApprovals(); if (personalOpen) loadPersonal(); });
   setInterval(() => { if (document.visibilityState === 'visible' && !onboarding) loadApprovals(); }, 20000);
 });
+
+function modelSection() {
+  const box = el('div', {});
+  const out = el('section', { class: 'pgrp plang', hidden: true }, el('h2', { class: 'gh' }, t('뜻으로 찾기')), box);
+  const draw = v => {
+    const now = v.now.state;
+    out.hidden = now === 'unsupported';
+    if (out.hidden) return;
+    const msg = el('p', { class: 'msg', role: 'status' });
+    const btn = el('button', { type: 'button' }, now === 'getting' ? t('그만두기') : v.on ? t('끄기') : v.got ? t('켜기') : t('조건에 동의하고 받기'));
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try { draw(await post('/api/model', { on: !v.on })); } catch (e) { btn.disabled = false; setMsg(msg, e.message, true); }
+    });
+    const parts = [el('p', {}, t('회사 지식을 찾을 때 말이 달라도 뜻이 가까운 글을 함께 찾습니다. 모델은 이 PC에서만 돌고, 회사 글은 밖으로 나가지 않습니다.'))];
+    if (!v.on) {
+      const cost = v.got ? t('켜 두면 메모리를 200MB쯤 더 씁니다.')
+        : t('{n}MB를 받습니다. 켜 두면 메모리를 200MB쯤 더 쓰고, 처음 한 번은 글을 읽어 두느라 몇 분 걸립니다.', { n: v.download_mb });
+      parts.push(el('p', { class: 'muted' }, cost));
+      if (!v.got) parts.push(el('p', { class: 'muted' }, el('a', { href: v.terms, target: '_blank', rel: 'noopener noreferrer' }, t('구글의 모델 사용 조건(Gemma) 보기'))));
+    }
+    if (now === 'getting') {
+      const mb = n => Math.floor(n / 1e6);
+      parts.push(el('progress', { max: v.now.total, value: v.now.done, 'aria-label': t('받는 중') }),
+        el('p', { class: 'muted' }, t('받는 중: {done}MB / {total}MB', { done: mb(v.now.done), total: mb(v.now.total) })));
+    }
+    if (now === 'preparing') parts.push(el('p', { class: 'muted' }, t('회사 글을 읽어 두는 중입니다. 그동안은 전처럼 찾습니다.')));
+    if (now === 'ready') parts.push(el('p', { class: 'muted' }, t('켜져 있습니다.')));
+    if (now === 'failed') setMsg(msg, t('켜지 못했습니다. 끄고 다시 켜 보십시오. 그동안은 전처럼 찾습니다. ({why})', { why: v.now.why }), true);
+    box.replaceChildren(...parts, el('div', { class: 'actions' }, btn), msg);
+    if (wantModel && box.isConnected) {
+      wantModel = false;
+      out.scrollIntoView({ block: 'center' });
+      btn.focus({ preventScroll: true });
+    }
+    if (now === 'getting' || now === 'preparing') setTimeout(() => { if (box.isConnected) load(); }, 2000);
+  };
+  const load = () => api('/api/model').then(draw, () => { out.hidden = true; });
+  load();
+  return out;
+}
+
+const KEY_MODEL_OFFER = 'dendra.meaning.offer';
+let offerWatch = false;
+function modelOffer() {
+  const box = el('section', { class: 'offer', hidden: true, 'aria-label': t('뜻으로 찾기') });
+  const later = () => { try { return localStorage.getItem(KEY_MODEL_OFFER); } catch (e) { return null; } };
+  const load = () => api('/api/model').then(draw, () => { box.hidden = true; });
+  const draw = v => {
+    const now = v.now.state;
+    box.hidden = now === 'unsupported' || now === 'ready' || (v.on ? !offerWatch : !!later());
+    if (box.hidden) return;
+    const msg = el('p', { class: 'msg', role: 'status' });
+    const see = el('button', { type: 'button' }, t('내 설정에서 보기'));
+    see.addEventListener('click', openModelSetting);
+    if (v.on) {
+      const mb = n => Math.floor(n / 1e6);
+      const said = now === 'getting' ? t('받는 중: {done}MB / {total}MB', { done: mb(v.now.done), total: mb(v.now.total) })
+        : now === 'failed' ? t('켜지 못했습니다. 끄고 다시 켜 보십시오. 그동안은 전처럼 찾습니다. ({why})', { why: v.now.why })
+          : t('회사 글을 읽어 두는 중입니다. 그동안은 전처럼 찾습니다.');
+      box.replaceChildren(el('h3', {}, t('뜻으로 찾기')), el('p', {}, said), el('div', { class: 'actions' }, see));
+      if (now !== 'failed') setTimeout(() => { if (box.isConnected) load(); }, 3000);
+      return;
+    }
+    const on = el('button', { type: 'button', class: 'primary' }, v.got ? t('켜기') : t('조건에 동의하고 받기'));
+    on.addEventListener('click', async () => {
+      on.disabled = true;
+      try { const w = await post('/api/model', { on: true }); offerWatch = true; draw(w); } catch (e) { on.disabled = false; setMsg(msg, e.message, true); }
+    });
+    const no = el('button', { type: 'button' }, t('나중에'));
+    no.addEventListener('click', () => {
+      try { localStorage.setItem(KEY_MODEL_OFFER, 'no'); } catch (e) {  }
+      box.hidden = true;
+    });
+    const cost = v.got ? t('켜 두면 메모리를 200MB쯤 더 씁니다.')
+      : t('{n}MB를 받습니다. 켜 두면 메모리를 200MB쯤 더 쓰고, 처음 한 번은 글을 읽어 두느라 몇 분 걸립니다.', { n: v.download_mb });
+    box.replaceChildren(
+      el('h3', {}, t('뜻으로 찾기를 켜 두십시오(권장)')),
+      el('p', {}, t('켜지 않으면 기록에 적힌 것과 다르게 물었을 때 자주 놓치고, 다른 나라 말로 물으면 거의 찾지 못합니다. 켜면 말이 달라도 뜻이 가까운 글을 찾습니다. 모델은 이 PC에서만 돌고, 회사 글은 밖으로 나가지 않습니다.')),
+      el('p', { class: 'muted' }, cost, ' ', v.got ? null : el('a', { href: v.terms, target: '_blank', rel: 'noopener noreferrer' }, t('구글의 모델 사용 조건(Gemma) 보기'))),
+      el('div', { class: 'actions' }, on, no), msg);
+  };
+  load();
+  return box;
+}

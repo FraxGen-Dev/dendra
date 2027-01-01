@@ -99,6 +99,23 @@ pub(super) fn dated(value: &str, today: Day) -> String {
     reckoned(value, today)
 }
 
+pub(super) fn settled(rule: &str, today: Day) -> String {
+    let from_then = |_: &str, after: &str| {
+        let r = after
+            .strip_prefix("부터")
+            .map(|r| r.strip_prefix('는').unwrap_or(r).trim_start());
+        r.is_some_and(|r| {
+            let unit = r.trim_start_matches(|c: char| c.is_ascii_digit());
+            let long = ["일", "개월", "달", "주", "년", "시간", "영업일"];
+            unit.len() == r.len() || !long.iter().any(|u| unit.trim_start().starts_with(u))
+        })
+    };
+    let day = format!("{}년 {}월 {}일", today.year, today.month, today.day);
+    let v = swap(rule, "오늘", &day, from_then);
+    let year = today.year + i32::from(today.month > 2);
+    swap(&v, "새해", &format!("{year}년 1월"), from_then)
+}
+
 pub(super) fn reckoned(value: &str, today: Day) -> String {
     let ym = |n: i32| {
         let (y, m) = today.months(n);
@@ -486,6 +503,36 @@ fn later(inside: &str, today: Day) -> Option<(String, bool, bool, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 규칙의_오늘부터는_실제_날로_적는다() {
+        let d = Day::parse("2026-12-29").unwrap();
+        for (a, b) in [
+            (
+                "가위는 오늘부터 서랍에 둔다",
+                "가위는 2026년 12월 29일부터 서랍에 둔다",
+            ),
+            (
+                "택배 마감은 오늘부터 4시다",
+                "택배 마감은 2026년 12월 29일부터 4시다",
+            ),
+            (
+                "점검은 새해부터 화요일에 한다",
+                "점검은 2027년 1월부터 화요일에 한다",
+            ),
+        ] {
+            assert_eq!(settled(a, d), b);
+        }
+        for same in [
+            "가입한 다음 달부터 요금을 받는다",
+            "접수한 건은 내일부터 처리한다",
+            "반납은 오늘부터 3일 안에 받는다",
+            "오늘까지 온 문의는 오늘 답한다",
+            "오늘의 할 일은 아침에 적는다",
+        ] {
+            assert_eq!(settled(same, d), same);
+        }
+    }
 
     #[test]
     fn 때가_된_값을_새_값으로_쓴다() {

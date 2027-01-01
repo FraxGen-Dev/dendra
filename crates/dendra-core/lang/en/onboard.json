@@ -138,6 +138,8 @@
  "직군": "Lines of work",
  "첫 묶음에 없는 질문이 나왔습니다: {id}": "A question outside the first questions came up: {id}",
  "나중에": "Later",
+ "{e} 만들던 것은 지웠습니다. 그사이 폴더에 들어온 다른 파일은 남겼습니다: {path}": "{e} What was being created was removed. Other files that arrived in the folder meanwhile were kept: {path}",
+ "{field}: 그사이 웹에서도 답해 그 답을 두었습니다.": "{field}: it was also answered on the web in the meantime, so that answer was kept.",
  "커밋하지 않은 바뀜이 있어 고치지 않습니다(에이전트가 고쳤을 수 있습니다). 사람이 확인해 커밋하거나 되돌린 뒤 다시 하십시오: {files}": "Not changed, because there are uncommitted changes (an agent may have made them). Have a person check and commit or undo them, then try again: {files}",
  "폴더 이름에는 < > : \" | ? * 를 쓸 수 없습니다: {path}": "A folder name cannot contain < > : \" | ? * : {path}",
   "이 PC의 `{name}` 폴더(주소는 적지 않음)": "the `{name}` folder on this PC (address not recorded)"

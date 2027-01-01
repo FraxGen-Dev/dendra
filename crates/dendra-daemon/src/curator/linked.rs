@@ -1436,6 +1436,7 @@ fn ask_some(sessions: &Sessions, ids: &[u32]) -> Result<(), String> {
     }
     set_asking(sessions, &ids, true)?;
     let sent = sessions.enqueue(Job {
+        reserved: None,
         node_id,
         message,
         options,

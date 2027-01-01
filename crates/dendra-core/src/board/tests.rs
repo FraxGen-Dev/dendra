@@ -2255,3 +2255,29 @@ fn 영으로_찬_카드는_읽지_않고_다시_켤_때_커밋된_글로_되살�
     assert_eq!(std::fs::read_to_string(&hand).unwrap(), "고치는 중\n");
     assert!(git::repair_zeroed(&root, time - day).unwrap().is_empty());
 }
+
+#[test]
+fn 영으로_찬_수첩도_색인에는_커밋된_글로_든다() {
+    let (_t, root) = fake_repo("영 수첩 색인");
+    let path = root.join("company").join("facts.md");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let text = format!(
+        "# 수첩\n\n- 환불 기한: 14일\n{}",
+        "- 채움: 값\n".repeat(900)
+    );
+    std::fs::write(&path, &text).unwrap();
+    git(&root, &["add", "company"]);
+    git(&root, &["commit", "-q", "-m", "수첩"]);
+    let time = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let day = std::time::Duration::from_secs(24 * 3600);
+    let mut part = vec![0u8; 5000];
+    part.extend("사람의 글".bytes());
+    std::fs::write(&path, &part).unwrap();
+    assert!(git::repair_zeroed(&root, time - day).unwrap().is_empty());
+    std::fs::write(&path, vec![0u8; text.len()]).unwrap();
+
+    let x = crate::personal::index::of(&root).unwrap();
+    assert!(x.items.iter().any(|i| i.text.contains("환불 기한: 14일")));
+    let fixed = git::repair_zeroed(&root, time - day).unwrap();
+    assert_eq!(fixed, ["company/facts.md"]);
+}

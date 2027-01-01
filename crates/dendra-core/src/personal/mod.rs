@@ -3,6 +3,7 @@ mod carry;
 pub mod company;
 pub mod compose;
 pub mod done;
+pub mod embed;
 pub mod facts;
 pub mod finish_hook;
 pub mod index;
@@ -21,12 +22,13 @@ mod shape;
 mod shipped;
 pub mod shorter;
 pub mod slim;
-mod spread;
+pub(crate) mod spread;
 pub mod store;
 pub mod suspect;
 #[cfg(test)]
 mod suspect_tests;
 pub mod team;
+pub mod tongue;
 pub mod used;
 pub mod weight;
 

@@ -593,9 +593,45 @@ fn 미정과_나중에는_미정으로_적고_이어_채우되_손으로_고친_
     assert!(
         read(&repo, "company/rules/security.md").contains("## 비밀 보관 위치\n비밀번호 관리자")
     );
+    {
+        use dndr::onboard::{flow::Ans, flow::Val, repo as r};
+        let spec = dndr::onboard::spec_static_in(dendra_core::lang::Lang::Ko).unwrap();
+        let st = r::resume_start(spec, &repo).unwrap();
+        let said = |s: &str| Ans {
+            val: Val::Text(s.into()),
+            est: false,
+            derived: false,
+            later: false,
+        };
+        let mut web = st.record.clone();
+        web.answers.insert("web_only".into(), said("웹에서만"));
+        web.answers.insert("both".into(), said("웹"));
+        web.pending_seq = 7;
+        let mut now = serde_json::to_string_pretty(&web).unwrap();
+        now.push('\n');
+        std::fs::write(repo.join(".dendra/onboarding.json"), now).unwrap();
+        git(&repo, &["commit", "-qam", "웹에서 적음"]);
+        git(&repo, &["config", "user.name", "시험"]);
+        git(&repo, &["config", "user.email", "test@example.invalid"]);
+        let mut mine = st.record.answers.clone();
+        mine.insert("both".into(), said("터미널"));
+        mine.insert("company_name".into(), said("새 이름 회사"));
+        let done = r::resume_finish(spec, &st, &mine, "2026-12-30").unwrap();
+        assert!(done.commit.is_some());
+        assert!(
+            done.kept.iter().any(|k| k.contains("both")),
+            "{:?}",
+            done.kept
+        );
+        let got = r::read_record(&repo).unwrap().unwrap();
+        assert_eq!(got.pending_seq, 7);
+        assert_eq!(got.answers["web_only"], said("웹에서만"));
+        assert_eq!(got.answers["both"], said("웹"));
+        assert_eq!(got.answers["company_name"], said("새 이름 회사"));
+    }
     let out = ok(&data, &["init", "--resume", "--answers", &empty]);
     assert!(out.contains("바뀐 칸이 없어"), "{out}");
-    assert_eq!(git(&repo, &["log", "--format=%s"]).lines().count(), 4);
+    assert_eq!(git(&repo, &["log", "--format=%s"]).lines().count(), 6);
     no_model_calls(&data);
 }
 
@@ -960,6 +996,46 @@ fn 만들다_실패하면_이번에_만든_상위_폴더만_지우고_전부터_
     assert_eq!(out.status.code(), Some(1));
     assert!(empty.is_dir());
     assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0);
+
+    let hooks = root.0.join("훅");
+    std::fs::create_dir_all(&hooks).unwrap();
+    std::fs::write(
+        hooks.join("pre-commit"),
+        "#!/bin/sh\necho 사람 > mine.txt\necho 사람 > company/mine.txt\nexit 1\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            hooks.join("pre-commit"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+    let hooks = hooks.to_str().unwrap().replace('\\', "/");
+    let out = dndr_env(
+        &data,
+        &[
+            "init",
+            "--answers",
+            &answers,
+            "--repo",
+            empty.to_str().unwrap(),
+        ],
+        &[
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", "core.hooksPath"),
+            ("GIT_CONFIG_VALUE_0", hooks.as_str()),
+        ],
+    );
+    let e = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{e}");
+    assert!(e.contains("다른 파일은 남겼습니다"), "{e}");
+    assert!(empty.join("mine.txt").is_file());
+    assert!(empty.join("company").join("mine.txt").is_file());
+    assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(empty.join("company")).unwrap().count(), 1);
 
     let st = ok(&data, &["status"]);
     assert!(

@@ -2,6 +2,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MOST: usize = 1024 * 1024;
+const MOST_PLAIN: usize = 4 * 1024 * 1024;
 
 pub struct Objects {
     dir: PathBuf,
@@ -18,7 +19,7 @@ impl Objects {
         if id.len() != 40 || !super::is_oid(id) {
             return None;
         }
-        let packed = small(&self.dir.join(&id[..2]).join(&id[2..]))?;
+        let packed = small(&self.dir.join(&id[..2]).join(&id[2..]), MOST)?;
         let whole = inflate(&packed, MOST + 64)?;
         if hex(&sha1(&[&whole])) != id {
             return None;
@@ -56,7 +57,7 @@ impl Objects {
 
 pub fn same_file(path: &Path, id: &str) -> Option<Vec<u8>> {
     let is = |b: &[u8]| hex(&sha1(&[format!("blob {}\0", b.len()).as_bytes(), b])) == id;
-    let bytes = small(path)?;
+    let bytes = small(path, MOST_PLAIN)?;
     if is(&bytes) {
         return Some(bytes);
     }
@@ -72,7 +73,7 @@ pub fn same_file(path: &Path, id: &str) -> Option<Vec<u8>> {
     is(&plain).then_some(plain)
 }
 
-fn small(path: &Path) -> Option<Vec<u8>> {
+fn small(path: &Path, most: usize) -> Option<Vec<u8>> {
     let mut how = std::fs::OpenOptions::new();
     how.read(true);
     #[cfg(windows)]
@@ -84,16 +85,20 @@ fn small(path: &Path) -> Option<Vec<u8>> {
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut how, libc::O_NOFOLLOW | libc::O_NONBLOCK);
     let f = how.open(path).ok()?;
     let m = f.metadata().ok()?;
-    if !m.is_file() || crate::isolate::is_link(&m) || m.len() > MOST as u64 {
+    if !m.is_file() || crate::isolate::is_link(&m) || m.len() > most as u64 {
         return None;
     }
     let mut out = Vec::with_capacity(m.len() as usize + 1);
-    f.take(MOST as u64 + 1).read_to_end(&mut out).ok()?;
-    (out.len() <= MOST).then_some(out)
+    f.take(most as u64 + 1).read_to_end(&mut out).ok()?;
+    (out.len() <= most).then_some(out)
 }
 
 fn hex(b: &[u8]) -> String {
-    b.iter().map(|b| format!("{b:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    b.iter()
+        .flat_map(|b| [b >> 4, b & 15])
+        .map(|n| char::from(DIGITS[usize::from(n)]))
+        .collect()
 }
 
 fn sha1(parts: &[&[u8]]) -> [u8; 20] {

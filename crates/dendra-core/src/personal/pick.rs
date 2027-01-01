@@ -43,6 +43,10 @@ impl Hay {
 
     pub(super) fn begins(&self, name: &str) -> bool {
         self.joined.starts_with(name)
+            || self
+                .joined
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .starts_with(name)
     }
 
     pub(super) fn words(&self) -> &[String] {

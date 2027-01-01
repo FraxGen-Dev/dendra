@@ -986,6 +986,27 @@ fn gitlab_꼴에서도_맞춘다() {
     assert!(!t.is_empty());
     git(&pl, &["remote", "set-url", "origin", gl.to_str().unwrap()]);
     ok(&w, &w.a, &["board", "sync", "now"]);
+
+    std::fs::rename(w.a.repo.join(".git"), w.root.join("앞 회사 git")).unwrap();
+    git(&w.a.repo, &["init", "-q"]);
+    git(&w.a.repo, &["config", "user.name", w.a.name]);
+    git(&w.a.repo, &["config", "user.email", w.a.email]);
+    git(&w.a.repo, &["add", "-A"]);
+    git(&w.a.repo, &["commit", "-q", "-m", "다른 회사"]);
+    let two = "other/two";
+    ok(
+        &w,
+        &w.a,
+        &["hosting", "create", "--host", "github", "--repo", two],
+    );
+    let t = ok(&w, &w.a, &["board", "sync", "on"]);
+    assert!(t.contains("앞 회사의 작업판을 따로 옮겨 두고"), "{t}");
+    let gh = bare(&w, "gh", two);
+    let files = board_files(&gh).join("\n");
+    assert!(!files.contains("랩-카드"), "{files}");
+    let log = git(&gh, &["log", "--all", "--format=%s"]);
+    assert!(!log.contains("랩 카드"), "{log}");
+    assert!(board_file(&gl, "board/cards/001-랩-카드.md").is_some());
 }
 
 fn git_stdin(dir: &Path, args: &[&str], input: &str) -> String {
@@ -1654,4 +1675,19 @@ fn 끝내기가_부딪혀도_내_커밋을_남의_고침이라_하지_않는다(
         std::fs::read_to_string(&readme)
     );
     assert!(s.contains("Dendra가 하지 않은"), "{s}");
+
+    ok(&w, &w.a, &["board", "sync", "off"]);
+    std::fs::write(&readme, "끈 사이에 손으로 고침").unwrap();
+    ok(&w, &w.a, &["board", "sync", "on"]);
+    let kept = git(
+        &place(&w.a),
+        &[
+            "log",
+            "--branches=dendra/kept/*",
+            "-p",
+            "--text",
+            "--format=%h",
+        ],
+    );
+    assert!(kept.contains("끈 사이에 손으로 고침"), "{kept}");
 }

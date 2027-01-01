@@ -231,6 +231,17 @@ pub fn look(phrases: &[String], hay: &[Hay]) -> Vec<Option<Called>> {
         .collect()
 }
 
+pub fn spelled(phrases: &[String], called: &[Option<Called>]) -> Vec<String> {
+    phrases
+        .iter()
+        .zip(called)
+        .map(|(p, c)| match c {
+            Some(Called::Short(w, names)) => p.replacen(w.as_str(), &names.join(", "), 1),
+            _ => p.clone(),
+        })
+        .collect()
+}
+
 const SUBJECT_LINES: usize = 3;
 
 pub fn subjects(phrases: &[String], hay: &[Hay]) -> Vec<Vec<usize>> {
@@ -352,6 +363,19 @@ mod tests {
         assert_eq!(
             one("들꽃원 주소", &h),
             Some(Called::Unknown("들꽃원".into()))
+        );
+    }
+
+    #[test]
+    fn a_short_name_is_spelled_out_for_the_model() {
+        let ask: Vec<String> = ["무조각 접속 불가", "비상 동작"].map(String::from).into();
+        let called = [
+            Some(Called::Short("무조각".into(), vec!["무지개 조각".into()])),
+            Some(Called::Unknown("비상".into())),
+        ];
+        assert_eq!(
+            spelled(&ask, &called),
+            ["무지개 조각 접속 불가", "비상 동작"]
         );
     }
 }

@@ -16,6 +16,7 @@ mod in_turn;
 mod install;
 mod limits;
 mod look;
+mod meaning_model;
 mod papers;
 mod personal;
 #[cfg(all(test, windows))]
@@ -140,6 +141,7 @@ pub fn run_with(
             )
         );
     }
+    store.cut_unrecorded_turns("daemon_stopped")?;
     let n = store.close_open_delegations()?;
     if n > 0 {
         eprintln!(
@@ -183,6 +185,9 @@ pub fn run_with(
         }
     });
 
+    keep_warm(Arc::clone(&sessions));
+    meaning_model::keep(Arc::clone(&sessions));
+
     if let Ok(Some(repo)) = sessions.knowledge_repo() {
         let since = std::time::SystemTime::now() - std::time::Duration::from_secs(7 * 24 * 3600);
         match dendra_core::board::git::repair_zeroed(&repo, since) {
@@ -202,8 +207,6 @@ pub fn run_with(
     }
 
     unattended::start(Arc::clone(&sessions), unattended::TICK);
-
-    keep_warm(Arc::clone(&sessions));
 
     board_sync::start(Arc::clone(&sessions));
 
@@ -616,7 +619,17 @@ fn found(sessions: &Sessions, words: &[String], beside: Vec<String>) -> Response
     if let Err(e) = curator::care::found(sessions, &repo, words) {
         eprintln!("dndr daemon: {e}");
     }
-    let mut lines = x.find_beside(dendra_core::lang::repo(&repo), words, &beside);
+    let l = dendra_core::lang::repo(&repo);
+    let mut lines = x.find_beside(l, words, &beside);
+    if x.other_tongue(words).is_some() && meaning_model::could_help() {
+        lines.push(
+            dendra_core::t_in!(
+                l,
+                "옮긴 말로도 찾지 못했으면, 내 설정에서 뜻으로 찾기를 켜면 말이 달라도 찾을 수 있다고 묻는 이에게 한 번 알린다."
+            )
+            .to_string(),
+        );
+    }
     lines.extend(beside);
     Response::CardFound { lines }
 }

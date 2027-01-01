@@ -380,34 +380,36 @@ pub fn create_as(
             e = e
         ));
     }
-    match build(spec, answers, repo, today, who) {
+    let mut undo = Undo::default();
+    let mut git_made = false;
+    match build(spec, answers, repo, today, who, &mut undo, &mut git_made) {
         Ok(c) => Ok(c),
         Err(e) => {
-            let cleaned = if existed {
-                std::fs::read_dir(repo).map(|rd| {
-                    for x in rd.flatten() {
-                        let p = x.path();
-                        let _ = if p.is_dir() {
-                            std::fs::remove_dir_all(&p)
-                        } else {
-                            std::fs::remove_file(&p)
-                        };
-                    }
-                })
-            } else {
-                std::fs::remove_dir_all(repo)
-            };
-            if cleaned.is_ok() {
-                remove_empty_dirs(parents);
+            let mut left = undo.rollback();
+            let dot_git = repo.join(".git");
+            if git_made && let Err(x) = std::fs::remove_dir_all(&dot_git) {
+                left.push(format!("{}: {x}", dot_git.display()));
             }
-            Err(match cleaned {
-                Ok(()) => t!("{e} 만들던 것은 지웠습니다.", e = e),
-                Err(c) => t!(
+            if !existed {
+                let _ = std::fs::remove_dir(repo);
+            }
+            remove_empty_dirs(parents);
+            let others = std::fs::read_dir(repo).is_ok_and(|mut d| d.next().is_some());
+            Err(if !left.is_empty() {
+                t!(
                     "{e} 만들던 것을 다 지우지 못했습니다({c}): {path}",
                     e = e,
-                    c = c,
+                    c = left.join(", "),
                     path = repo.display()
-                ),
+                )
+            } else if others {
+                t!(
+                    "{e} 만들던 것은 지웠습니다. 그사이 폴더에 들어온 다른 파일은 남겼습니다: {path}",
+                    e = e,
+                    path = repo.display()
+                )
+            } else {
+                t!("{e} 만들던 것은 지웠습니다.", e = e)
             })
         }
     }
@@ -419,6 +421,8 @@ fn build(
     repo: &Path,
     today: &str,
     who: Option<&Who>,
+    undo: &mut Undo,
+    git_made: &mut bool,
 ) -> Result<Created, String> {
     let repo_path = repo
         .to_str()
@@ -427,20 +431,19 @@ fn build(
     let ctx = Ctx {
         repo_path: repo_path.clone(),
     };
-    let mut undo = Undo::default();
     for (p, bytes) in super::skeleton_files(spec.lang()) {
         if !p.starts_with(DENDRA_ONLY) {
-            write_file(repo, p, bytes)?;
+            undo.write(repo, p, bytes)?;
         }
     }
     for (from, dest) in group_dirs(spec, answers, &ctx) {
-        copy_skeleton_dir(spec, repo, &from, &dest, &mut undo)?;
+        copy_skeleton_dir(spec, repo, &from, &dest, undo)?;
     }
     let edits: Vec<(Edit, Option<String>)> = fill::edits(spec, answers, &ctx)
         .into_iter()
         .map(|e| (e, None))
         .collect();
-    write_edits(repo, &edits, &mut undo)?;
+    write_edits(repo, &edits, undo)?;
     let claude = super::skeleton_file(spec.lang(), "onboarding/CLAUDE.md")
         .ok_or(t!("뼈대에 onboarding/CLAUDE.md가 없습니다."))?;
     let claude = render(
@@ -450,11 +453,11 @@ fn build(
         &ctx,
         false,
     );
-    write_file(repo, "CLAUDE.md", claude.as_bytes())?;
+    undo.write(repo, "CLAUDE.md", claude.as_bytes())?;
     let mut skill = false;
     for (p, bytes) in super::skeleton_files(spec.lang()) {
         if let Some(rest) = p.strip_prefix("onboarding/skills/") {
-            write_file(repo, &format!(".claude/skills/{rest}"), bytes)?;
+            undo.write(repo, &format!(".claude/skills/{rest}"), bytes)?;
             skill = true;
         }
     }
@@ -474,8 +477,9 @@ fn build(
         pending: Vec::new(),
         pending_seq: 0,
     };
-    write_record(repo, &record)?;
+    undo.write(repo, RECORD, record_bytes(&record)?.as_bytes())?;
     // 6. git.
+    *git_made = !repo.join(".git").exists();
     git_run(repo, &["init", "--quiet"])?;
     if let Some(w) = who {
         git_run(repo, &["config", "--local", "user.name", &w.name])?;
@@ -528,10 +532,6 @@ fn record_bytes(r: &Record) -> Result<String, String> {
     let mut s = serde_json::to_string_pretty(r).map_err(|e| e.to_string())?;
     s.push('\n');
     Ok(s)
-}
-
-fn write_record(repo: &Path, r: &Record) -> Result<(), String> {
-    write_file(repo, RECORD, record_bytes(r)?.as_bytes())
 }
 
 pub fn read_record(repo: &Path) -> Result<Option<Record>, String> {
@@ -792,10 +792,44 @@ fn resume_write(
     today: &str,
     undo: &mut Undo,
 ) -> Result<Resumed, String> {
-    let mut record = st.record.clone();
-    record.answers = answers.clone();
+    let now = read_record(&st.repo)?.unwrap_or_else(|| st.record.clone());
+    let mut record = now.clone();
+    let twice = lay_over(&st.record.answers, answers, &mut record.answers);
     record.updated = Some(today.into());
-    write_changes(spec, &st.repo, &st.record, &record, None, undo)
+    let mut r = write_changes(spec, &st.repo, &now, &record, None, undo)?;
+    for k in twice {
+        let k = match spec.questions.iter().find(|q| q.id == k) {
+            Some(q) if !q.field.is_empty() => q.field.clone(),
+            _ => k,
+        };
+        r.kept.push(t!(
+            "{field}: 그사이 웹에서도 답해 그 답을 두었습니다.",
+            field = k
+        ));
+    }
+    Ok(r)
+}
+
+fn lay_over(base: &Answers, mine: &Answers, now: &mut Answers) -> Vec<String> {
+    let mut twice = Vec::new();
+    let keys: std::collections::BTreeSet<&String> = base.keys().chain(mine.keys()).collect();
+    for k in keys {
+        let (b, m) = (base.get(k), mine.get(k));
+        if b == m || now.get(k) == m {
+            continue;
+        }
+        if now.get(k) != b {
+            if m.is_some_and(|a| !a.derived) {
+                twice.push(k.clone());
+            }
+            continue;
+        }
+        match m {
+            Some(v) => now.insert(k.clone(), v.clone()),
+            None => now.remove(k),
+        };
+    }
+    twice
 }
 
 pub fn save(

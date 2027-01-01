@@ -25,6 +25,7 @@ pub fn login_waits() -> &'static str {
 
 #[derive(Debug)]
 pub struct Job {
+    pub reserved: Option<u64>,
     pub node_id: i64,
     pub message: String,
     pub options: TurnOptions,
@@ -49,6 +50,7 @@ pub type Queue = Sender<Job>;
 pub fn start(sessions: Arc<Sessions>, tick: Duration) {
     let (tx, rx) = channel::<Job>();
     sessions.set_queue(tx);
+    recover(&sessions);
     std::thread::spawn(move || worker(sessions, rx, tick));
 }
 
@@ -71,6 +73,66 @@ fn worker(sessions: Arc<Sessions>, rx: Receiver<Job>, tick: Duration) {
     }
 }
 
+fn company_key(kind: &str, id: i64) -> String {
+    format!("{kind}_company\u{1f}{id}")
+}
+
+fn company_now(sessions: &Sessions) -> Option<String> {
+    let repo = sessions.knowledge_repo().ok().flatten()?;
+    crate::board_sync::company_of(&repo)
+}
+
+fn note_company(sessions: &Sessions, kind: &str, id: i64) {
+    if let Some(c) = company_now(sessions) {
+        let _ = sessions.store().set_setting(&company_key(kind, id), &c);
+    }
+}
+
+fn of_other_company(sessions: &Sessions, kind: &str, id: i64) -> bool {
+    let had = sessions
+        .store()
+        .setting(&company_key(kind, id))
+        .ok()
+        .flatten();
+    matches!((had, company_now(sessions)), (Some(a), Some(b)) if a != b)
+}
+
+fn recover(sessions: &Sessions) {
+    let lost = sessions.store().ready_never_ran().unwrap_or_default();
+    for r in lost {
+        let why = t!("시작하기 전에 데몬이 끝났습니다.");
+        if let (Some(card), "handoff") = (r.card, r.source.as_str())
+            && let Err(e) = crate::handoff::unbegin(sessions, card, why)
+        {
+            eprintln!(
+                "dndr daemon: {}",
+                t!(
+                    "카드 {card}을(를) 대기로 되돌리지 못했다: {e}",
+                    card = format!("{card:03}"),
+                    e = e
+                )
+            );
+        }
+        if let Err(e) = crate::delegate::reopen_ready(sessions, r.id, why) {
+            eprintln!(
+                "dndr daemon: {}",
+                t!(
+                    "시작 기다림 {id}을(를) 되돌리지 못했다: {e}",
+                    id = r.id,
+                    e = e
+                )
+            );
+        }
+    }
+    let old = sessions.store().schedules().unwrap_or_default();
+    for s in old {
+        let known = sessions.store().setting(&company_key("schedule", s.id));
+        if matches!(known, Ok(None)) {
+            note_company(sessions, "schedule", s.id);
+        }
+    }
+}
+
 fn due(sessions: &Arc<Sessions>) {
     let taken = {
         let mut st = sessions.store();
@@ -83,14 +145,29 @@ fn due(sessions: &Arc<Sessions>) {
             }
             let limits = schedule_limits(sessions);
             for s in list {
+                if of_other_company(sessions, "schedule", s.id) {
+                    let why = t!("돌리지 않음: 다른 회사에서 건 예약이다");
+                    if let Err(e) = sessions.store().schedule_ran(s.id, why, None) {
+                        eprintln!(
+                            "dndr daemon: {}",
+                            t!("예약 {id}의 결과를 적지 못했다: {e}", id = s.id, e = e)
+                        );
+                    }
+                    continue;
+                }
                 let mut job = schedule_job(&s);
-                job.options
+                let want = *job
+                    .options
                     .max_budget_cents
                     .get_or_insert(limits.per_run_cents);
                 match sessions.auth_to(job.node_id, &job.options, job.by.auth) {
                     Ok(a) if a.kind == AuthKind::Login => prepare_schedule(sessions, &s, job),
-                    _ => match reserve_schedule(sessions, &limits) {
-                        Ok(()) => spawn_job(sessions, job),
+                    _ => match reserve_schedule(sessions, &limits, want) {
+                        Ok(cents) => {
+                            job.options.max_budget_cents = Some(cents);
+                            job.reserved = Some(cents);
+                            spawn_job(sessions, job)
+                        }
                         Err(why) => {
                             eprintln!(
                                 "dndr daemon: {}",
@@ -128,12 +205,14 @@ pub(crate) fn schedule_limits(
 pub(crate) fn reserve_schedule(
     sessions: &Sessions,
     limits: &dendra_core::board::unattended::ScheduleLimits,
-) -> Result<(), String> {
+    want: u64,
+) -> Result<u64, String> {
     use std::sync::atomic::Ordering::SeqCst;
     let _g = crate::session::lock(&sessions.caps);
     let (done, spent) = sessions.store().cause_last_day("schedule")?;
     let pending = sessions.schedules_pending.load(SeqCst);
-    let spent_cents = (spent * 100.0).ceil().max(0.0) as u64;
+    let held = sessions.schedules_cents.load(SeqCst);
+    let left = left_cents(limits.per_day_cents, spent, held);
     if done + pending >= limits.per_day {
         return Err(t!(
             "돌리지 않음: 최근 24시간 사람 없는 예약이 {n}번으로 하루 상한 {max}번에 닿았다(company/rules/unattended.md의 \
@@ -142,28 +221,50 @@ pub(crate) fn reserve_schedule(
             max = limits.per_day
         ));
     }
-    if spent_cents >= limits.per_day_cents {
+    if too_little(left, want) {
         return Err(t!(
             "돌리지 않음: 최근 24시간 사람 없는 예약 비용 ${spent}이(가) 하루 상한 ${max}에 닿았다 \
              (company/rules/unattended.md의 \"하루 예약 비용(USD)\")",
-            spent = format!("{spent:.2}"),
+            spent = format!("{:.2}", spent + held as f64 / 100.0),
             max = format!("{:.2}", limits.per_day_cents as f64 / 100.0)
         ));
     }
+    let cents = want.min(left);
     sessions.schedules_pending.fetch_add(1, SeqCst);
-    Ok(())
+    sessions.schedules_cents.fetch_add(cents, SeqCst);
+    Ok(cents)
 }
 
-pub(crate) fn release_schedule(sessions: &Sessions) {
-    let _ = sessions.schedules_pending.try_update(
-        std::sync::atomic::Ordering::SeqCst,
-        std::sync::atomic::Ordering::SeqCst,
-        |n| n.checked_sub(1),
+fn left_cents(per_day: u64, spent: f64, held: u64) -> u64 {
+    let spent = (spent * 100.0).ceil().max(0.0) as u64;
+    per_day.saturating_sub(spent).saturating_sub(held)
+}
+
+fn too_little(left: u64, want: u64) -> bool {
+    left == 0 || left < want.min(10)
+}
+
+fn give_back(
+    count: &std::sync::atomic::AtomicU32,
+    held: &std::sync::atomic::AtomicU64,
+    cents: u64,
+) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let _ = count.try_update(SeqCst, SeqCst, |n| n.checked_sub(1));
+    let _ = held.try_update(SeqCst, SeqCst, |n| Some(n.saturating_sub(cents)));
+}
+
+pub(crate) fn release_schedule(sessions: &Sessions, cents: u64) {
+    give_back(
+        &sessions.schedules_pending,
+        &sessions.schedules_cents,
+        cents,
     );
 }
 
 pub fn schedule_job(s: &Schedule) -> Job {
     Job {
+        reserved: None,
         node_id: s.node_id,
         message: s.message.clone(),
         options: TurnOptions {
@@ -234,6 +335,9 @@ fn prepare_schedule(sessions: &Sessions, s: &Schedule, job: Job) {
 
 pub(crate) fn prepare(sessions: &Sessions, n: &NewReadyRun) -> Result<ReadyRun, String> {
     let r = sessions.store().add_ready(n)?;
+    if n.card.is_some() {
+        note_company(sessions, "ready", r.id);
+    }
     if let Some(card) = n.card {
         let noted = crate::cards::open(sessions).and_then(|(board, today)| {
             let rl = dendra_core::lang::repo(board.root());
@@ -275,6 +379,12 @@ fn start_ready(sessions: &Sessions, id: i64, by: Option<&str>) -> Result<Respons
             id = id,
             state = r.state,
             by = r.decided_by.unwrap_or_default()
+        ));
+    }
+    if of_other_company(sessions, "ready", id) {
+        return Err(t!(
+            "시작 기다림 {id}은(는) 다른 회사의 일입니다. 그 회사를 다시 연결한 뒤 시작하십시오.",
+            id = id
         ));
     }
     let by = match by {
@@ -338,6 +448,7 @@ fn start_ready(sessions: &Sessions, id: i64, by: Option<&str>) -> Result<Respons
         ));
     }
     let queued = sessions.enqueue(Job {
+        reserved: None,
         node_id: r.node_id,
         message,
         options,
@@ -396,17 +507,10 @@ pub fn run_job(sessions: &Sessions, mut job: Job) {
         Err(f) if f.recorded => Err(short(&f.message)),
         Err(f) => Err(not_started(sessions, &job, &f.message)),
     };
-    let pending = match job.by.cause {
-        "trigger" => Some(&sessions.triggers_pending),
-        "schedule" => Some(&sessions.schedules_pending),
-        _ => None,
-    };
-    if let Some(p) = pending {
-        let _ = p.try_update(
-            std::sync::atomic::Ordering::SeqCst,
-            std::sync::atomic::Ordering::SeqCst,
-            |n| n.checked_sub(1),
-        );
+    match (job.by.cause, job.reserved) {
+        ("trigger", Some(c)) => give_back(&sessions.triggers_pending, &sessions.triggers_cents, c),
+        (_, Some(c)) => release_schedule(sessions, c),
+        _ => {}
     }
     if crate::curator::owns(sessions, job.node_id) {
         crate::curator::after_run(sessions, &r, &job.by);
@@ -782,6 +886,7 @@ fn add(sessions: &Sessions, a: &Add<'_>) -> Result<Response, String> {
         max_runs,
         expires_at,
     })?;
+    note_company(sessions, "schedule", s.id);
     let mut notices = Vec::new();
     match plan.kind {
         AuthKind::Login => notices.push(
@@ -847,7 +952,10 @@ fn trigger(
     let pending = sessions
         .triggers_pending
         .load(std::sync::atomic::Ordering::SeqCst);
-    let spent_cents = (spent * 100.0).ceil().max(0.0) as u64;
+    let held = sessions
+        .triggers_cents
+        .load(std::sync::atomic::Ordering::SeqCst);
+    let left = left_cents(limits.per_day_cents, spent, held);
     if done + pending >= limits.per_day {
         return Err(t!(
             "남의 트리거({from})를 받지 않았습니다. 최근 24시간 트리거가 {n}번으로 하루 상한 {max}번에 닿았습니다 \
@@ -857,18 +965,19 @@ fn trigger(
             max = limits.per_day
         ));
     }
-    if spent_cents >= limits.per_day_cents {
+    if too_little(left, limits.per_run_cents) {
         return Err(t!(
             "남의 트리거({from})를 받지 않았습니다. 최근 24시간 트리거 비용 ${spent}이(가) 하루 상한 ${max}에 \
              닿았습니다(company/rules/unattended.md의 \"하루 트리거 비용(USD)\").",
             from = from,
-            spent = format!("{spent:.2}"),
+            spent = format!("{:.2}", spent + held as f64 / 100.0),
             max = format!("{:.2}", limits.per_day_cents as f64 / 100.0)
         ));
     }
+    let cents = limits.per_run_cents.min(left);
     let node_id = target(sessions, node_id, card)?;
     let limited = TurnOptions {
-        max_budget_cents: Some(limits.per_run_cents),
+        max_budget_cents: Some(cents),
         ..TurnOptions::default()
     };
     sessions.auth_to(node_id, &limited, AuthWant::ApiKey)?;
@@ -892,14 +1001,18 @@ fn trigger(
     sessions
         .triggers_pending
         .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    sessions
+        .triggers_cents
+        .fetch_add(cents, std::sync::atomic::Ordering::SeqCst);
     drop(caps);
     let queued = sessions.enqueue(Job {
+        reserved: Some(cents),
         node_id,
         message: message.to_string(),
         options: TurnOptions {
             permission_mode: Some("dontAsk".into()),
             no_prompts: true,
-            max_budget_cents: Some(limits.per_run_cents),
+            max_budget_cents: Some(cents),
             ..TurnOptions::default()
         },
         by,
@@ -907,16 +1020,14 @@ fn trigger(
         slot: Some(slot),
     });
     if let Err(e) = queued {
-        sessions
-            .triggers_pending
-            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        give_back(&sessions.triggers_pending, &sessions.triggers_cents, cents);
         return Err(e);
     }
     Ok(Response::Started {
         node_id,
         notices: vec![t!(
             "API 키로 사람 없이 돌립니다(한 번 비용 상한 ${max}). 결과는 작업 대장에 남습니다.",
-            max = format!("{:.2}", limits.per_run_cents as f64 / 100.0)
+            max = format!("{:.2}", cents as f64 / 100.0)
         )],
     })
 }

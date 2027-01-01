@@ -818,6 +818,21 @@ pub(crate) fn run(
     Ok(out)
 }
 
+pub(crate) fn one_call<T>(
+    sessions: &Sessions,
+    limits: &dendra_core::board::unattended::ScheduleLimits,
+    opts: &TurnOptions,
+    send: impl FnOnce(&TurnOptions) -> Result<T, String>,
+) -> Result<T, String> {
+    let want = opts.max_budget_cents.unwrap_or(limits.per_run_cents);
+    let cents = crate::unattended::reserve_schedule(sessions, limits, want)?;
+    let mut opts = opts.clone();
+    opts.max_budget_cents = Some(cents);
+    let r = send(&opts);
+    crate::unattended::release_schedule(sessions, cents);
+    r
+}
+
 pub(crate) fn tick(sessions: &Arc<Sessions>) {
     let login = sessions
         .auth_for(AuthWant::Inherit)
@@ -832,9 +847,12 @@ pub(crate) fn tick(sessions: &Arc<Sessions>) {
         }
     }
     let limits = crate::unattended::schedule_limits(sessions);
-    if let Err(why) = crate::unattended::reserve_schedule(sessions, &limits) {
-        eprintln!("dndr daemon: {why}");
-        return;
+    match crate::unattended::reserve_schedule(sessions, &limits, limits.per_run_cents) {
+        Ok(c) => crate::unattended::release_schedule(sessions, c),
+        Err(why) => {
+            eprintln!("dndr daemon: {why}");
+            return;
+        }
     }
     let sessions = Arc::clone(sessions);
     std::thread::spawn(move || {
@@ -848,9 +866,10 @@ pub(crate) fn tick(sessions: &Arc<Sessions>) {
             tree: None,
         };
         let done = run(&sessions, limits.per_run_cents, &|node, message, opts| {
-            sessions.send_as(node, message, opts, &by, &|_| {})
+            one_call(&sessions, &limits, opts, |o| {
+                sessions.send_as(node, message, o, &by, &|_| {})
+            })
         });
-        crate::unattended::release_schedule(&sessions);
         if let Err(e) = done {
             eprintln!("dndr daemon: {e}");
         }

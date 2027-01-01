@@ -264,6 +264,7 @@ fn start(sessions: &Sessions, node: i64, ledger: i64, text: &str) -> Result<(), 
     };
     let sent = save(sessions, ledger, &reading).and_then(|()| {
         sessions.enqueue(Job {
+            reserved: None,
             node_id: blank,
             message,
             options,

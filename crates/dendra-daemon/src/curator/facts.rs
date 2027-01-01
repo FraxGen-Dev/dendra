@@ -112,11 +112,41 @@ const RULE_STARTS: [&str; 9] = [
     "ensure ",
 ];
 
-fn place_of_key(value: &str) -> bool {
-    !value
-        .chars()
-        .any(|c| c.is_ascii_alphanumeric() || c.is_numeric())
-        && value.chars().count() >= 4
+fn place_of_key(name: &str, value: &str) -> bool {
+    let turned = ["번호", "눌러", "누르", "돌려", "돌리", "입력"];
+    if value.chars().count() < 4 || turned.iter().any(|w| name.contains(w) || value.contains(w)) {
+        return false;
+    }
+    let mut units: Vec<char> = Vec::new();
+    let mut rest = value;
+    while let Some(at) = rest.find(|c: char| c.is_ascii_alphanumeric() || c.is_numeric()) {
+        let tail = &rest[at..];
+        let n = tail.bytes().take_while(u8::is_ascii_digit).count();
+        let unit = tail[n..].chars().next();
+        let most = if matches!(unit, Some('호')) { 3 } else { 2 };
+        match unit {
+            Some(u @ ('번' | '층' | '칸' | '호'))
+                if (1..=most).contains(&n) && !units.contains(&u) =>
+            {
+                units.push(u);
+            }
+            _ => return false,
+        }
+        rest = &tail[n..];
+    }
+    true
+}
+
+fn wifi_name(key: &str, value: &str) -> bool {
+    let mut words = value
+        .split(|c: char| !c.is_ascii_graphic())
+        .filter(|w| digits_in(w) >= 4 || w.chars().any(|c| c.is_ascii_alphabetic()));
+    let first = words.next().unwrap_or_default();
+    (["이름", "ssid", "name"].iter().any(|w| key.contains(w)))
+        && first.chars().any(|c| c.is_ascii_alphabetic())
+        && value.trim_start().starts_with(first)
+        && !first.contains(['/', ',', ':'])
+        && words.next().is_none()
 }
 
 fn password_like(name: &str, value: &str) -> bool {
@@ -132,6 +162,7 @@ fn password_like(name: &str, value: &str) -> bool {
     if !["와이파이", "wifi", "ssid", "무선인터넷"]
         .iter()
         .any(|w| n.contains(w))
+        || wifi_name(&n, value)
     {
         return false;
     }
@@ -392,7 +423,7 @@ pub(super) fn check(name: &str, value: &str) -> Result<(String, String), String>
     let key = facts::key(&both);
     let secret = SECRET_NAMES
         .iter()
-        .any(|w| key.contains(w) && !(*w == "열쇠" && place_of_key(value)))
+        .any(|w| key.contains(w) && !(*w == "열쇠" && place_of_key(name, value)))
         || password_like(name, value)
         || both
             .split_whitespace()
@@ -558,12 +589,9 @@ fn sentences(s: &str) -> Vec<&str> {
         .collect()
 }
 
-fn passing(name: &str, value: &str, from: &str) -> Option<String> {
-    let has = |s: &str, w: &[&str]| {
-        let s = s.to_lowercase();
-        w.iter().any(|w| s.contains(w))
-    };
-    const ONCE: [&str; 8] = [
+fn once(s: &str) -> bool {
+    let s = s.to_lowercase();
+    [
         "이번 한 번",
         "이번 한번",
         "이번 건만",
@@ -572,8 +600,17 @@ fn passing(name: &str, value: &str, from: &str) -> Option<String> {
         "just this once",
         "this time only",
         "one-off",
-    ];
-    if has(value, &ONCE) || (has(from, &ONCE) && !has(from, &["원래", "usually", "normally"])) {
+    ]
+    .iter()
+    .any(|w| s.contains(w))
+}
+
+fn passing(name: &str, value: &str, from: &str) -> Option<String> {
+    let has = |s: &str, w: &[&str]| {
+        let s = s.to_lowercase();
+        w.iter().any(|w| s.contains(w))
+    };
+    if once(value) || (once(from) && !has(from, &["원래", "usually", "normally"])) {
         return Some(
             t!("이번 한 번만의 값이라 수첩에 올리지 않았습니다. 이 일에만 쓰십시오.").into(),
         );
@@ -968,7 +1005,16 @@ pub(super) fn propose(
                 })?,
                 None => String::new(),
             };
-            if !tried && let Some(why) = passing(&name, &value, &from) {
+            let k = facts::key(&name);
+            let own = |f: &Fact| same_line(f, &k, owner.as_deref());
+            let mine = team || known.iter().any(own);
+            let noted = known
+                .iter()
+                .any(|f| once(&f.value) && if mine { own(f) } else { same_line(f, &k, None) });
+            if !tried
+                && !(noted && once(&value))
+                && let Some(why) = passing(&name, &value, &from)
+            {
                 return Err(why);
             }
             Ok((name, value, from))
@@ -1256,10 +1302,12 @@ fn write(repo: &Path, edits: &[Edit], what: &str, by: &str) -> Result<String, St
     let mut paths: Vec<String> = edits.iter().map(|e| e.path.to_string()).collect();
     let _b = crate::cards::board_lock();
     let before = linked::extra(repo, &mut paths).inspect_err(|_| back(edits.len()))?;
-    commit_paths_as(repo, &paths, &msg, Some(by)).inspect_err(|_| {
-        before.restore(repo);
-        back(edits.len())
-    })
+    super::nothing_staged(repo, &paths)
+        .and_then(|()| commit_paths_as(repo, &paths, &msg, Some(by)))
+        .inspect_err(|_| {
+            before.restore(repo);
+            back(edits.len())
+        })
 }
 
 pub(super) fn undo(repo: &Path, i: &mut Item) -> Result<(), String> {
@@ -1660,6 +1708,32 @@ mod check_tests {
             ("power", "220V"),
         ] {
             assert!(check(n, v).is_ok(), "{n}: {v}");
+        }
+    }
+
+    #[test]
+    fn 와이파이_이름과_열쇠_자리의_수는_받는다() {
+        for (n, v) in [
+            ("손님용 와이파이 이름", "Gaon-2F-5G"),
+            ("와이파이 이름", "Gaon_Office5G (2층)"),
+            ("회의실 열쇠", "안내 데스크 키함 2번"),
+            ("창고 열쇠", "1층 안내 데스크 서랍"),
+        ] {
+            assert!(check(n, v).is_ok(), "{n}: {v} {:?}", check(n, v));
+        }
+        for (n, v) in [
+            ("와이파이", "Gaon-2F-5G"),
+            ("와이파이 이름", "Gaon-2F-5G / gaon2024!"),
+            ("와이파이 이름과 비밀번호", "gaon2024!"),
+            ("와이파이 이름", "Gaon5G 비번 gaon2024"),
+            ("와이파이 이름", "Gaon5G, 번호 48213377"),
+            ("금고 열쇠", "왼쪽 3번 오른쪽 12번"),
+            ("금고 열쇠", "사무실 금고 3829번"),
+            ("금고 열쇠", "눌러서 여는 번호 12번"),
+            ("현관 열쇠", "사무실 문 앞 12"),
+            ("진열장 열쇠", "문 안쪽 A7731"),
+        ] {
+            assert!(check(n, v).is_err(), "{n}: {v}");
         }
     }
 }

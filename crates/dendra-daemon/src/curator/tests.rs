@@ -3614,6 +3614,55 @@ fn 고침의_근거를_잰다() {
 }
 
 #[test]
+fn 한_번짜리_줄은_고치고_규칙의_오늘은_날로_적는다() {
+    let e = env("한 번짜리 줄");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "- 가람물산 깎아 준 값: 5% (이번 한 번만)\n",
+        "수첩",
+    );
+    let node = card_node(&e, "카드 005");
+    add_request(
+        &e,
+        node,
+        "가람물산 깎아 준 값은 7%로 고쳐, 이번 한 번만이야. 나래상사도 이번 한 번만 3% 깎아 줘. 앞으로 가위는 오늘부터 서랍에 둔다",
+        None,
+    );
+    let r = propose(&e, node, &[("나래상사 깎아 준 값", "3% (이번 한 번만)")]);
+    assert!(!matches!(r, Response::Curator { .. }), "{r:?}");
+    let r = propose(&e, node, &[("가람물산 깎아 준 값", "7% (이번 한 번만)")]);
+    assert!(matches!(r, Response::Curator { .. }), "{r:?}");
+    assert_eq!(lines_of(&proposed(&e))[0].value, "7% (이번 한 번만)");
+    let day = when::Day::parse(&e.s.store().today().unwrap()).unwrap();
+    suggest(
+        &e.s,
+        "가위는 오늘부터 서랍에 둔다",
+        None,
+        None,
+        None,
+        Some(node),
+        None,
+    )
+    .unwrap();
+    let st = load(&e.s).unwrap();
+    let Change::Add { line, .. } = &st.items.last().unwrap().change else {
+        panic!("{:?}", st.items.last());
+    };
+    assert_eq!(
+        *line,
+        format!(
+            "가위는 {}년 {}월 {}일부터 서랍에 둔다",
+            day.year, day.month, day.day
+        )
+    );
+    let long = format!("가위는 오늘부터 서랍에 둔다 {}", "가".repeat(280));
+    assert!(long.chars().count() <= RULE_MAX);
+    let e2 = suggest(&e.s, &long, None, None, None, None, None);
+    assert!(e2.is_err(), "{e2:?}");
+}
+
+#[test]
 fn 문단과_번호_줄도_그_자리에서_바꾼다() {
     let e = env("규칙 문단");
     const RULES: &str = "company/rules/운영.md";
@@ -5287,6 +5336,35 @@ fn 사람이_역할의_것으로_바꾸거나_team으로_올리면_둘이_남는
 }
 
 #[test]
+fn 회사의_한_번짜리_줄이_팀의_새_한_번짜리_값을_열지_않는다() {
+    let e = env("수첩 팀 한 번");
+    commit_file(
+        &e,
+        "company/facts.md",
+        "# 수첩\n\n- 가람물산 깎아 준 값: 5% (이번 한 번만)\n",
+        "수첩",
+    );
+    let server = role_node(&e, "서버");
+    add_request(
+        &e,
+        server,
+        "가람물산 깎아 준 값은 7%로 고쳐, 이번 한 번만이야",
+        None,
+    );
+    let fact = |team: bool| CuratorOp::Fact {
+        pairs: vec![("가람물산 깎아 준 값".into(), "7% (이번 한 번만)".into())],
+        tried: Vec::new(),
+        by: None,
+        node: Some(server),
+        company: false,
+        team,
+    };
+    op_err(&e, fact(true));
+    op(&e, fact(false));
+    assert!(lines_of(&newest(&e))[0].wide);
+}
+
+#[test]
 fn 처음_말한_값도_기본은_회사의_것이다() {
     let e = env("수첩 새 값");
     commit_file(&e, "company/facts.md", "# 수첩\n", "수첩");
@@ -5341,4 +5419,22 @@ fn 기본이_회사인_제안의_거절과_대기() {
             .iter()
             .all(|i| i.kind != "facts" || i.state != "confirm")
     );
+}
+
+#[test]
+fn 올려_둔_글이_있는_파일은_커밋하지_않는다() {
+    let e = env("올려 둔 글");
+    let path = "company/glossary.md";
+    let old = "# 용어\n- 처음\n";
+    commit_file(&e, path, old, "용어");
+    std::fs::write(native(&e.repo, path), "# 용어\n- 올려 둔 글\n").unwrap();
+    git(&e.repo, &["add", path]);
+    std::fs::write(native(&e.repo, path), "# 용어\n- 큐레이터\n").unwrap();
+    let head = head_of(&e);
+    assert!(commit(&e.repo, &[path.to_string()], "고침").is_err());
+    assert_eq!(head_of(&e), head);
+    let staged = blob(&e.repo, "", path).unwrap().unwrap();
+    assert!(String::from_utf8(staged).unwrap().contains("올려 둔 글"));
+    git(&e.repo, &["reset", "-q", "--", path]);
+    commit(&e.repo, &[path.to_string()], "고침").unwrap();
 }

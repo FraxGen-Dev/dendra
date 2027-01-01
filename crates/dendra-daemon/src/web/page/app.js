@@ -109,6 +109,38 @@ function reopen() {
   $('setup').inert = true;
   $('composer').hidden = true;
   setConn(false, t('이 창은 끝남'));
+  showUnsent();
+}
+
+let unsentLeft = false;
+function unsentTexts() {
+  const out = [];
+  const add = s => { const v = String(s || '').trim(); if (v && !out.includes(v)) out.push(v); };
+  for (const a of document.querySelectorAll('textarea')) if (!a.closest('.cedit')) add(a.value);
+  for (const s of typed.values()) add(s);
+  for (const d of cardDrafts.values()) if (cardDraftDirty(d)) add(d.title + '\n\n' + d.conds);
+  for (const s of sending.values()) if (s.wait) add(s.text);
+  return out;
+}
+function showUnsent() {
+  const all = unsentTexts();
+  if (!all.length) return;
+  unsentLeft = true;
+  const said = el('span', { role: 'status' });
+  const copy = el('button', { type: 'button' }, t('쓰던 글 복사'));
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(all.join('\n\n'));
+      unsentLeft = false;
+      said.textContent = t('복사했습니다');
+    } catch (e) {
+      said.textContent = t('복사하지 못했습니다. 글을 골라 직접 복사하십시오.');
+    }
+  });
+  $('reopen').after(el('section', { id: 'unsent', class: 'unsent', 'aria-label': t('보내지 않은 글') },
+    el('p', {}, t('보내지 않은 글이 있습니다. 복사해 새 창에 붙이십시오.')),
+    ...all.map(s => { const a = el('textarea', { readonly: true, rows: '3' }); a.value = s; return a; }),
+    el('div', {}, copy, said)));
 }
 
 function gone() {
@@ -834,6 +866,7 @@ function renderToday(box) {
     next.length ? el('div', { class: 'todos' }, ...next) : null,
     el('h3', {}, t('이런 일을 맡겨 보세요')),
     el('div', { class: 'chips' }, nb, ...chips)].filter(Boolean));
+  box.append(modelOffer());
   if (!cards.length) box.append(fillLink());
   if (typeof Bots !== 'undefined') Bots.settle();
 }
@@ -1046,7 +1079,9 @@ function newCardForm() {
     const at = ev.submitter;
     if (Svc.mustPick(text, () => form.requestSubmit(at || undefined))) return;
     const btns = [...form.querySelectorAll('button[type=submit]')];
+    const boxes = [...form.querySelectorAll('textarea, input')].filter(x => !x.readOnly);
     for (const b of btns) b.disabled = true;
+    for (const x of boxes) x.readOnly = true;
     try {
       const picked = !!$('nc-role').value;
       const v = await post('/api/card/new', { title, body: cardBodyOf(text), conditions, service: $('nc-svc').value, role: $('nc-role').value });
@@ -1075,6 +1110,7 @@ function newCardForm() {
       setMsg(msg, t('만들지 못했습니다: {why}', { why: e.message }), true);
     } finally {
       for (const b of btns) b.disabled = false;
+      for (const x of boxes) x.readOnly = false;
     }
   });
 }
@@ -3634,7 +3670,19 @@ function pageBack() {
   readAt = null;
 }
 
+const typed = new Map();
+function swapTyped(node) {
+  if (chatNode === node) return;
+  const input = $('chat-input');
+  if (chatNode != null) {
+    if (input.value.trim()) typed.set(chatNode, input.value); else typed.delete(chatNode);
+  }
+  input.value = (node != null && typed.get(node)) || '';
+  typed.delete(node);
+}
+
 function closeChat() {
+  swapTyped(null);
   chatNode = null;
   $('chat').hidden = true;
   $('composer').hidden = true;
@@ -3657,6 +3705,7 @@ function renderChatState() {
 
 async function openChat(node) {
   if (currentCard == null && chatNode !== node) clearToasts();
+  swapTyped(node);
   chatNode = node;
   unseen.delete(node);
   $('chat').hidden = false;
@@ -3853,7 +3902,8 @@ async function sendTo(node, text) {
     renderAll();
     renderChatState();
     addLog(node, logItem('note', t('시작하기 전에 거두었습니다.')));
-    if (chatNode === node && !$('chat-input').value.trim()) $('chat-input').value = text;
+    if (chatNode !== node) { if (!typed.has(node)) typed.set(node, text); }
+    else if (!$('chat-input').value.trim()) $('chat-input').value = text;
     return;
   }
   sending.get(node).wait = false;
@@ -4774,7 +4824,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (box) { ev.preventDefault(); box._esc(); }
   });
   window.addEventListener('beforeunload', ev => {
-    if (closedWindow || !(Slots.waiting() || [...cardDrafts.values()].some(cardDraftDirty))) return;
+    if (closedWindow ? !unsentLeft : !(Slots.waiting() || [...cardDrafts.values()].some(cardDraftDirty))) return;
     ev.preventDefault();
     ev.returnValue = '';
   });

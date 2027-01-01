@@ -714,12 +714,34 @@ fn untracked_in_way(dir: &Path, target: &str) -> Result<Vec<String>, String> {
         return Ok(Vec::new());
     }
     let theirs = g_read(dir, &["ls-tree", "-r", "--name-only", "-z", target])?;
-    let theirs: std::collections::HashSet<&str> = theirs.split('\0').collect();
-    Ok(others
+    Ok(in_way(&others, &theirs))
+}
+
+fn in_way(others: &str, theirs: &str) -> Vec<String> {
+    fn ups(p: &str) -> impl Iterator<Item = &str> {
+        p.match_indices('/').map(|(i, _)| &p[..i])
+    }
+    let fold = |s: &str| {
+        if cfg!(any(windows, target_os = "macos")) {
+            s.to_lowercase()
+        } else {
+            s.to_string()
+        }
+    };
+    let theirs = fold(theirs);
+    let files: std::collections::HashSet<&str> =
+        theirs.split('\0').filter(|f| !f.is_empty()).collect();
+    let dirs: std::collections::HashSet<&str> = files.iter().flat_map(|f| ups(f)).collect();
+    others
         .split('\0')
-        .filter(|f| !f.is_empty() && theirs.contains(f))
+        .filter(|f| !f.is_empty())
+        .filter(|f| {
+            let f = fold(f);
+            let f = f.trim_end_matches('/');
+            files.contains(f) || dirs.contains(f) || ups(f).any(|d| files.contains(d))
+        })
         .map(str::to_string)
-        .collect())
+        .collect()
 }
 
 pub(crate) fn has_secret_userinfo(url: &str) -> bool {
@@ -1503,7 +1525,8 @@ fn view_of(c: &Ctx, r: &Repo, check: bool) -> Result<RepoView, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        check_name, has_secret_userinfo, hide_userinfo, is_main, main_name, same_remote, shown,
+        check_name, has_secret_userinfo, hide_userinfo, in_way, is_main, main_name, same_remote,
+        shown,
     };
     use dendra_core::lang::{self, Lang};
 
@@ -1525,6 +1548,20 @@ mod tests {
         }
         assert_eq!(lang::with(Lang::Ko, main_name), "회사");
         assert_eq!(lang::with(Lang::En, main_name), "Company");
+    }
+
+    #[test]
+    fn 받으면_지워질_새_파일을_모두_찾는다() {
+        let theirs = "자료\0문서/안내/첫째.md\0Notes.md\0";
+        let got = in_way(
+            "자료/초안.txt\0문서/안내\0문서/메모.md\0자료집.md\0문서/\0notes.md\0",
+            theirs,
+        );
+        let mut want = vec!["자료/초안.txt", "문서/안내", "문서/"];
+        if cfg!(any(windows, target_os = "macos")) {
+            want.push("notes.md");
+        }
+        assert_eq!(got, want);
     }
 
     #[test]

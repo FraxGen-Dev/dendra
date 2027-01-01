@@ -370,6 +370,72 @@ fn write(out: &str, name: &str, asks: &[Ask], per: usize) {
     std::fs::write(format!("{out}/{name}.key"), key).unwrap();
 }
 
+fn pairs(path: &str) {
+    let mut items = jsonl(path);
+    let all: Vec<(String, String)> = items
+        .iter()
+        .filter(|v| !s(v, "supersedes").is_empty())
+        .map(|v| (s(v, "supersedes"), s(v, "id")))
+        .collect();
+    for v in &mut items {
+        v["supersedes"] = Value::String(String::new());
+    }
+    let (files, rules) = files_of(&items, &HashMap::new());
+    let x = index::build(L, &files, &rules);
+    let at: HashMap<String, usize> = (0..x.items.len())
+        .map(|i| (item_id(&x.items[i]), i))
+        .collect();
+    let (mut n, mut found, mut ms) = (0, 0, 0.0);
+    for (old, new) in &all {
+        let (Some(o), Some(i)) = (at.get(old), at.get(new)) else {
+            continue;
+        };
+        let t = Instant::now();
+        let got = x.similar(*i, suspect::SIMILAR);
+        ms += t.elapsed().as_secs_f64() * 1000.0;
+        n += 1;
+        found += usize::from(got.contains(o));
+    }
+    println!(
+        "쌍 {n}, 후보 셋 안에 옛 줄 {found}, 한 줄에 {:.1}ms",
+        ms / n as f64
+    );
+}
+
+fn left(repos: &[String]) {
+    for repo in repos {
+        let x = index::of(std::path::Path::new(repo)).expect("색인");
+        let all: Vec<usize> = (0..x.items.len())
+            .filter(|i| suspect::comparable(x.items[*i].kind) && x.current(*i))
+            .collect();
+        let told: Vec<usize> = all
+            .iter()
+            .copied()
+            .filter(|i| !suspect::left_values(&x.items[*i].text).is_empty())
+            .collect();
+        println!("== 견주는 줄 {}, 옛 값을 말한 줄 {}", all.len(), told.len());
+        for i in told {
+            let text = &x.items[i].text;
+            println!(
+                "새 {:?} {}",
+                suspect::left_values(text),
+                text.chars().take(170).collect::<String>()
+            );
+            for j in x.similar(i, suspect::SIMILAR) {
+                let y = &x.items[j].text;
+                let mark = suspect::left_values(text)
+                    .iter()
+                    .any(|v| suspect::holds(y, v));
+                println!(
+                    "   {} {}",
+                    if mark { "*" } else { "-" },
+                    y.chars().take(130).collect::<String>()
+                );
+            }
+        }
+    }
+}
+
 fn care(args: &[String]) {
     let (kb, kb2, out) = (&args[0], &args[1], &args[2]);
     let mut changed: Vec<Ask> = Vec::new();
@@ -493,6 +559,12 @@ fn main() {
         .and_then(|i| args.get(i + 1))
         .cloned()
         .unwrap_or_else(|| "kb".to_string());
+    if let Some(i) = args.iter().position(|a| a == "--pairs") {
+        return pairs(&args[i + 1]);
+    }
+    if let Some(i) = args.iter().position(|a| a == "--left") {
+        return left(&args[i + 1..]);
+    }
     if let Some(i) = args.iter().position(|a| a == "--care") {
         return care(&args[i + 1..]);
     }

@@ -94,3 +94,46 @@ fn 더한_다른_말로_찾는다() {
     let lines = x.find(Lang::Ko, &["반품마감".to_string()]);
     assert!(lines.iter().any(|l| l.contains("14일")), "{lines:?}");
 }
+
+#[test]
+fn 바꿨다는_줄이_말한_옛_값을_읽는다() {
+    use suspect::{holds, left_values};
+    assert_eq!(left_values("환불 기한을 7일에서 14일로 바꿨다"), ["7일"]);
+    assert_eq!(
+        left_values("가격을 39,000원에서 77,500원으로 고쳤다"),
+        ["39000원"]
+    );
+    assert_eq!(
+        left_values("새 판을 수요일에서 목요일로 옮겼다"),
+        ["수요일"]
+    );
+    assert_eq!(left_values("Moved refunds from 7 days to 14 days"), ["7"]);
+    assert_eq!(left_values("기한: 7일 → 14일"), ["7일"]);
+    assert!(left_values("서울에서 만난다").is_empty());
+    assert!(left_values("검토에서 부모가 다음 단계로 간다").is_empty());
+    assert!(left_values("대기 → 진행 → 검토").is_empty());
+    assert!(left_values("Read from the file to the end").is_empty());
+    assert!(holds("가격은 월 39,000원이다", "39000원"));
+    assert!(!holds("기한은 17일이다", "7일"));
+    assert!(!holds("within 70 days", "7"));
+}
+
+#[test]
+fn 옛_값이_든_줄을_앞세우되_없는_줄도_빼지_않는다() {
+    let x = built(
+        &[
+            "가나상점 배송비는 3000원",
+            "가나상점 배송비 안내 문구는 짧게 쓴다",
+            "가나상점 배송비를 3,000원에서 3,500원으로 고쳤다",
+            "점심 식대는 하루 9000원",
+            "회의는 화요일 오후에 한다",
+            "새 판은 목요일에 낸다",
+            "문의 답장은 하루 안에 보낸다",
+            "사진은 가로로 찍는다",
+        ],
+        &[],
+    );
+    let got = similar(&x, 2);
+    assert!(got[0].contains("3000원"), "{got:?}");
+    assert!(got.iter().any(|t| t.contains("안내 문구")), "{got:?}");
+}

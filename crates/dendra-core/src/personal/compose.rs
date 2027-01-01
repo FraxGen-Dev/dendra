@@ -1137,6 +1137,11 @@ pub(super) fn rules_section(
         })
         .collect();
     let (rules, rest) = super::index::split_rules(rules);
+    let cut: std::collections::HashSet<String> = rest
+        .iter()
+        .filter(|r| rules.iter().any(|k| k.path == r.path))
+        .map(|r| r.path.clone())
+        .collect();
     let any = !rules.is_empty() || !rest.is_empty() || !defaults.is_empty();
     if any || services_line.is_some() {
         prompt.push_str(t_in!(
@@ -1175,7 +1180,12 @@ pub(super) fn rules_section(
                  실린다. 여기 적힌 일을 하기 전에 `dndr find <낱말>`로 확인한다.\n\n"
             ));
             for r in rest {
-                prompt.push_str(&format!("- {}: {}\n", r.path, r.title));
+                prompt.push_str(&format!("- {}: {}", r.path, r.title));
+                if cut.contains(&r.path) {
+                    let n = r.body.lines().filter(|l| !l.trim().is_empty()).count();
+                    prompt.push_str(&t_in!(pl, " (위에 실은 데서 이어지는 뒤쪽 {n}줄)", n = n));
+                }
+                prompt.push('\n');
             }
         }
         if !defaults.is_empty() {

@@ -114,5 +114,6 @@
  "회사 이름은 한 줄로 적으십시오.": "Write the company name on one line.",
  "회사 이름을 \"{name}\"(으)로 고쳤습니다.": "Changed the company name to \"{name}\".",
  "파일이 커서 내려받지 않습니다. \"폴더에서 보기\"로 여십시오.": "The file is too large to download. Open it with \"Show in folder\".",
- "폴더를 열지 못했습니다: {e}": "Could not open the folder: {e}"
+ "폴더를 열지 못했습니다: {e}": "Could not open the folder: {e}",
+ "이 데몬은 뜻 모델을 켜지 못합니다.": "This daemon cannot turn on the meaning model."
 }

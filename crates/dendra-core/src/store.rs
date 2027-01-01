@@ -960,6 +960,8 @@ pub fn ready_source_label(source_ref: &str) -> String {
     source_ref.to_string()
 }
 
+const SCHEDULE_LAST: &str = "schedule_last_id";
+
 const READY_COLUMNS: &str = "id, node_id, card, message, options, auth, source, source_ref, schedule_id, \
      state, created_at, decided_by, decided_at, ledger_id, last_error";
 
@@ -1365,6 +1367,18 @@ impl Store {
             )
             .map_err(|e| t!("턴을 저장할 수 없습니다: {e}", e = e))?;
         Ok(())
+    }
+
+    pub fn cut_unrecorded_turns(&self, outcome: &str) -> Result<usize, String> {
+        self.conn
+            .execute(
+                "UPDATE turn SET outcome = ?1, is_error = 1
+                 WHERE ended_at IS NOT NULL AND outcome IS NOT ?1
+                   AND id IN (SELECT max(id) FROM turn GROUP BY node_id)
+                   AND NOT EXISTS (SELECT 1 FROM ledger WHERE ledger.turn_id = turn.id)",
+                [outcome],
+            )
+            .map_err(|e| e.to_string())
     }
 
     pub fn close_unfinished_turns(&self, outcome: &str) -> Result<usize, String> {
@@ -2211,9 +2225,14 @@ impl Store {
         self.conn
             .execute(
                 &format!(
-                    "INSERT INTO schedule (node_id, card, message, next_at, every_minutes, permission_mode,
+                    "INSERT INTO schedule (id, node_id, card, message, next_at, every_minutes, permission_mode,
                          auth, model, max_budget_cents, created_by, created_at, max_runs, expires_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, {NOW}, ?11, ?12)"
+                     VALUES (1 + max(
+                         (SELECT coalesce(max(id), 0) FROM schedule),
+                         (SELECT coalesce(max(schedule_id), 0) FROM ready_run),
+                         (SELECT coalesce(max(CAST(value AS INTEGER)), 0) FROM setting
+                          WHERE key = '{SCHEDULE_LAST}')),
+                         ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, {NOW}, ?11, ?12)"
                 ),
                 params![
                     n.node_id,
@@ -2269,7 +2288,11 @@ impl Store {
         if n == 0 {
             return Err(t!("예약 {id}이(가) 없습니다.", id = id));
         }
-        Ok(())
+        let last = self
+            .setting(SCHEDULE_LAST)?
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+        self.set_setting(SCHEDULE_LAST, &last.max(id).to_string())
     }
 
     pub fn take_due_schedules(&mut self) -> Result<Vec<Schedule>, String> {
@@ -2441,6 +2464,27 @@ impl Store {
         let id = self.conn.last_insert_rowid();
         self.ready(id)?
             .ok_or_else(|| t!("시작 기다림을 다시 읽지 못했습니다.").to_string())
+    }
+
+    pub fn ready_never_ran(&self) -> Result<Vec<ReadyRun>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT {READY_COLUMNS} FROM ready_run
+                 WHERE state = 'started' AND ledger_id IS NULL
+                   AND decided_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
+                   AND NOT EXISTS (SELECT 1 FROM turn
+                       WHERE turn.node_id = ready_run.node_id AND turn.started_at >= ready_run.decided_at)
+                   AND NOT EXISTS (SELECT 1 FROM ledger
+                       WHERE ledger.node_id = ready_run.node_id AND ledger.recorded_at >= ready_run.decided_at)
+                 ORDER BY id"
+            ))
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], row_to_ready)
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn ready(&self, id: i64) -> Result<Option<ReadyRun>, String> {
@@ -3895,6 +3939,74 @@ mod tests {
         assert_eq!(all.last().unwrap().id, once.id, "끝난 예약은 뒤");
         s.remove_schedule(later.id).unwrap();
         assert!(s.remove_schedule(later.id).is_err());
+        let next = s
+            .add_schedule(&new("2999-01-01T00:00:00.000Z", None))
+            .unwrap();
+        assert_eq!(next.id, later.id + 1);
+        s.conn
+            .execute("DELETE FROM setting WHERE key = ?1", [SCHEDULE_LAST])
+            .unwrap();
+        let waiting = s.add_ready(&start_wait(n, Some(next.id))).unwrap();
+        s.remove_schedule(next.id).unwrap();
+        s.conn
+            .execute("DELETE FROM setting WHERE key = ?1", [SCHEDULE_LAST])
+            .unwrap();
+        let after = s
+            .add_schedule(&new("2999-01-01T00:00:00.000Z", None))
+            .unwrap();
+        assert_eq!(after.id, next.id + 1);
+        assert_eq!(waiting.schedule_id, Some(next.id));
+    }
+
+    fn start_wait(node_id: i64, schedule_id: Option<i64>) -> NewReadyRun {
+        NewReadyRun {
+            node_id,
+            card: None,
+            message: "점검".into(),
+            options: Default::default(),
+            auth: "login".into(),
+            source: "schedule".into(),
+            source_ref: "예약".into(),
+            schedule_id,
+        }
+    }
+
+    #[test]
+    fn 뜨지_못한_시작을_찾는다() {
+        let (s, n) = ledger_store();
+        let r = s.add_ready(&start_wait(n, None)).unwrap();
+        assert!(s.ready_never_ran().unwrap().is_empty());
+        s.decide_ready(r.id, "started", "김").unwrap();
+        let lost = s.ready_never_ran().unwrap();
+        assert_eq!(lost.iter().map(|r| r.id).collect::<Vec<_>>(), [r.id]);
+        s.begin_turn(n).unwrap();
+        assert!(s.ready_never_ran().unwrap().is_empty());
+    }
+
+    #[test]
+    fn 답을_적지_못한_마지막_턴은_끊긴_것으로_적는다() {
+        let (s, n) = ledger_store();
+        let end = |t: i64| {
+            s.end_turn(
+                t,
+                &TurnRecord {
+                    outcome: "completed".into(),
+                    is_error: false,
+                    cost_usd: None,
+                    duration_ms: None,
+                },
+            )
+            .unwrap()
+        };
+        let old = s.begin_turn(n).unwrap();
+        end(old);
+        let last = s.begin_turn(n).unwrap();
+        end(last);
+        assert_eq!(s.cut_unrecorded_turns("daemon_stopped").unwrap(), 1);
+        let turns = s.turns(n).unwrap();
+        assert_eq!(turns[0].outcome.as_deref(), Some("completed"));
+        assert_eq!(turns[1].outcome.as_deref(), Some("daemon_stopped"));
+        assert_eq!(s.cut_unrecorded_turns("daemon_stopped").unwrap(), 0);
     }
 
     #[test]

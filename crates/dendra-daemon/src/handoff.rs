@@ -80,6 +80,7 @@ fn try_after_done(
         body: None,
         requester: t_in!(rl, "{who}(카드 {num})", who = requester(rl), num = num),
     };
+    let mut create_op = None;
     let mut created = {
         let _g = board_lock();
         crate::board_sync::take_last();
@@ -117,10 +118,18 @@ fn try_after_done(
             cards: vec![created.clone()],
             ..dendra_core::board::Change::none()
         };
-        crate::board_sync::settle_create(sessions, &mut ch, &ids);
+        let up = crate::board_sync::settle_create(sessions, &mut ch, &ids);
         notices.append(&mut ch.notices);
         if let Some(c) = ch.cards.into_iter().next() {
             created = c;
+        }
+        if !up {
+            if !crate::board_sync::provisional(sessions, created.number) {
+                return Err(t!("넘길 카드를 회사 작업판에 올리지 못했습니다.").into());
+            }
+            create_op = ids.first().copied();
+            stop.push(t!("넘길 카드를 회사 작업판에 올리지 못했다").into());
+            stop_card.push(t_in!(rl, "넘길 카드를 회사 작업판에 올리지 못했다").into());
         }
     }
     let next = format!("{:03}", created.number);
@@ -129,6 +138,10 @@ fn try_after_done(
         let reasons = stop.join(", ");
         {
             let _g = board_lock();
+            if let Some(op) = create_op.and_then(|id| sessions.store().board_op(id).ok().flatten())
+            {
+                created.number = op.card;
+            }
             board.move_card(
                 created.number,
                 &Move {
@@ -144,17 +157,18 @@ fn try_after_done(
                 &today,
                 &|id| Ok(vec![id]),
             )?;
+            sessions.store().add_handoff(&Handoff {
+                card: created.number,
+                from_card: card.number,
+                root_card: root,
+                depth,
+                node_id: None,
+                state: "stopped".into(),
+                note: reasons.clone(),
+                created_at: String::new(),
+            })?;
         }
-        sessions.store().add_handoff(&Handoff {
-            card: created.number,
-            from_card: card.number,
-            root_card: root,
-            depth,
-            node_id: None,
-            state: "stopped".into(),
-            note: reasons.clone(),
-            created_at: String::new(),
-        })?;
+        let next = format!("{:03}", created.number);
         notices.push(t!(
             "넘기기를 멈췄습니다: 카드 {next}({to})를 막힘으로 만들고 사람에게 묻습니다. 까닭: {reasons}. \
              사람이 확인한 뒤 진행으로 옮기고 `dndr card open {no}`으로 이어 가십시오.",
@@ -253,6 +267,7 @@ fn try_after_done(
         created_at: String::new(),
     })?;
     sessions.enqueue(Job {
+        reserved: None,
         node_id: node.id,
         message,
         options,

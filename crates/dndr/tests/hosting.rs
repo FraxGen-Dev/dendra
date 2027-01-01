@@ -794,6 +794,13 @@ fn flow(host: &str) {
     assert_eq!(git(&w.a.repo, &["rev-parse", "HEAD"]), a_head);
     assert_eq!(read(&w.a.repo.join(memo)), "가 직원이 따로 쓰던 글\n");
     std::fs::remove_file(w.a.repo.join(memo)).unwrap();
+    let mine = w.a.repo.join(memo).join("초안.txt");
+    std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
+    std::fs::write(&mine, "가 직원의 초안\n").unwrap();
+    let t = fails(&w, &w.a, &["hosting", "sync", "--keep-theirs"]);
+    assert!(t.contains("초안.txt"), "{t}");
+    assert_eq!(read(&mine), "가 직원의 초안\n");
+    std::fs::remove_dir_all(w.a.repo.join(memo)).unwrap();
     let t = ok(&w, &w.a, &["hosting", "sync", "--keep-theirs"]);
     assert!(t.contains("보관"), "{t}");
     let now = read(&w.a.repo.join(role));

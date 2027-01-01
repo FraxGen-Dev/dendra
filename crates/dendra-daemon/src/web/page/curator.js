@@ -612,6 +612,30 @@
     return b;
   }
 
+  const KEY_MODEL_HINT = 'dendra.meaning.hint';
+  let modelOff = false;
+  function askModel() {
+    let seen = null;
+    try { seen = localStorage.getItem(KEY_MODEL_HINT); } catch (e) {  }
+    if (seen) return;
+    api('/api/model').then(v => {
+      const off = !v.on && v.now.state !== 'unsupported';
+      if (off !== modelOff) { modelOff = off; renderBook(); }
+    }, () => {});
+  }
+  function modelHint() {
+    if (!modelOff) return '';
+    const go = el('button', { type: 'button', class: 'link' }, t('내 설정에서 보기'));
+    go.addEventListener('click', () => { closeBook(); openModelSetting(); });
+    const no = el('button', { type: 'button', class: 'link' }, t('그만 보기'));
+    no.addEventListener('click', () => {
+      modelOff = false;
+      try { localStorage.setItem(KEY_MODEL_HINT, 'no'); } catch (e) {  }
+      renderBook(true);
+    });
+    return el('p', { class: 'muted model-hint' }, t('뜻으로 찾기를 켜면 말이 달라도 뜻이 가까운 글을 더 잘 찾습니다.'), ' ', go, no);
+  }
+
   function renderBook(force) {
     const box = $('notebook');
     if (!box || box.hidden || !view) return;
@@ -638,6 +662,7 @@
         ? t('에이전트가 일할 때 보는 회사의 사실입니다.')
         : t('아직 적은 것이 없습니다. 대화에서 영업시간이나 전화번호를 말하면 "기억할까요?"를 묻고, 아래에 직접 적어도 됩니다.')),
       fillLink(),
+      modelHint(),
       facts.length ? el('ul', { class: 'grp book-list' }, ...facts.map(f => bookRow(f, false))) : '',
       adder(draft, false, 'book-add-fact'),
       el('h2', { class: 'book-tried-h' }, t('해 본 일')),
@@ -683,6 +708,7 @@
     if (matchMedia('(max-width: 900px)').matches && !$('cols').classList.contains('right-closed')) $('toggle-right').click();
     renderBook(true);
     load();
+    askModel();
   }
 
   function closeBook() {

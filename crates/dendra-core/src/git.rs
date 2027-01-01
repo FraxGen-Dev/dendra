@@ -15,6 +15,8 @@ pub use peek::Peek;
 
 pub const TIMEOUT: Duration = Duration::from_secs(60);
 
+const LEFTOVER_WAIT: Duration = Duration::from_secs(5);
+
 #[derive(Debug, Clone)]
 pub struct Out {
     pub success: bool,
@@ -170,8 +172,10 @@ pub fn run(dir: &Path, args: &[&str], opts: &Opts<'_>) -> Result<Out, Fail> {
         });
     }
     let over = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (read_done, reads) = std::sync::mpsc::channel::<()>();
     let reader = |r: Option<Box<dyn Read + Send>>, max: Option<usize>| {
         let over = std::sync::Arc::clone(&over);
+        let read_done = read_done.clone();
         r.map(|mut r| {
             std::thread::spawn(move || {
                 let mut v = Vec::new();
@@ -191,6 +195,7 @@ pub fn run(dir: &Path, args: &[&str], opts: &Opts<'_>) -> Result<Out, Fail> {
                         }
                     }
                 }
+                let _ = read_done.send(());
                 v
             })
         })
@@ -232,6 +237,16 @@ pub fn run(dir: &Path, args: &[&str], opts: &Opts<'_>) -> Result<Out, Fail> {
         }
         match child.try_wait() {
             Ok(Some(status)) => {
+                let by = Instant::now() + LEFTOVER_WAIT;
+                let readers = [&out_reader, &err_reader].into_iter().flatten().count();
+                let all_read = (0..readers).all(|_| {
+                    reads
+                        .recv_timeout(by.saturating_duration_since(Instant::now()))
+                        .is_ok()
+                });
+                if !all_read {
+                    let _ = job.kill_all(Duration::from_secs(2));
+                }
                 let join = |h: Option<std::thread::JoinHandle<Vec<u8>>>| {
                     h.and_then(|h| h.join().ok()).unwrap_or_default()
                 };
@@ -785,6 +800,26 @@ mod tests {
         let e = text(&dir, &["commit"], &o).unwrap_err();
         assert!(e.contains("시간 안에 끝나지 않아"), "{e}");
         assert!(e.contains("index.lock"), "{e}");
+    }
+
+    #[test]
+    fn 끝난_git이_남긴_프로그램을_끝없이_기다리지_않는다() {
+        let dir = temp("남은 프로그램");
+        std::fs::create_dir_all(&dir).unwrap();
+        let started = Instant::now();
+        let out = run(
+            &dir,
+            &["-c", "alias.leave=!sleep 40 & echo hi", "leave"],
+            &Opts::new(TIMEOUT),
+        )
+        .unwrap();
+        assert!(out.success);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "hi");
+        assert!(
+            started.elapsed() < Duration::from_secs(25),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

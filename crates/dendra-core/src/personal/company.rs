@@ -492,16 +492,11 @@ impl Snapshot {
             .map(|(i, e)| (i, *e))
             .collect();
         if !miss.is_empty() {
-            let got = plainly(repo, &miss);
-            kept(|k| {
-                for ((i, e), b) in miss.iter().zip(got) {
-                    if let (Some(oid), Some(b)) = (&e.oid, b) {
-                        k.keep_file(oid, &b);
-                        have[*i] = Some(b);
-                    }
-                }
-            });
+            for ((i, _), b) in miss.iter().zip(plainly(repo, &miss)) {
+                have[*i] = b;
+            }
         }
+        let new: Vec<usize> = miss.iter().map(|(i, _)| *i).collect();
         let miss: Vec<&Entry> = files
             .iter()
             .zip(&have)
@@ -516,10 +511,16 @@ impl Snapshot {
                 new.extend(got?);
             }
             let mut new = new.into_iter();
+            for slot in have.iter_mut().filter(|h| h.is_none()) {
+                *slot = new.next();
+            }
+        }
+        if !new.is_empty() {
+            let all = have.iter().flatten().map(Vec::len).sum();
             kept(|k| {
-                for (e, slot) in files.iter().zip(&mut have).filter(|(_, h)| h.is_none()) {
-                    *slot = new.next();
-                    if let (Some(oid), Some(b)) = (&e.oid, slot) {
+                k.fit(all);
+                for i in new {
+                    if let (Some(oid), Some(b)) = (&files[i].oid, &have[i]) {
                         k.keep_file(oid, b);
                     }
                 }
@@ -627,6 +628,7 @@ impl Snapshot {
 }
 
 const KEEP_BYTES: usize = 2 * 1024 * 1024;
+const KEEP_MOST: usize = 32 * 1024 * 1024;
 const KEEP_FILE: usize = 256 * 1024;
 const KEEP_LISTS: usize = 12;
 
@@ -635,6 +637,7 @@ struct Kept {
     lists: Vec<Listed>,
     files: std::collections::HashMap<String, Vec<u8>>,
     bytes: usize,
+    more: usize,
 }
 
 impl Kept {
@@ -666,11 +669,17 @@ impl Kept {
         });
     }
 
+    fn fit(&mut self, all: usize) {
+        if all > KEEP_BYTES {
+            self.more = self.more.max(all.min(KEEP_MOST));
+        }
+    }
+
     fn keep_file(&mut self, oid: &str, bytes: &[u8]) {
         if bytes.len() > KEEP_FILE || self.files.contains_key(oid) {
             return;
         }
-        if self.bytes + bytes.len() > KEEP_BYTES {
+        if self.bytes + bytes.len() > KEEP_BYTES + self.more {
             self.files.clear();
             self.bytes = 0;
         }
@@ -791,11 +800,7 @@ fn plainly(repo: &Path, files: &[(usize, &Entry)]) -> Vec<Option<Vec<u8>>> {
                 (kind == "blob").then_some(body)
             })
     };
-    if files.len() < 16 {
-        return files.iter().map(one).collect();
-    }
-    let parts: Vec<&[(usize, &Entry)]> = files.chunks(files.len().div_ceil(4)).collect();
-    super::spread::few(&parts, |p| p.iter().map(one).collect::<Vec<_>>()).concat()
+    super::spread::files(files, one)
 }
 
 fn plain_text(path: &str) -> bool {
@@ -1311,5 +1316,19 @@ mod kept_tests {
         );
         assert!(k.list(Path::new("가"), "0").is_none());
         assert!(k.list(Path::new("나"), "9").is_none());
+    }
+
+    #[test]
+    fn a_large_company_keeps_all_it_read() {
+        let mut k = Kept::default();
+        let one = vec![0; KEEP_FILE];
+        let n = 3 * KEEP_BYTES / KEEP_FILE;
+        k.fit(n * KEEP_FILE);
+        (0..n).for_each(|i| k.keep_file(&i.to_string(), &one));
+        assert_eq!(k.files.len(), n);
+        k.keep_file("새", &one);
+        assert_eq!(k.files.len(), n + 1);
+        k.fit(usize::MAX);
+        assert_eq!(k.more, KEEP_MOST);
     }
 }

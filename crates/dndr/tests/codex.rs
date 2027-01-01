@@ -645,6 +645,40 @@ fn 명령은_낮은_수준으로_돌고_멈추면_끝나고_검토는_읽기만_
     read_only(&runs(&w).pop().unwrap());
     let c1 = json(&w, &["card", "show", "1", "--json"]);
     assert!(c1["log"].to_string().contains("의 에이전트): 통과"), "{c1}");
+
+    let hold = w.data.join("검토 중.txt");
+    let child = {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_dndr"));
+        c.arg("--data-dir").arg(&w.data).args([
+            "session",
+            "send",
+            &review,
+            "--",
+            &format!("FAKE_HOLD {}", hold.display()),
+        ]);
+        env(&mut c, &w);
+        c.stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    wait_for(&hold);
+    std::fs::write(cwd.join("사람 초안.md"), "사람이 쓴 것").unwrap();
+    ok(&w, &["session", "interrupt", &review]);
+    child.wait_with_output().unwrap();
+    let rows = json(&w, &["log", "list", "--node", &review, "--json"]);
+    let ids = rows.to_string();
+    let last = rows
+        .as_array()
+        .or_else(|| rows["entries"].as_array())
+        .unwrap_or_else(|| panic!("{ids}"))
+        .iter()
+        .filter_map(|r| r["id"].as_i64())
+        .max()
+        .unwrap();
+    let row = json(&w, &["log", "show", &last.to_string(), "--json"]).to_string();
+    assert!(row.contains("FAKE_HOLD"), "{row}");
+    assert!(!row.contains("사람 초안"), "{row}");
 }
 
 #[test]

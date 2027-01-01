@@ -188,6 +188,10 @@ pub trait Source: Send + Sync + 'static {
         None
     }
 
+    fn model_turn(&self, _on: bool) -> Result<(), String> {
+        Err(t!("이 데몬은 뜻 모델을 켜지 못합니다.").to_string())
+    }
+
     fn hr_plan(
         &self,
         _note: Option<&str>,
@@ -446,6 +450,10 @@ impl Source for crate::session::Sessions {
 
     fn lang_dir(&self) -> Option<PathBuf> {
         crate::session::Sessions::data_dir(self).map(Path::to_path_buf)
+    }
+
+    fn model_turn(&self, on: bool) -> Result<(), String> {
+        crate::meaning_model::turn(self, on)
     }
 
     fn change_mark(&self) -> u64 {
@@ -970,6 +978,7 @@ impl Server {
                 return Resp::json(serde_json::to_vec(&v).unwrap_or_default());
             }
             "/api/lang" => return self.lang_view(),
+            MODEL_PATH => return self.model_view(),
             "/api/knowledge" => return self.knowledge(),
             "/api/setup" => return self.setup(req.query_value("fresh") == Some("1")),
             "/api/approvals" => return self.approvals(),
@@ -1145,6 +1154,7 @@ impl Server {
                 return Resp::json(serde_json::to_vec(&v).unwrap_or_default());
             }
             "/api/lang" => return self.lang_set(&req.body),
+            MODEL_PATH => return self.model_set(&req.body),
             _ => {}
         }
         match write_request(&req.path, &req.body) {
@@ -1255,6 +1265,22 @@ impl Server {
             o.insert("company_edit".into(), record.is_file().into());
         }
         Resp::json(serde_json::to_vec(&v).unwrap_or_default())
+    }
+
+    fn model_view(&self) -> Resp {
+        let v = crate::meaning_model::view(self.source.lang_dir().as_deref());
+        Resp::json(serde_json::to_vec(&v).unwrap_or_default())
+    }
+
+    fn model_set(&self, body: &[u8]) -> Resp {
+        let b: ModelBody = match parse(body) {
+            Ok(b) => b,
+            Err(why) => return Resp::text(400, &why),
+        };
+        match self.source.model_turn(b.on) {
+            Ok(()) => self.model_view(),
+            Err(e) => Resp::text(503, &e),
+        }
     }
 
     fn lang_view(&self) -> Resp {
@@ -3136,6 +3162,14 @@ struct KeysBody {
 #[serde(deny_unknown_fields)]
 struct LangBody {
     lang: String,
+}
+
+const MODEL_PATH: &str = "/api/model";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModelBody {
+    on: bool,
 }
 
 #[derive(Deserialize)]

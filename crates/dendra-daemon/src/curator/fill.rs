@@ -562,6 +562,7 @@ fn job(
 ) -> Result<Job, String> {
     let (node_id, options) = blank_session(sessions, &place.repo, label(), QUIET)?;
     Ok(Job {
+        reserved: None,
         node_id,
         message,
         options,

@@ -161,6 +161,21 @@ fn literal(path: &str) -> String {
     format!(":(literal){path}")
 }
 
+fn zeroed(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut part = [0u8; 4096];
+    loop {
+        match f.read(&mut part) {
+            Ok(0) => return true,
+            Ok(n) if part[..n].iter().all(|b| *b == 0) => {}
+            _ => return false,
+        }
+    }
+}
+
 pub fn repair_zeroed(root: &Path, since: std::time::SystemTime) -> Result<Vec<String>, String> {
     let list = git::text(
         root,
@@ -168,13 +183,18 @@ pub fn repair_zeroed(root: &Path, since: std::time::SystemTime) -> Result<Vec<St
         &Opts::new(GIT_TIMEOUT).read_only(),
     )?;
     let mut fixed = Vec::new();
-    for rel in list.split('\0').filter(|p| !p.is_empty()) {
+    let all: Vec<&str> = list.split('\0').filter(|p| !p.is_empty()).collect();
+    let empty = crate::personal::spread::files(&all, |rel| {
         let path = root.join(rel);
-        let recent = std::fs::symlink_metadata(&path)
-            .is_ok_and(|m| m.is_file() && m.len() > 0 && m.modified().is_ok_and(|t| t >= since));
-        if !recent {
+        std::fs::symlink_metadata(&path)
+            .is_ok_and(|m| m.is_file() && m.len() > 0 && m.modified().is_ok_and(|t| t >= since))
+            && zeroed(&path)
+    });
+    for (rel, empty) in all.into_iter().zip(empty) {
+        if !empty {
             continue;
         }
+        let path = root.join(rel);
         let Ok(bytes) = std::fs::read(&path) else {
             continue;
         };
