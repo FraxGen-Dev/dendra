@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
-use dendra_core::board::{Board, Card};
+use dendra_core::board::{Board, Card, State};
 use dendra_core::lang;
 use dendra_core::personal::company;
 use dendra_core::store::Node;
@@ -71,6 +71,12 @@ fn done_with(
                 no = no,
                 e = e
             ));
+            let rl = lang::repo(board.root());
+            let line = t_in!(
+                rl,
+                "결과 파일을 고르지 못해 커밋하지 않았다. 회사 폴더에 남은 파일이 있는지 본다."
+            );
+            write_down(board, card, line, today, notices);
             return;
         }
     };
@@ -101,6 +107,13 @@ fn done_with(
                     files = shown(&r.commit)
                 )
             });
+            let rl = lang::repo(board.root());
+            let line = t_in!(
+                rl,
+                "결과 파일을 커밋하지 않고 회사 폴더에 남겼다: {files}",
+                files = shown(&r.commit)
+            );
+            write_down(board, card, &line, today, notices);
         }
         return;
     }
@@ -213,8 +226,58 @@ fn done_with(
             .to_string(),
         );
     }
-    let action = t_in!(rl, "결과 파일 커밋");
-    match board.note(card.number, &line.join(" / "), action, today) {
+    write_down(board, card, &line.join(" / "), today, notices);
+}
+
+pub(crate) fn late(sessions: &Sessions, board: &Board, card: &Card) -> Result<Vec<String>, String> {
+    if card.state != Some(State::Done) {
+        return Ok(Vec::new());
+    }
+    Ok(pick(sessions, board, card)?
+        .map(|r| r.commit)
+        .unwrap_or_default())
+}
+
+pub(crate) fn save_late(
+    sessions: &Sessions,
+    board: &Board,
+    card: &Card,
+    files: &[String],
+) -> Result<String, String> {
+    let running = sessions.running_nodes();
+    if card_nodes(sessions, card)?
+        .iter()
+        .any(|n| running.contains(n))
+    {
+        return Err(t!(
+            "에이전트가 일하는 중이라 저장하지 않았습니다. 답이 온 뒤에 다시 누르십시오."
+        )
+        .into());
+    }
+    let now = late(sessions, board, card)?;
+    if now.is_empty() || now != files {
+        return Err(
+            t!("그사이 남은 파일이 바뀌어 커밋하지 않았습니다. 다시 보고 누르십시오.").into(),
+        );
+    }
+    if now.iter().map(|p| p.len() + 12).sum::<usize>() > MAX_ARG_CHARS {
+        return Err(t!("파일이 너무 많아 한 번에 커밋할 수 없습니다.").into());
+    }
+    let rl = lang::repo(board.root());
+    let (no, by) = (format!("{:03}", card.number), sessions.me_name());
+    let msg = t_in!(rl, "카드 {no} 결과 파일(완료: {by})", no = no, by = by);
+    let hash = dendra_core::board::git::commit_paths(board.root(), &now, &msg)?;
+    Ok(t_in!(
+        rl,
+        "결과 파일을 커밋했다({hash}): {files}",
+        hash = hash,
+        files = shown(&now)
+    ))
+}
+
+fn write_down(board: &Board, card: &Card, line: &str, today: &str, notices: &mut Vec<String>) {
+    let action = t_in!(lang::repo(board.root()), "결과 파일 커밋");
+    match board.note(card.number, line, action, today) {
         Ok(c) => {
             if let Some(e) = c.commit_error {
                 notices.push(t!("카드 기록은 적었지만 커밋하지 못했습니다: {e}", e = e));
@@ -222,7 +285,7 @@ fn done_with(
         }
         Err(e) => notices.push(t!(
             "카드 {num}의 기록에 적지 못했습니다: {e}",
-            num = no,
+            num = format!("{:03}", card.number),
             e = e
         )),
     }
@@ -317,6 +380,18 @@ fn touched_in_repo(
 
 fn rel_of(repo: &Path, p: &Path) -> Option<String> {
     let base = paths::final_path(repo).unwrap_or_else(|_| repo.to_path_buf());
+    below(&base, p).or_else(|| {
+        let up = p
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir));
+        if up || !p.is_absolute() {
+            return None;
+        }
+        below(&base, &paths::on_this_pc(p)?)
+    })
+}
+
+fn below(base: &Path, p: &Path) -> Option<String> {
     let base = base.to_string_lossy().replace('\\', "/");
     let base = base.trim_end_matches('/');
     let s = p.to_string_lossy().replace('\\', "/");
@@ -526,6 +601,50 @@ mod tests {
         let sib = PathBuf::from(format!("{}x", real.display()));
         assert_eq!(rel_of(&dir, &sib.join("a.md")), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn 옮긴_회사_폴더의_옛_주소도_안이다() {
+        let tmp = crate::scratch::Scratch::new("옮긴 폴더");
+        let root = tmp.to_path_buf();
+        let new = root.join("새 자리").join("회사 지식");
+        std::fs::create_dir_all(new.join("drafts")).unwrap();
+        std::fs::create_dir_all(root.join("다른 곳")).unwrap();
+        std::fs::write(new.join("drafts").join("거절 메일.md"), "x").unwrap();
+        let link = |from: &Path, to: &Path| {
+            #[cfg(windows)]
+            {
+                let out = std::process::Command::new("cmd")
+                    .args(["/c", "mklink", "/J"])
+                    .arg(from)
+                    .arg(to)
+                    .output()
+                    .unwrap();
+                assert!(out.status.success(), "{out:?}");
+            }
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(to, from).unwrap();
+        };
+        let old = root.join("옛 자리");
+        link(&old, &root.join("새 자리"));
+        let was = old.join("회사 지식");
+        assert_eq!(rel_of(&new, &was).as_deref(), Some(""));
+        for f in ["거절 메일.md", "지운 글.md"] {
+            assert_eq!(
+                rel_of(&new, &was.join("drafts").join(f)),
+                Some(format!("drafts/{f}"))
+            );
+        }
+        assert_eq!(rel_of(&was, &new.join("a.md")).as_deref(), Some("a.md"));
+        assert_eq!(rel_of(&new, &old.join("밖.md")), None);
+        assert_eq!(rel_of(&new, &was.join("..").join("밖.md")), None);
+        let out = root.join("밖으로");
+        link(&out, &root.join("다른 곳"));
+        assert_eq!(rel_of(&new, &out.join("a.md")), None);
+        for l in [old, out] {
+            let _ = std::fs::remove_dir(&l).or_else(|_| std::fs::remove_file(&l));
+        }
+        assert!(new.join("drafts").join("거절 메일.md").is_file());
     }
 
     fn git(dir: &Path, args: &[&str]) -> String {
@@ -746,7 +865,15 @@ mod tests {
                 &today,
                 &mut notes,
             );
-            assert_eq!(git(&repo, &["rev-parse", "HEAD"]), before);
+            let since = format!("{}..HEAD", before.trim());
+            let did = git(&repo, &["log", "--format=%s", &since]);
+            assert!(!did.contains("결과 파일(완료"), "{did}");
+            let log = crate::cards::card(&s, no).unwrap().log;
+            assert!(
+                log.iter()
+                    .any(|l| l.contains("회사 폴더에 남겼다") && l.contains("봄 원피스.md")),
+                "{log:?}"
+            );
             let all = notes.join("\n");
             assert!(
                 all.contains("결과 파일 2개는 커밋하지 않고 회사 폴더에 남겼습니다")
@@ -819,5 +946,32 @@ mod tests {
             "{:?}",
             card.log
         );
+
+        assert!(crate::cards::late_files(&s, no).unwrap().is_empty());
+        w(r"상품 소개/봄 원피스.md", "# 봄 원피스, 고침\n");
+        let file = vec!["상품 소개/봄 원피스.md".to_string()];
+        assert_eq!(crate::cards::late_files(&s, no).unwrap(), file);
+        let mut again = row(node, &[("상품 소개/봄 원피스.md", true, true)]);
+        again.result_text =
+            "고쳤습니다.\n<!-- result: 봄 원피스 소개를 새해 가격으로 고침 -->".into();
+        s.store().add_ledger(&again).unwrap();
+        let r = crate::cards::putin::save_late(&s, no, &["사람 메모.md".to_string()]);
+        assert!(matches!(r, Response::Error { .. }), "{r:?}");
+        assert_eq!(crate::cards::late_files(&s, no).unwrap(), file);
+        ok(crate::cards::putin::save_late(&s, no, &file));
+        assert!(crate::cards::late_files(&s, no).unwrap().is_empty());
+        let names = git(&repo, &["log", "-3", "--name-only", "--format="]);
+        assert!(!names.contains("사람 메모"), "{names}");
+        let card = crate::cards::card(&s, no).unwrap();
+        assert!(
+            card.log.iter().any(|l| l.contains("결과 파일을 커밋했다")),
+            "{:?}",
+            card.log
+        );
+        assert_eq!(
+            dendra_core::personal::done::logged(&card.log).unwrap().1,
+            "봄 원피스 소개를 새해 가격으로 고침"
+        );
+        assert!(crate::cards::late_files(&s, _other).unwrap().is_empty());
     }
 }

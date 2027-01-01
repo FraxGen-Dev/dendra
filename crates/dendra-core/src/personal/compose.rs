@@ -2450,9 +2450,15 @@ const ANCESTOR_FILES: &[&str] = &[
 pub fn ancestor_excludes(cwd: &Path, repo: Option<&Path>) -> Vec<String> {
     let cwd = plain(cwd);
     let repo = repo.map(plain);
+    let real = |p: &Path| crate::paths::on_this_pc(p).map(|p| plain(&p));
+    let home = repo.as_deref().and_then(real);
+    let of_company = |dir: &Path| {
+        repo.as_ref().is_some_and(|r| under(dir, r))
+            || matches!((real(dir), &home), (Some(d), Some(h)) if under(&d, h))
+    };
     let mut out = Vec::new();
     for dir in cwd.ancestors().skip(1) {
-        if repo.as_ref().is_some_and(|r| under(dir, r)) {
+        if of_company(dir) {
             continue;
         }
         let base = glob_path(dir);

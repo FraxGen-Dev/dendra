@@ -91,16 +91,10 @@ fn place(sessions: &Sessions, card: &Card) -> Result<Option<Place>, String> {
 fn busy(sessions: &Sessions, p: &Place) -> bool {
     sessions.running_nodes().into_iter().any(|id| {
         id == p.node
-            || sessions
-                .store()
-                .get_node(id)
-                .ok()
-                .flatten()
-                .and_then(|n| n.cwd)
-                .is_some_and(|c| {
-                    let c = Path::new(&c);
-                    c.starts_with(&p.repo) || p.folder.as_deref().is_some_and(|d| c.starts_with(d))
-                })
+            || super::works_in(sessions, id, &p.repo)
+            || p.folder
+                .as_deref()
+                .is_some_and(|d| super::works_in(sessions, id, d))
     })
 }
 
@@ -529,6 +523,25 @@ pub(crate) fn seen(sessions: &Sessions, number: u32, text: &str) -> Response {
 }
 
 const SEEN_MAX: usize = 200;
+
+pub(crate) fn save_late(sessions: &Sessions, number: u32, files: &[String]) -> Response {
+    finish(
+        sessions,
+        |board, card, today| {
+            let line = crate::results::save_late(sessions, board, card, files)?;
+            let action = t_in!(lang::repo(board.root()), "결과 파일 커밋");
+            let mut ch = board.note(number, &line, action, today)?;
+            ch.action = t!(
+                "카드 {num}: 파일 {n}개를 저장했습니다",
+                num = format!("{number:03}"),
+                n = files.len()
+            );
+            super::renew_result(sessions, board, card, today, &mut ch.notices);
+            Ok((change(ch), crate::board_sync::peek_last()))
+        },
+        number,
+    )
+}
 
 fn finish(
     sessions: &Sessions,

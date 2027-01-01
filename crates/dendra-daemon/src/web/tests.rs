@@ -105,6 +105,7 @@ fn 턴_안의_프로그램은_열쇠가_있어도_받지_않는다() {
         super::PUT_IN_PATH,
         super::PUT_IN_UNDO_PATH,
         super::SEEN_PATH,
+        super::SAVE_PATH,
     ] {
         let body = Some(r#"{"number":2,"base":"a","tip":"b"}"#);
         let no = send(port, "POST", path, Some(&host), &api, body);

@@ -410,3 +410,44 @@ fn 커밋_제목은_짧게() {
     let long = "가".repeat(80);
     assert_eq!(super::short_title(&long).chars().count(), 51);
 }
+
+#[test]
+fn 옛_주소로_연_대화가_일하는_폴더를_안다() {
+    let t = setup();
+    let old = t._tmp.join("옛 자리");
+    link(&old, t.code.parent().unwrap());
+    let node =
+        t.s.store()
+            .add_node(&dendra_core::store::NewNode {
+                parent_id: None,
+                kind: "card".into(),
+                title: "카드 001 글 다듬기".into(),
+            })
+            .unwrap();
+    t.s.store()
+        .attach_session(node.id, "claude", "s1", old.join("문서").to_str().unwrap())
+        .unwrap();
+    assert!(!old.join("문서").starts_with(&t.code));
+    assert!(super::super::works_in(&t.s, node.id, &t.code));
+    assert!(!super::super::works_in(
+        &t.s,
+        node.id,
+        &t._tmp.join("다른 곳")
+    ));
+    let _ = std::fs::remove_dir(&old).or_else(|_| std::fs::remove_file(&old));
+}
+
+fn link(from: &Path, to: &Path) {
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(from)
+            .arg(to)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, from).unwrap();
+}

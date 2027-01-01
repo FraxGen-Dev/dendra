@@ -2,14 +2,28 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dendra_core::lang::Lang;
+use dendra_core::personal::company::Rule;
 use dendra_core::personal::embed::{self, Embed, Model};
 use dendra_core::personal::index;
 
 struct Same;
 impl Model for Same {
     fn embed(&self, texts: &[String], _: Duration) -> Result<Vec<Vec<f32>>, String> {
-        Ok(vec![vec![1.0; 768]; texts.len()])
+        let near = |t: &String| !t.contains("팀장이 본다");
+        let one = |t| {
+            (0..768)
+                .map(|n| if near(t) || n % 2 == 0 { 1.0 } else { -1.0 })
+                .collect()
+        };
+        Ok(texts.iter().map(one).collect())
     }
+}
+
+fn rules(x: &index::Index) -> usize {
+    x.find(Lang::Ko, &["견적 갈래".to_string()])
+        .iter()
+        .filter(|l| l.starts_with("- [규칙"))
+        .count()
 }
 
 #[test]
@@ -25,8 +39,18 @@ fn an_old_answer_stays_right_behind_the_last_one() {
         card(1, week, 1, "첫째는 배포 점검"),
         card(2, week, 8, "첫째는 견적 메일"),
     ];
+    let lines: String = (1..30)
+        .map(|n| format!("- 견적 {n}번 갈래는 팀장이 본다\n"))
+        .collect();
+    let quotes = Rule {
+        path: "company/rules/quotes.md".into(),
+        body: format!("# 견적\n\n{lines}"),
+        title: "견적".into(),
+        required: false,
+        when: None,
+    };
     files.extend((3..43).map(|n| card(n, &format!("손님 {n}의 일"), 9, &format!("{n}번을 챙김"))));
-    let x = index::build(Lang::Ko, &files, &[]);
+    let x = index::build(Lang::Ko, &files, &[quotes]);
 
     let dir = std::env::temp_dir().join(format!("dndr 옛 답 {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -42,9 +66,15 @@ fn an_old_answer_stays_right_behind_the_last_one() {
     let off = places();
     embed::set(Some(Arc::new(model)));
     let on = places();
+    let many = rules(&x);
     embed::set(None);
+    let few = rules(&x);
     let _ = std::fs::remove_dir_all(dir);
 
+    assert!(
+        few > 0 && many >= few,
+        "규칙이 밀려났다: 끔 {few}, 켬 {many}"
+    );
     assert!(on.2 > off.2, "모델이 더한 줄이 없다: {off:?} {on:?}");
     for (last, old, _) in [off, on] {
         assert_eq!(old, last.map(|n| n + 1), "끔 {off:?}, 켬 {on:?}");

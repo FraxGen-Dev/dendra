@@ -2412,13 +2412,32 @@ fn 도는_것의_비용까지_세어_하루_상한을_넘지_않는다() {
 fn 다른_회사의_예약과_시작_기다림은_돌지_않는다() {
     let e = env("다른 회사 예약", None);
     let card = new_card(&e, "매일 정리", "비서");
-    let Response::Schedules { schedules, .. } = ok(&e, schedule(card, "+1s")) else {
+    let Response::Schedules { schedules, .. } = ok(&e, schedule(card, "+1h")) else {
         panic!()
     };
-    let id = schedules[0].id;
-    e.s.store()
-        .set_setting(&company_key("schedule", id), "다른 회사")
-        .unwrap();
+    let far = schedules[0].clone();
+    let id = {
+        let st = e.s.store();
+        let s = st
+            .add_schedule(&NewSchedule {
+                node_id: far.node_id,
+                card: far.card,
+                message: far.message,
+                next_at: far.created_at,
+                every_minutes: None,
+                permission_mode: far.permission_mode,
+                auth: far.auth,
+                model: far.model,
+                max_budget_cents: far.max_budget_cents,
+                created_by: far.created_by,
+                max_runs: None,
+                expires_at: None,
+            })
+            .unwrap();
+        st.set_setting(&company_key("schedule", s.id), "다른 회사")
+            .unwrap();
+        s.id
+    };
     let done = wait_outcome(&e, id);
     let o = done.last_outcome.unwrap();
     assert!(o.contains("다른 회사에서 건 예약"), "{o}");

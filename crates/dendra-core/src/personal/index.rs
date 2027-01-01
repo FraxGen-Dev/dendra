@@ -42,6 +42,7 @@ const ABOUT_FRESH: f32 = 0.6;
 const ABOUT_WEIGHT: f32 = 2.0;
 const MODEL_WEIGHT: f32 = 2.0;
 const MODEL_LINES: usize = 60;
+const MODEL_MORE: usize = 5;
 const LEFT_WEIGHT: f32 = 2.0;
 const SHARED: usize = 2;
 
@@ -1891,6 +1892,31 @@ impl Index {
         out
     }
 
+    fn seated(&self, own: &[usize], both: Vec<usize>, most: usize) -> (Vec<usize>, usize) {
+        let kind = |i: usize| (self.items[i].kind, self.last_answer(i).is_some());
+        let mut seats: HashMap<(Kind, bool), usize> = HashMap::new();
+        let before = self.shown(own, most);
+        for i in &before {
+            *seats.entry(kind(*i)).or_default() += 1;
+        }
+        let mut spare = most.saturating_sub(before.len()) + MODEL_MORE;
+        let (mut front, mut rest) = (Vec::new(), Vec::new());
+        for i in both {
+            match seats.get_mut(&kind(i)) {
+                Some(n) if *n > 0 => *n -= 1,
+                _ if spare > 0 => spare -= 1,
+                _ => {
+                    rest.push(i);
+                    continue;
+                }
+            }
+            front.push(i);
+        }
+        let n = front.len();
+        front.extend(rest);
+        (front, n)
+    }
+
     fn last_answer(&self, i: usize) -> Option<usize> {
         let last = (*self.old.get(&i)?)?;
         (self.items[i].kind == Kind::Done && self.earlier.contains_key(&last)).then_some(last)
@@ -2013,6 +2039,8 @@ impl Index {
                 _ => {}
             }
         }
+        let most = find_lines(phrases.len());
+        let mut seated = None;
         let hits: Vec<usize> = if words.is_empty() {
             let mut v: Vec<usize> = (0..self.items.len())
                 .filter(|i| self.items[*i].kind == Kind::Done)
@@ -2042,8 +2070,17 @@ impl Index {
             }
             let about = called::subjects(&told, &self.hay);
             let ranked = self.rank_about(&phrases, &about, &scope);
-            let hits = self.with_model(self.follow(&ranked, &scope), asked, &about, &scope);
-            self.with_past(hits, &ranked, &phrases)
+            let near = self.follow(&ranked, &scope);
+            let both = self.with_model(near.clone(), asked, &about, &scope);
+            let own = self.with_past(near.clone(), &ranked, &phrases);
+            if both == near {
+                own
+            } else {
+                let both = self.with_past(both, &ranked, &phrases);
+                let (hits, n) = self.seated(&own, both, most);
+                seated = Some(n);
+                hits
+            }
         };
         let pasted = pasted_lines(l, &pasted);
         if hits.is_empty() {
@@ -2088,8 +2125,9 @@ impl Index {
                 words = unknown.join("」, 「")
             ));
         }
-        let most = find_lines(phrases.len());
-        let shown: Vec<usize> = if words.is_empty() {
+        let shown: Vec<usize> = if let Some(n) = seated {
+            hits[..n].to_vec()
+        } else if words.is_empty() {
             hits.iter().copied().take(most).collect()
         } else {
             self.shown(&hits, most)
